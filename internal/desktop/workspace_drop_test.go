@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/design"
 	"gcode/internal/workbench"
 	"gcode/internal/worklayout"
 	"github.com/egoist/mygo/ui"
@@ -35,12 +36,6 @@ func sidebarGrip(t *testing.T, tt *ui.Tester, title string) ui.Point {
 // paneGrip grabs one leaf's header grip.
 func paneGrip(t *testing.T, tt *ui.Tester, title string) ui.Point {
 	t.Helper()
-	header, ok := tt.Find(paneCloseName(title))
-	if !ok {
-		t.Fatalf("leaf header %q missing", title)
-	}
-	tt.MoveTo(header.Center())
-	tt.Frame()
 	grip, ok := tt.Find(paneGripName(title))
 	if !ok {
 		t.Fatalf("leaf grip %q missing", title)
@@ -58,24 +53,14 @@ func tcPaneDrag(tt *ui.Tester, from, to ui.Point) {
 	tt.Frame()
 }
 
-// paneWindowRect is a leaf's box in window coordinates: the layout counts from
-// the region's own box (below the window's title bar when the region draws a
-// header per leaf), the caller's box is where that region sits in the window.
-// It is a test helper only: production geometry goes through paneDropRects
-// (window boxes) and the region's own coordinates.
-func (a *App) paneWindowRect(rect worklayout.Rect, origin float32) worklayout.Rect {
+func (a *App) paneWindowRect(rect worklayout.Rect) worklayout.Rect {
 	chat := a.liveFrame().Rects[columnChat]
-	return worklayout.Rect{X: chat.X + rect.X, Y: chat.Y + float64(origin) + rect.Y, W: rect.W, H: rect.H}
+	const gap = float64(design.WorkspaceGap)
+	return worklayout.Rect{X: chat.X + rect.X + gap/2, Y: chat.Y + rect.Y + float64(a.shellBand) + gap/2, W: rect.W - gap, H: rect.H - gap - float64(a.shellBand)}
 }
 
-// paneLeafBox is a leaf's box in window coordinates, where a drop lands.
 func paneLeafBox(a *App, id worklayout.PaneID) worklayout.Rect {
-	area := a.conversationArea()
-	if leaves := worklayout.Leaves(a.paneRegion().tree); len(leaves) < 2 {
-		chat := a.liveFrame().Rects[columnChat]
-		area = worklayout.Rect{W: chat.W, H: chat.H}
-	}
-	return a.paneWindowRect(worklayout.Layout(a.paneRegion().tree, area)[id], a.paneOrigin(len(worklayout.Leaves(a.paneRegion().tree)) > 1))
+	return a.paneWindowRect(worklayout.Layout(a.paneRegion().tree, a.conversationArea())[id])
 }
 
 // conversationAreaBox is the region's box on screen, where a center drop lands
@@ -593,11 +578,7 @@ func TestComposerFileDropLeaveClearsItsTarget(t *testing.T) {
 	if got := a.paneDrop(); got.Target != held || !got.Active {
 		t.Fatalf("moving the focus changed the held preview: %+v", got)
 	}
-	fileDrop := a.composerFileDrop(held)
-	if fileDrop.over == nil {
-		t.Fatal("the split conversation has no FileDrag leave handler")
-	}
-	fileDrop.over(workbench.FileDrag{ID: "file-gomod", Path: "go.mod"}, false)
+	a.paneDragLeft(held)
 	if got := a.paneDrop(); got.Active || got.Target != "" || got.Visible {
 		t.Fatalf("leaving the composer kept the preview on %q: %+v", held, got)
 	}
@@ -682,8 +663,7 @@ func TestConversationSplitDragAndReference(t *testing.T) {
 			if len(worklayout.Leaves(a.panes.tree)) != 2 || a.sessionID != second.ID {
 				t.Fatal("edge drop did not open second conversation")
 			}
-			box := paneLeafBox(a, a.panes.active)
-			target := ui.Point{X: float32(box.X + box.W/2), Y: float32(box.Y + box.H/2)}
+			target := a.paneComposerBounds(a.panes.active).Center()
 			tcPaneDrag(tt, paneGrip(t, tt, first.Title), target)
 			tt.Advance(time.Second)
 			captureTitlebarImage(t, "split-"+mode, tt)
@@ -694,7 +674,7 @@ func TestConversationSplitDragAndReference(t *testing.T) {
 			}
 			ref := contracts.PromptReference{Kind: "session", ID: first.ID, Label: first.Title}
 			if !promptHasReference(a.draft, ref) || promptCanonical(a.prompt.doc.Text()) != a.draft || a.sessionDraft(first.ID) != "Keep this draft" {
-				t.Errorf("center drop: draft=%q, other=%q", a.draft, a.sessionDraft(first.ID))
+				t.Errorf("composer drop: draft=%q, other=%q", a.draft, a.sessionDraft(first.ID))
 			}
 			draft, ok := tt.Find("Message to " + first.Title)
 			if !ok {
@@ -797,4 +777,58 @@ func TestSidebarRowCenterReference(t *testing.T) {
 	if len(worklayout.Leaves(a.panes.tree)) != 2 || a.sessionID != second.ID || a.sessionDraft(first.ID) != (contracts.PromptReference{Kind: "session", ID: second.ID, Label: second.Title}).Markdown() {
 		t.Fatal("row drop on inactive composer duplicated a reference or split the pane")
 	}
+}
+
+func TestNewConversationIgnoresSplitEdgesAndAcceptsCenterReference(t *testing.T) {
+	a := testApp(t)
+	first, second := a.state.Sessions[0], a.state.Sessions[1]
+	a.selectSession(first.ID)
+	tt := ui.NewTester(a.View, 1600, 880)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	a.newConversation()
+	tt.Frame()
+	row, ok := tt.Find(second.Title)
+	if !ok {
+		t.Fatal("sidebar row missing")
+	}
+	tt.MoveTo(row.Center())
+	tt.Frame()
+	if _, ok := tt.Find(sidebarGripName(second.Title)); ok {
+		t.Fatal("split grip on new conversation")
+	}
+	area := conversationAreaBox(t, tt)
+	for _, target := range []ui.Point{
+		{X: area.X + 30, Y: area.Center().Y}, {X: area.X + area.W - 30, Y: area.Center().Y},
+		{X: area.Center().X, Y: area.Y + 55}, {X: area.Center().X, Y: area.Y + area.H - 30},
+	} {
+		tt.Press(row.Center(), 0)
+		tt.MoveTo(ui.Point{X: row.Center().X + 12, Y: row.Center().Y})
+		tt.Frame()
+		tt.MoveTo(target)
+		tt.Advance(paneDropDelay + time.Millisecond)
+		if a.paneDrop().Visible {
+			t.Fatalf("unexpected preview at %v", target)
+		}
+		tt.Release(target)
+		tt.Frame()
+		if a.draft != "" || a.sessionID != "" || len(worklayout.Leaves(a.panes.tree)) != 1 {
+			t.Fatalf("edge changed layout or draft at %v", target)
+		}
+	}
+	tcPaneDrag(tt, row.Center(), area.Center())
+	if !promptHasReference(a.draft, contracts.PromptReference{Kind: "session", ID: second.ID}) || a.sessionID != "" {
+		t.Fatalf("center dropped into wrong draft: %q", a.draft)
+	}
+}
+
+// promptHasReference reports a draft that already carries the reference: one
+// chip per reference, however it arrived.
+func promptHasReference(draft string, ref contracts.PromptReference) bool {
+	for _, part := range contracts.ParsePrompt(draft) {
+		if part.Reference != nil && part.Reference.Kind == ref.Kind && part.Reference.ID == ref.ID {
+			return true
+		}
+	}
+	return false
 }

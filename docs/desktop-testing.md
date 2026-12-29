@@ -75,7 +75,7 @@ $env:GCODE_BROWSER_TEST_EMULATOR = "emulator-5612"
 go run ./scripts/desktop-e2e -native -run '^TestDesktopBrowserAndroid$' -timeout 9m
 ```
 
-测试用一次性邀请配对，在桌面设置中授权，通过手机打开宿主本机的网页、点击输入框和发送文字。核对本机 HTTP 服务收到的提交和手机显示的标题。撤权后检查手机清空画面、标签和输入入口，再授权后恢复原页并确认表单只提交一次。Android 保留防截屏设置，测试通过无障碍节点定位网页区域。扫码、实际移动网络和真机输入法另行验收。
+测试用一次性邀请配对，核对电脑上的机型和手机「我的」中的本机配对编号。在 Windows 上先检查未获授权的手机能看到带编号的开关提示。随后在桌面设置中授权，通过手机打开宿主本机的网页、点击输入框和发送文字。核对本机 HTTP 服务收到的提交和手机显示的标题。撤权后检查手机清空画面、标签和输入入口，再授权后恢复原页并确认表单只提交一次。Android 保留防截屏设置，测试通过无障碍节点定位网页区域。扫码、实际移动网络和真机输入法另行验收。
 
 ## 排查间歇失败
 
@@ -92,16 +92,19 @@ go run ./scripts/desktop-e2e -native -run '^TestDesktopBrowserAndroid$' -timeout
 | 范围 | 操作与结果 |
 | --- | --- |
 | 配置与资源 | 通过设置页保存通用设置、供应商、模型与凭据，检查设置、模型和凭据分开存放。重启后检查选择、目录和项目指令。 |
+| 远程访问 | Windows 上运行 `TestDesktopScreenSwitch`，通过侧栏和设置页管理本机绑定。检查在线与离线、独立授权、高级设置、取消与确认删除、另一台设备不断线和重启回读。`TestDesktopPairedDeviceListAtCapacity` 在 900×600 窗口滚至第 16 台设备，按编号删除同名离线设备并重新读取授权表。用 `go test ./cmd/gcode -run 'TestDesktop(Sharing|PairedDevice)'` 验证直连、中继、终端列表即时更新、旧邀请失效、重新配对和写入失败重试。用 `go test ./internal/remote -run 'Test(DevicePresence|TerminalStream|RemovingAdmin)'` 验证并发订阅、终端撤权和管理员邀请。 |
 | 看板、军团与记忆 | `TestDesktopLocalProjectWork` 在中文深浅主题下添加项目记忆，建卡、启动、验收，部署标准小队，确认计划并验收，重启宿主回读三个模块和七个会话。 |
 | 模型请求诊断 | `TestDesktopLocalModelRequests` 在中文浅色和英文深色主题中核对默认关闭、空列表、配置持久化和重启回读。独立本地 HTTP 服务返回 2000 输入和 500 缓存 Token。首末页打开的记录来自两次对话，中间行通过宿主存储写入真实请求副本。把最早一条请求设为 25 小时前，重启后核对目录已删除且其余 41 条或 21 条仍在，检查首末页和相邻页切换、早期请求详情、25.0% 命中率、项目指令分项、各详情页和长消息翻页。 |
 | Hook 凭据 | `TestDesktopLocalHookCredentials` 校验重启后只在凭据文件中保留 HTTP 请求头，重命名 Hook 后继续生效，清空后不再保留。 |
 | 会话与任务 | 发送消息，检查流式输出、插话、提问和显式提交，检查 Goal、计划、任务进度、子代理与工具调用的状态。 |
-| 对话分屏与引用 | `TestDesktopLocalSplitConversationReference` 从侧栏拖动整行到正文边缘分屏，再拖到另一栏中央插入引用，核对草稿文件和重启后的输入。用 `TestDesktopLocalProjectConversationReorder` 检查栏内排序。用 `TestSplitChineseConversationLayout` 对比深浅主题下切换焦点前后的表格像素、完整路径和两栏分支位置。 |
+| 工作区外框 | `TestWorkspaceCardCorners` 验证对话、看板、军团和自动化的圆角、窗口按钮和外边距。`TestWorkspaceCardWithTools` 在多个窗口宽度下检查分屏、右侧工具和文件区的边界、排列与选中标签可见性。用 `TestTabStripResizeKeepsSelectionInView` 检查工具栏缩窄后仍可自由横向滚动。 |
+| 对话分屏与引用 | `TestDesktopLocalSplitConversationReference` 从侧栏拖动整行到正文边缘分屏，再拖到另一栏中央插入引用，单击两栏正文验证输入焦点，进入新建页验证边缘拖放保持单栏、输入框可以引用。拖动标题换位后读取宿主保存的顺序和活动面板，重启核对两栏的位置与草稿。用 `TestCardReorderFollowsPointerAndCommitsOnce` 检查跟手、折返、焦点和撤销，用 `TestCardReorderAcrossRowsAndRegrab` 检查跨行及松手后再次抓取。用 `TestDesktopLocalProjectConversationReorder` 检查栏内排序。用 `TestSplitChineseConversationLayout` 比对两栏滚到历史消息后切换焦点前后的正文像素、表格、完整路径和返回按钮位置。`TestSplitWorkspacePreviewMatchesDroppedPane` 核对阴影和实际分屏，`TestSplitFileReferenceAcrossCard` 核对四边拖入和去重。 |
 | 队列与插话 | `TestDesktopLocalQueueAndSteering` 在首次回复期间排队四条消息，编辑、删除、拖动排序，将其中一条转为插话。核对模型接收的顺序、三次执行记录和空队列。 |
 | 模型重试 | `TestDesktopLocalModelRetry` 检查第三次重试开始显示计数和 HTTP 503 提示。浅色主题验证第 10 次重试恢复并回读 11 条请求记录，深色主题验证中途停止并清除重试状态。 |
 | 后台通知 | `TestDesktopLocalBackgroundNotifications` 在普通和紧凑模式下并行启动本机命令与子代理，分两次返回结果。核对自动续答、用户消息数量、子代理卡片和已展开的活动组。检查信息卡的运行时间持续增加，结束后与会话日志中该次运行的起止时间一致。测试命令使用 `curl`。 |
 | 存储与恢复 | 检查会话切换、归档或删除、数据目录变更、重启后续写。读取已提交索引与对应 JSONL 范围，核对消息、任务、用量和工具结果。 |
 | 工作区 | 创建项目，切换分支，创建独立工作树，打开文件与链接，检查多面板、侧边对话及项目间布局。`TestDesktopLocalPanelDragToClose` 在按住左栏、工具区和文件区分隔条时核对正文与工作区的实际边界，保存 `*-drag-held.png` 后继续拖到收起。 |
+| 拖入草稿 | 运行 `go test ./internal/desktop ./internal/workbench -run "Test(DragReferences|Quote)"`，覆盖文件多选、标签落点、未保存选区、Diff、Git、看板和网页标注。用 `go run ./scripts/desktop-e2e -native -run "^TestDesktopLocalTerminalQuote$"` 验证真实终端输出的选择和拖入。元素工具栏测试不覆盖系统 WebView 的实际拾取。 |
 | 终端 | 在两个独立会话中打开真实终端。按住右栏分隔条拖动并反向，核对运行中终端的宽度和位置。切换会话后恢复对应标签，逐个关闭并从会话日志核对归属与运行状态。 |
 | 对话链接 | `TestDesktopLocalTranscriptFiles` 在深浅主题下检查图片与 Markdown 预览、UTF-8 文本、源码与 HTML 行列跳转及草稿保留。`TestDesktopLocalTranscriptLinks` 在系统窗口中另检查 HTML、PDF 和网页视口切换。 |
 | 远程连接 | 在两个独立宿主上配对和切换设备，验证会话及任务归属。外部宿主和真实供应商按下节单独记录。 |

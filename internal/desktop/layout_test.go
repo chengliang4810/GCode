@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"gcode/internal/design"
 	"github.com/egoist/mygo/ui"
@@ -60,10 +61,10 @@ func TestPanelWidthsPreserveConversationAndPreferences(t *testing.T) {
 		expanded                        bool
 		want                            panelWidths
 	}{
-		{"default", 1320, 256, 286, 520, false, panelWidths{256, 300, 478, 286}},
+		{"default", 1320, 256, 286, 520, false, panelWidths{256, 308, 470, 286}},
 		{"large", 1600, 256, 286, 520, false, panelWidths{256, 538, 520, 286}},
-		{"narrow", 900, 256, 440, 520, false, panelWidths{0, 300, 360, 240}},
-		{"maximum preferences", 1320, 400, 440, 800, false, panelWidths{400, 300, 360, 260}},
+		{"narrow", 900, 256, 440, 520, false, panelWidths{0, 308, 360, 232}},
+		{"maximum preferences", 1320, 400, 440, 800, false, panelWidths{400, 308, 360, 252}},
 		{"takeover", 1320, 256, 286, 520, true, panelWidths{256, 0, 778, 286}},
 		{"narrow takeover", 500, 256, 286, 520, true, panelWidths{0, 0, 500, 0}},
 	} {
@@ -96,7 +97,7 @@ func TestWorkspaceRenderedColumnOrderAndResizeRestoration(t *testing.T) {
 				if !chatOK || !toolsOK || !filesOK {
 					t.Fatalf("missing columns: chat %v tools %v files %v", chatOK, toolsOK, filesOK)
 				}
-				if chat.W < design.ChatMin-1 || tools.W < design.RightMin-1 || files.W < design.FilesMin-1 || chat.X+chat.W > tools.X || tools.X+tools.W > files.X || files.X+files.W != float32(size.width) {
+				if chat.W < design.ChatMin-1 || tools.W < design.RightMin-1 || files.W < design.FilesMin-1 || chat.X+chat.W > tools.X || tools.X+tools.W > files.X || files.X+files.W != float32(size.width)-design.WorkspaceInset {
 					t.Fatalf("bad rendered geometry chat=%+v tools=%+v files=%+v", chat, tools, files)
 				}
 				if a.filesWidth != 440 || a.rightWidth != 520 {
@@ -216,6 +217,7 @@ func TestWorkspaceOverflowEvidence(t *testing.T) {
 			a.selectSession(a.state.Sessions[0].ID)
 			a.state.Settings.Appearance.Mode = mode
 			a.state.Settings.Appearance.ThemeID = "gcode-" + mode
+			a.workspace.Update(a.state)
 			for _, file := range a.state.Files {
 				if file.Kind == "file" {
 					a.workspace.OpenFile(file.ID)
@@ -223,17 +225,34 @@ func TestWorkspaceOverflowEvidence(t *testing.T) {
 			}
 			a.right = true
 			a.files = true
+			a.captionButtons = true
 			tt := ui.NewTester(a.View, 1320, 880)
-			// The tools surface spans the full window height and the tab
-			// strip lives in the titlebar band over it; the body starts
-			// below the band, so the strip is not an extra row.
+			defer tt.Close()
 			strip, _ := tt.Find("Workspace tabs")
 			tools, _ := tt.Find("Tools workspace")
 			surface, _ := tt.Find("Workspace surface")
-			if strip.Y != 0 || strip.H != 38 || tools.Y != 0 || tools.H != 880 || surface.Y != 0 || surface.H != 880 {
-				t.Fatalf("tools surface does not span the window: strip=%+v host=%+v surface=%+v", strip, tools, surface)
+			if strip.Center().Y != titlebarBandHeight()/2 || strip.X != tools.X || tools.Y != titlebarBandHeight() || tools.Y+tools.H != 880-design.WorkspaceInset || surface != tools {
+				t.Fatalf("tools surface does not fill the card below the tabs: strip=%+v host=%+v surface=%+v", strip, tools, surface)
 			}
-			captureWorkbenchAudit(t, tt, "overflow-1320-"+mode)
+			for _, width := range []int{1320, 900} {
+				tt.Resize(float32(width), 880)
+				tt.Advance(time.Second)
+				view, ok := tt.Find("Scroll workspace tabs")
+				if !ok {
+					t.Fatal("missing horizontal scrolling for 18 tabs")
+				}
+				tt.Scroll(view.Center(), 10000, 0)
+				tt.Advance(500 * time.Millisecond)
+				plus, found := tt.Find("New surface")
+				if !found || plus.W != 24 || plus.X+plus.W != view.X+view.W || plus.Y+plus.H > titlebarBandHeight() {
+					t.Fatalf("width %d: add button %v outside strip %v", width, plus, view)
+				}
+				captureWorkbenchAudit(t, tt, fmt.Sprintf("overflow-%d-%s", width, mode))
+				if err := tt.Click("New surface"); err != nil || len(tt.Menu()) == 0 {
+					t.Fatalf("width %d: add button did not open, err=%v", width, err)
+				}
+				tt.CloseMenu()
+			}
 		})
 	}
 }
@@ -250,7 +269,10 @@ func TestWorkspacePanelCombinationMatrix(t *testing.T) {
 				a.panelOpened = [3]uint64{1, 2, 3}
 				tt := ui.NewTester(a.View, float32(viewport), 880)
 				defer tt.Close()
-				var previous float32
+				previous := design.WorkspaceInset
+				if sidebar, ok := tt.Find("Session sidebar"); ok {
+					previous = sidebar.X + sidebar.W
+				}
 				for _, column := range []struct {
 					label string
 					shown bool
@@ -263,10 +285,20 @@ func TestWorkspacePanelCombinationMatrix(t *testing.T) {
 					if !visible {
 						continue
 					}
-					if r.X < previous || r.X+r.W > float32(viewport) || r.W < 219 {
+					if r.X != previous || r.Y != titlebarBandHeight() || r.Y+r.H != 880-design.WorkspaceInset || r.W < 219 {
 						t.Fatalf("%s violates column geometry: %+v after %g", label, r, previous)
 					}
 					previous = r.X + r.W
+					if label == "Conversation pane" && (a.fit.Right || a.fit.Files) {
+						gap := design.WorkspaceGap
+						if viewport == 900 && a.fit.Right && a.fit.Files {
+							gap = 4
+						}
+						previous += gap
+					}
+				}
+				if previous != float32(viewport)-design.WorkspaceInset {
+					t.Fatalf("last pane ends at %g in a %dpx window", previous, viewport)
 				}
 				if a.sidebar != (mask&1 != 0) || a.right != (mask&2 != 0) || a.files != (mask&4 != 0) {
 					t.Fatal("fit changed explicit open flags")

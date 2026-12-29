@@ -10,6 +10,8 @@ const (
 	PayloadSession PayloadKind = iota
 	// PayloadFile is a project file or directory.
 	PayloadFile
+	// PayloadQuote carries an explicit excerpt from a workspace surface.
+	PayloadQuote
 	// PayloadMessage is one transcript entry.
 	PayloadMessage
 	// PayloadTerminal is a workspace terminal tab or the terminal entry point.
@@ -57,6 +59,8 @@ const (
 	// closes the source first and then splits the target, so the moved pane
 	// never appears twice.
 	IntentMove
+	// IntentReorder inserts a pane at the target's position without resizing slots.
+	IntentReorder
 )
 
 // Intent is one resolver decision. Fields are meaningful per Kind:
@@ -64,6 +68,7 @@ const (
 //	IntentReference: Target
 //	IntentSplit:     Side, Pane
 //	IntentMove:      Side, Source
+//	IntentReorder:   Source, Target
 //	IntentNone:      nothing
 type Intent struct {
 	Kind   IntentKind
@@ -112,11 +117,16 @@ func Resolve(payload Payload, zone Zone, target Target) Intent {
 		}
 		return Intent{Kind: IntentSplit, Side: side, Pane: PaneKindWorkspace}
 	case PayloadPaneHeader:
-		if !band || !moving {
+		if !moving {
 			return Intent{Kind: IntentNone}
 		}
+		if !band {
+			return Intent{Kind: IntentReorder, Source: source, Target: target.Pane}
+		}
 		return Intent{Kind: IntentMove, Side: side, Source: source}
-	case PayloadFile, PayloadMessage, PayloadForeignFile, PayloadPromptItem:
+	case PayloadFile, PayloadQuote:
+		return reference(target)
+	case PayloadMessage, PayloadForeignFile, PayloadPromptItem:
 		if band {
 			return Intent{Kind: IntentNone}
 		}

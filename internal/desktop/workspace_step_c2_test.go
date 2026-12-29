@@ -51,7 +51,7 @@ func TestRebuildLeafWorkspacesReopensEveryLeaf(t *testing.T) {
 	terminalID := addDesktopTerminal(t, a)
 	a.sidebar, a.right, a.files = false, false, false
 	a.selectSession(a.state.Sessions[0].ID)
-	tt := ui.NewTester(a.View, 1900, 900)
+	tt := ui.NewTester(a.View, 2000, 900)
 	tt.Frame()
 	terminalLeaf, ok := a.openTerminalPane(a.paneRegion().active, worklayout.SideRight, terminalID)
 	if !ok {

@@ -18,7 +18,7 @@ import (
 type workspaceRegion struct {
 	tree worklayout.Tree
 	// sessions, terminals and leafWorkspaces hold what each leaf carries, by
-	// kind: a conversation ID ("" is the new-conversation canvas), a host
+	// kind: a conversation ID (empty for a fresh region), a host
 	// terminal ID, or nothing for a workspace leaf, whose surfaces live in its
 	// own workbench state (a.leafWorkspaces).
 	sessions  map[worklayout.PaneID]string
@@ -27,7 +27,18 @@ type workspaceRegion struct {
 	next      int
 }
 
-const firstConversationPane worklayout.PaneID = "conversation-1"
+const (
+	firstConversationPane worklayout.PaneID = "conversation-1"
+	canvasPane            worklayout.PaneID = "new-conversation"
+)
+
+// The canvas is a standalone drop target. It never occupies a saved project pane.
+func (a *App) visibleChatPane() worklayout.PaneID {
+	if a.sessionID == "" {
+		return canvasPane
+	}
+	return a.paneRegion().active
+}
 
 func newPaneRegion(session string) *workspaceRegion {
 	region := &workspaceRegion{sessions: map[worklayout.PaneID]string{}, terminals: map[worklayout.PaneID]string{}, next: 1}
@@ -90,8 +101,7 @@ func (a *App) publishPaneSessionUpdates() {
 	revision.Set(revision.Peek() + 1)
 }
 
-// paneSession reports the session a leaf shows. The empty ID is the
-// new-conversation canvas, which is a conversation too.
+// paneSession returns the saved conversation ID, or an empty ID for the canvas.
 func (a *App) paneSession(pane worklayout.PaneID) string { return a.paneRegion().sessions[pane] }
 
 // paneScroll is the scroll of one leaf (section 10): each leaf keeps its own
@@ -111,7 +121,7 @@ func (a *App) paneScroll(pane worklayout.PaneID) *transcriptScroll {
 
 // activePaneScroll is the scroll the window's own readers move: the find bar
 // addresses the leaf on screen.
-func (a *App) activePaneScroll() *transcriptScroll { return a.paneScroll(a.paneRegion().active) }
+func (a *App) activePaneScroll() *transcriptScroll { return a.paneScroll(a.visibleChatPane()) }
 
 // paneTranscript is the projection cache of one leaf. The rows belong to the
 // leaf, not to the window: moving the focus between two conversations keeps
@@ -131,15 +141,13 @@ func (a *App) paneTranscript(pane worklayout.PaneID) *transcriptCache {
 // activePaneTranscript is the cache of the leaf on screen, which the find bar
 // and the delta patch address.
 func (a *App) activePaneTranscript() *transcriptCache {
-	return a.paneTranscript(a.paneRegion().active)
+	return a.paneTranscript(a.visibleChatPane())
 }
 
-// paneFrame is what one leaf renders with: the conversation on screen, the
-// projection cache and the scroll that belong to the leaf, and the width its
-// own rect lays it out in. The view runs once per leaf activation, so its
-// bindings capture the frame instead of reading the window's shared state: two
-// leaves never measure each other's text nor scroll each other's transcript.
+// A mounted leaf keeps its list, reading position and projection when
+// selection moves. Only a split view needs a separate inactive editor.
 type paneFrame struct {
+	split   *worklayout.Leaf
 	session string
 	cache   *transcriptCache
 	scroll  *transcriptScroll
@@ -302,7 +310,7 @@ func (a *App) paneSessionLeaf(session string) (worklayout.PaneID, bool) {
 }
 
 func (a *App) splitPanesVisible() bool {
-	if a.panes == nil {
+	if a.sessionID == "" || a.panes == nil {
 		return false
 	}
 	_, split := a.panes.tree.(*worklayout.Split)
@@ -326,6 +334,10 @@ func (a *App) sessionInPane(session string) bool {
 // bindings without one. A save asked for inside an applied snapshot is held in
 // paneSavePending and flushed once the apply returns (see savePaneLayout).
 func (a *App) rememberPaneSelection(session string) {
+	if session == "" {
+		a.clearPaneDrop()
+		return
+	}
 	region := a.panes
 	if region == nil {
 		return
@@ -360,13 +372,6 @@ func (a *App) rememberPaneSelection(session string) {
 		a.markPaneLayout()
 		return
 	}
-	// No conversation leaf is left (the user closed the last one): a selected
-	// conversation opens its own leaf beside the active one. The canvas is not a
-	// conversation, so selecting it never opens a leaf: a layout of terminal or
-	// workspace leaves keeps them however the canvas was selected (section 9).
-	if session == "" {
-		return
-	}
 	// When the column cannot fit a split, the single conversation replaces the
 	// region as one undone and saved layout change: the terminal and workspace
 	// leaves it replaced come back with undo rather than disappearing silently.
@@ -385,7 +390,7 @@ func (a *App) rememberPaneSelection(session string) {
 // instead (sections 1 and 7).
 func (a *App) splitPane(target worklayout.PaneID, side worklayout.Side, session string) (worklayout.PaneID, bool) {
 	region := a.paneRegion()
-	if _, exists := a.paneSessionLeaf(session); exists {
+	if _, exists := a.paneSessionLeaf(session); session == "" || exists {
 		return "", false
 	}
 	id := worklayout.PaneID(fmt.Sprintf("conversation-%d", region.next+1))
@@ -421,6 +426,9 @@ func (a *App) roomiestPane() worklayout.PaneID {
 // decides the floor: a conversation keeps its own, a terminal leaf also keeps
 // its 60 columns.
 func (a *App) paneSplit(tree worklayout.Tree, target worklayout.PaneID, side worklayout.Side, leaf worklayout.Leaf) (worklayout.Tree, bool) {
+	if a.sessionID == "" {
+		return tree, false
+	}
 	next, _, ok := worklayout.SplitAt(tree, target, side, leaf, a.paneConstraints())
 	if !ok {
 		return tree, false
@@ -428,27 +436,27 @@ func (a *App) paneSplit(tree worklayout.Tree, target worklayout.PaneID, side wor
 	return next, true
 }
 
-// movePane moves the source leaf beside target (section 7): the source closes
-// first, so the moved conversation never appears twice. The leaf keeps its
-// payload and, for a terminal or workspace leaf, its own state keyed by its
-// pane ID.
+// movePane retains the source's editor, terminal or workspace by pane ID.
 func (a *App) movePane(source, target worklayout.PaneID, side worklayout.Side) bool {
 	region := a.paneRegion()
-	if source == target || source == "" {
-		return false
-	}
-	leaf, ok := leafOf(region.tree, source)
-	if !ok {
-		return false
-	}
-	closed := worklayout.Close(region.tree, source)
-	tree, ok := a.paneSplit(closed, target, side, leaf)
-	if !ok {
+	tree, ok := worklayout.Move(region.tree, source, target, side, a.paneConstraints())
+	return ok && a.commitPaneMove(tree, worklayout.IntentMove)
+}
+
+func (a *App) commitPaneMove(tree worklayout.Tree, kind worklayout.IntentKind) bool {
+	region := a.paneRegion()
+	if tree == region.tree {
 		return false
 	}
 	a.rememberPaneLayout(region.tree)
 	region.tree = tree
-	a.commitPaneStructure()
+	if kind == worklayout.IntentReorder {
+		// The same split paths remain mounted, including the focused editor.
+		a.markPaneLayout()
+		a.savePaneLayout()
+	} else {
+		a.commitPaneStructure()
+	}
 	return true
 }
 
@@ -526,6 +534,9 @@ func (a *App) selectPaneSession(selected string) {
 // keyboard and pointer path to "open on the right" (section 11). A conversation
 // that already has a leaf is focused instead, never copied.
 func (a *App) openSessionBeside(session string) {
+	if a.sessionID == "" {
+		return
+	}
 	if _, exists := a.paneSessionLeaf(session); exists {
 		a.selectSession(session)
 		return
@@ -541,7 +552,7 @@ func (a *App) openSessionBeside(session string) {
 // workspace's terminal owns its own keys while it is on screen, so these never
 // fire under it (section 11).
 func (a *App) focusPaneBy(delta int) {
-	if a.terminalOwnsKeys() {
+	if a.sessionID == "" || a.terminalOwnsKeys() {
 		return
 	}
 	leaves := worklayout.Leaves(a.paneRegion().tree)
@@ -597,26 +608,36 @@ func (a *App) activatePane(pane worklayout.PaneID) {
 	a.savePaneLayout()
 }
 
-// conversationArea is the region's own box this frame, in its local
-// coordinates: the conversation column below the window's title bar.
+// Each slot owns half the gutter on each side and a title above its card.
+// Extending the tree at the outside keeps the first card flush with the
+// column and makes equal splits produce equal content, including nested ones.
+func (a *App) paneGrid(r worklayout.Rect) worklayout.Rect {
+	const gap = float64(design.WorkspaceGap)
+	r.X -= gap / 2
+	r.Y -= gap/2 + float64(a.shellBand)
+	r.W += gap
+	r.H += gap + float64(a.shellBand)
+	return r
+}
+
 func (a *App) conversationArea() worklayout.Rect {
 	chat := a.liveFrame().Rects[columnChat]
-	return worklayout.Rect{W: chat.W, H: max(chat.H-float64(a.shellBand), 0)}
+	return a.paneGrid(worklayout.Rect{W: chat.W, H: chat.H})
 }
 
 // paneTooNarrow reports a conversation column that cannot hold two leaves side
 // by side: the region draws the active leaf alone until the window widens
 // again (section 12).
 func (a *App) paneTooNarrow(tree worklayout.Tree) bool {
-	return len(worklayout.Leaves(tree)) > 1 && a.conversationArea().W < 2*worklayout.SessionMinWidth
+	return len(worklayout.Leaves(tree)) > 1 && a.conversationArea().W < float64(splitChatMin+design.WorkspaceGap)
 }
 
-// paneShownTree is the tree the region draws for tree: the whole tree, or the
-// active leaf alone when the column is too narrow for two leaves (section 12).
-// The tree itself keeps every leaf, so widening the window brings the split
-// back exactly where the user left it. The view and a tab dragged in from
-// another workspace read this same rule.
+// Layout and hit testing use the same visible leaves. A new draft and a
+// narrow window each show a single leaf without changing the project tree.
 func (a *App) paneShownTree(tree worklayout.Tree) worklayout.Tree {
+	if a.sessionID == "" {
+		return &worklayout.Leaf{ID: canvasPane, Kind: worklayout.PaneKindSession}
+	}
 	if tree == nil || !a.paneTooNarrow(tree) {
 		return tree
 	}
@@ -628,36 +649,24 @@ func (a *App) paneShownTree(tree worklayout.Tree) worklayout.Tree {
 	return &worklayout.Leaf{Kind: kind, ID: region.active}
 }
 
-// paneLeafArea is the box the region lays its leaves out in: a lone
-// conversation leaf fills the conversation column edge to edge, under the
-// window's title bar overlay, while any arrangement with headers starts below
-// the title band (section 3). A narrow column's shown leaf counts as lone by
-// the same rule (section 12).
-func (a *App) paneLeafArea(tree worklayout.Tree) worklayout.Rect {
-	leaves := worklayout.Leaves(tree)
-	if len(leaves) == 1 && leaves[0].Kind == worklayout.PaneKindSession {
-		chat := a.liveFrame().Rects[columnChat]
-		return worklayout.Rect{W: chat.W, H: chat.H}
-	}
-	return a.conversationArea()
-}
-
-// paneDropRects is where one split box puts every leaf, in window coordinates:
-// the conversation column below the window's title band, which is where the
-// region's leaves draw once there are two. The drop zone, the split minimum
-// check and the preview all measure in this box, so a top or bottom preview on
-// a lone leaf lands on the seam the split will draw (sections 3 and 6). While
-// a lone leaf is still drawn edge to edge, its drop box is this split box.
-func (a *App) paneDropRects(tree worklayout.Tree) map[worklayout.PaneID]worklayout.Rect {
-	chat := a.liveFrame().Rects[columnChat]
-	local := worklayout.Layout(tree, a.conversationArea())
-	rects := make(map[worklayout.PaneID]worklayout.Rect, len(local))
-	for id, rect := range local {
-		rects[id] = worklayout.Rect{
-			X: chat.X + rect.X, Y: chat.Y + float64(a.shellBand) + rect.Y, W: rect.W, H: rect.H,
-		}
+// Keep the tree and its handles on the centerlines of the gutters. The
+// top row uses the window title bar, later rows use their own header band.
+func (a *App) paneCards(tree worklayout.Tree, area worklayout.Rect) map[worklayout.PaneID]worklayout.Rect {
+	rects := worklayout.Layout(tree, area)
+	const gap = float64(design.WorkspaceGap)
+	for id, r := range rects {
+		r.X += gap / 2
+		r.Y += gap/2 + float64(a.shellBand)
+		r.W = max(0, r.W-gap)
+		r.H = max(0, r.H-gap-float64(a.shellBand))
+		rects[id] = r
 	}
 	return rects
+}
+
+// The drop target and the drawn leaf share the same card bounds.
+func (a *App) paneDropRects(tree worklayout.Tree) map[worklayout.PaneID]worklayout.Rect {
+	return a.paneCards(tree, a.paneGrid(a.liveFrame().Rects[columnChat]))
 }
 
 // paneConstraints are the split rules the region resolves against: the documented
@@ -668,48 +677,40 @@ func (a *App) paneConstraints() worklayout.Constraints {
 	constraints := worklayout.DefaultConstraints()
 	constraints.Area = a.conversationArea()
 	constraints.CellWidth = a.terminalCellWidth
+	constraints.TerminalMin = constraints.MinSize(worklayout.PaneKindTerminal)
+	for _, size := range []*worklayout.Size{&constraints.SessionMin, &constraints.TerminalMin, &constraints.WorkspaceMin} {
+		size.W += float64(design.WorkspaceGap)
+		size.H += float64(design.WorkspaceGap) + float64(a.shellBand)
+	}
 	return constraints
 }
 
-// paneOrigin is where a leaf's own box starts: below the window's title bar when
-// the region draws a header per leaf, at the top edge when it is a lone
-// conversation that keeps today's single-pane frame (section 3).
-func (a *App) paneOrigin(header bool) float32 {
-	if header {
-		return a.shellBand
-	}
-	return 0
-}
-
-// workspaceRegionView draws the region's leaves (docs/workspace-split.md
-// sections 2, 3 and 5): conversations, terminals and workspace leaves. A lone
-// conversation leaf keeps today's conversation, edge to edge below the window's
-// title bar, which is the section 3 regression baseline; two leaves get a
-// header each and one seam between them.
-func (a *App) workspaceRegionView(band float32) {
+func (a *App) workspaceRegionView() {
 	a.measureTerminalCell()
-	// Only crossing the narrow layout threshold changes the mounted leaves.
-	// The outer divider keeps pointer capture throughout the transition.
-	ui.DynamicOn(func() bool {
+	// Remount only on canvas transitions or crossing the narrow layout threshold.
+	ui.DynamicOn(func() worklayout.PaneID {
+		if a.activeSessionSignal().Get() == "" {
+			return canvasPane
+		}
 		a.shellRevisionSignal().Get()
-		return a.paneTooNarrow(a.paneRegion().tree)
-	}, func(degraded bool) {
-		a.paneTreeView(a.paneRegion().tree, band, degraded)
+		if a.paneTooNarrow(a.paneRegion().tree) {
+			a.paneRevision().Get()
+			return a.panes.active
+		}
+		return ""
+	}, func(single worklayout.PaneID) {
+		a.paneTreeView(a.paneRegion().tree, single != "")
 	})
 }
 
-func (a *App) paneTreeView(tree worklayout.Tree, band float32, degraded bool) {
+func (a *App) paneTreeView(tree worklayout.Tree, degraded bool) {
 	if degraded {
 		tree = a.paneShownTree(tree)
 	}
 	leaves := worklayout.Leaves(tree)
-	// One conversation leaf keeps today's conversation, edge to edge below the
-	// title bar, with no header and no seam (section 3 regression baseline); two
-	// leaves get a header each and one seam. A lone terminal or workspace leaf
-	// keeps its header: it has no conversation to show without one.
+	// A single conversation already has its title in the window bar.
 	lone := len(leaves) == 1 && leaves[0].Kind == worklayout.PaneKindSession
 	revision := a.paneRevision()
-	origin := a.paneOrigin(!lone)
 	// The region paints and lays out from the live tree: a conversation seam
 	// drag previews a new ratio every frame (section 4), so the geometry the
 	// leaves and the painter read is the region's current tree, not the tree
@@ -724,7 +725,7 @@ func (a *App) paneTreeView(tree worklayout.Tree, band float32, degraded bool) {
 	area := func() worklayout.Rect {
 		revision.Get()
 		a.shellRevisionSignal().Get()
-		return a.paneLeafArea(liveTree())
+		return a.conversationArea()
 	}
 	// The region lays its leaves out once per revision this view sees: the
 	// leaf styles and the preview painter ask for their rects several times a
@@ -736,15 +737,11 @@ func (a *App) paneTreeView(tree worklayout.Tree, band float32, degraded bool) {
 	rects := func() map[worklayout.PaneID]worklayout.Rect {
 		rev, shell := revision.Get(), a.shellRevisionSignal().Get()
 		if cachedRects == nil || rev != cachedRevision || shell != cachedShellRevision {
-			cachedRects, cachedRevision, cachedShellRevision = worklayout.Layout(liveTree(), area()), rev, shell
+			cachedRects, cachedRevision, cachedShellRevision = a.paneCards(liveTree(), area()), rev, shell
 		}
 		return cachedRects
 	}
-	// dropRects is where the leaves sit once the region is split: the
-	// conversation column below the window's title band, in window
-	// coordinates. Zone boundaries, the split minimum check and the preview
-	// all measure in this box, so a top or bottom preview on a lone leaf lands
-	// on the seam the split will draw (sections 3 and 6).
+	// Hit testing and drop previews use window coordinates, including the first split.
 	var cachedDropRects map[worklayout.PaneID]worklayout.Rect
 	var cachedDropRevision, cachedDropShellRevision uint64
 	dropRects := func() map[worklayout.PaneID]worklayout.Rect {
@@ -768,24 +765,30 @@ func (a *App) paneTreeView(tree worklayout.Tree, band float32, degraded bool) {
 		at := ui.Point{X: bounds.X, Y: bounds.Y}
 		if !lone {
 			current := liveTree()
-			a.paintPaneSeams(p, area(), current, origin, at)
-			a.paintPaneSeamHandles(p, area(), current, origin, hovered.Peek(), at)
+			a.paintPaneSeamHandles(p, area(), current, hovered.Peek(), at)
 		}
 		a.paintPaneDrop(p, dropRects())
 	})
 	box.Children(func() {
 		for _, leaf := range leaves {
-			a.paneLeafView(leaf, rects, dropRects, band, origin, !lone)
+			a.paneLeafView(leaf, rects, dropRects, !lone)
 		}
 		if !lone {
 			for _, seam := range worklayout.Seams(tree, area()) {
-				a.sessionPaneSeamHandle(seam.Path, area, origin, hovered)
+				a.sessionPaneSeamHandle(seam.Path, area, hovered)
 			}
 		}
 		a.sidebarConversationTarget()
+		ui.Show(func() bool { return a.paneDropSignal().Get().Header }, func() {
+			ui.Box().Style(s.Position(s.Absolute), s.Width(0), s.Height(0)).OverlayShortcut(0, ui.KeyEscape, func() { a.cancelCardDrag() })
+		})
 	})
 	ui.Effect(func() {
 		revision.Get()
+		a.shellRevisionSignal().Get()
+		if g := a.cardGestureSignal().Peek(); g != nil && (a.panes == nil || a.panes.tree != g.origin || g.area != a.conversationArea()) {
+			a.clearCardGesture()
+		}
 		hovered.Get()
 		box.Repaint()
 	})
@@ -794,7 +797,6 @@ func (a *App) paneTreeView(tree worklayout.Tree, band float32, degraded bool) {
 // Each visible pane renders its own transcript and composer. The selected
 // pane also owns the window shortcuts and active editor.
 type paneLeafState struct {
-	live    bool
 	session string
 	present bool
 }
@@ -802,14 +804,16 @@ type paneLeafState struct {
 // Only the selected leaf can mount the shared composer. Its draft stays
 // editable while the selected session is absent from the snapshot.
 func (a *App) paneLeafStateOf(pane worklayout.PaneID) paneLeafState {
+	if pane == canvasPane {
+		return paneLeafState{present: true}
+	}
 	region := a.paneRegion()
 	shown := region.sessions[pane]
 	session, found := a.sessionByID(shown)
 	archived := found && session.Archived
 	return paneLeafState{
-		live:    region.active == pane && shown == a.sessionID && !archived,
 		session: shown,
-		present: shown == "" || (found && !archived),
+		present: shown == "" || (!archived && (found || region.active == pane && shown == a.sessionID)),
 	}
 }
 
@@ -817,36 +821,59 @@ func (a *App) paneLeafStateOf(pane worklayout.PaneID) paneLeafState {
 // conversation, a terminal or a workspace leaf (section 3). Only a lone
 // conversation leaf drops its header (the regression baseline); a terminal or
 // workspace leaf always has one.
-func (a *App) paneLeafView(leaf worklayout.Leaf, rects, dropRects func() map[worklayout.PaneID]worklayout.Rect, band, origin float32, header bool) {
+func (a *App) paneLeafView(leaf worklayout.Leaf, rects, dropRects func() map[worklayout.PaneID]worklayout.Rect, header bool) {
 	switch leaf.Kind {
 	case worklayout.PaneKindTerminal:
-		a.terminalPaneLeaf(leaf, rects, dropRects, origin)
+		a.terminalPaneLeaf(leaf, rects, dropRects)
 	case worklayout.PaneKindWorkspace:
-		a.workspacePaneLeaf(leaf, rects, dropRects, origin)
+		a.workspacePaneLeaf(leaf, rects, dropRects)
 	default:
-		a.sessionPaneLeaf(leaf, rects, dropRects, band, origin, header)
+		a.sessionPaneLeaf(leaf, rects, dropRects, header)
 	}
 }
 
-// The leaf is both the clipping boundary and the layout parent for its content.
-func (a *App) paneLeafBox(key string, leaf worklayout.Leaf, rects, dropRects func() map[worklayout.PaneID]worklayout.Rect, origin float32) ui.Element {
+// The transcript, editor and clipping boundary must agree during a move
+// between slots of different sizes.
+func (a *App) shownPaneRect(id worklayout.PaneID, rects paneRects) worklayout.Rect {
+	if g := a.cardGestureSignal().Get(); g != nil && g.shown[id] != nil {
+		return g.shown[id].Get().Rect
+	}
+	return rects()[id]
+}
+
+func (a *App) paneLeafBox(key string, leaf worklayout.Leaf, rects, dropRects func() map[worklayout.PaneID]worklayout.Rect, header bool) ui.Element {
 	id := leaf.ID
+	band := float32(0)
+	if header {
+		band = a.shellBand
+	}
 	box := ui.Box().Key(key+string(id)).Style(
 		s.Position(s.Absolute),
 		s.Left(func() float32 { return float32(rects()[id].X) }),
-		s.Top(func() float32 { return origin + float32(rects()[id].Y) }),
-		s.Width(func() float32 { return float32(rects()[id].W) }),
-		s.Height(func() float32 { return float32(rects()[id].H) }),
-		s.MinWidth(0), s.MinHeight(0), s.Overflow(s.Clip),
+		s.Top(func() float32 { return float32(rects()[id].Y) - band }),
+		s.Width(func() float32 { return float32(a.shownPaneRect(id, rects).W) }),
+		s.Height(func() float32 { return float32(a.shownPaneRect(id, rects).H) + band }),
+		s.MinWidth(0), s.MinHeight(0),
 	)
+	a.cardMotion(box, id, func() worklayout.Rect { return rects()[id] })
 	a.bindPaneDrop(box, leaf, dropRects)
+	// Extend the drop surface to the middle of each gutter. At rest the
+	// splitters above it still own the resize gesture.
+	box.Children(func() {
+		const inset = -design.WorkspaceGap / 2
+		ui.Box().Style(s.Position(s.Absolute), s.Top(inset), s.Bottom(inset), s.Left(inset), s.Right(inset))
+	})
 	return box
 }
 
-func (a *App) sessionPaneLeaf(leaf worklayout.Leaf, rects, dropRects func() map[worklayout.PaneID]worklayout.Rect, band, origin float32, header bool) {
+func (a *App) paneCard(id worklayout.PaneID) ui.Element {
+	return designsystem.WorkspaceCard("pane-card:"+string(id), a.palette, a.state.Settings.Appearance.Surface).Style(s.Grow(1), s.Width(s.Fill))
+}
+
+func (a *App) sessionPaneLeaf(leaf worklayout.Leaf, rects, dropRects func() map[worklayout.PaneID]worklayout.Rect, header bool) {
 	id := leaf.ID
-	width := func() float32 { return float32(rects()[id].W) }
-	content := a.paneLeafBox("conversation-leaf:", leaf, rects, dropRects, origin)
+	width := func() float32 { return float32(a.shownPaneRect(id, rects).W) }
+	content := a.paneLeafBox("conversation-leaf:", leaf, rects, dropRects, header)
 	content.Children(func() {
 		ui.DynamicOn(func() paneLeafState {
 			a.paneRevision().Get()
@@ -859,27 +886,18 @@ func (a *App) sessionPaneLeaf(leaf worklayout.Leaf, rects, dropRects func() map[
 			// shows.
 			a.retainPaneMedia(id, state.session)
 			if header {
-				a.sessionPaneHeader(leaf, state.session, state.present)
+				a.sessionPaneHeader(leaf, state.session, state.present, dropRects)
 			}
-			padding := float32(0)
-			if !header {
-				// A lone leaf keeps the band the window's title bar draws over.
-				padding = band
-			}
-			ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.Padding(padding, 0, 0, 0), s.MinWidth(0), s.MinHeight(0)).Children(func() {
-				if state.live {
-					// The active leaf draws its conversation in its own rect,
-					// with its own cache and scroll: position, tail-following
-					// and projected rows are the leaf's state, not the window's
-					// (section 10).
-					a.selectedChatView(a.livePaneFrame(id, width))
-					return
-				}
+			a.paneCard(id).Children(func() {
 				if !state.present {
 					a.missingConversationPane(leaf.ID)
 					return
 				}
-				a.inactiveChatView(leaf, a.livePaneFrame(id, width))
+				view := a.livePaneFrame(id, width)
+				if header {
+					view.split = &leaf
+				}
+				a.chatView(view)
 			})
 		})
 	})
@@ -916,79 +934,110 @@ func (a *App) paneHeaderTitle(session string, state paneHeaderState) string {
 	return state.title
 }
 
-// Symmetric end slots keep the title centered when the grip is hidden.
-func (a *App) sessionPaneHeader(leaf worklayout.Leaf, session string, present bool) {
+func (a *App) focusConversation(pane worklayout.PaneID) {
+	if a.panes.active != pane {
+		a.focusComposer = true
+		a.activatePane(pane)
+	} else {
+		a.composer.requestFocus()
+	}
+}
+
+// Observe descendants without taking the press from text selection, buttons
+// or the scrollbar. Only a completed primary click promotes the pane.
+func (a *App) observePaneClick(root ui.Element, leaf worklayout.Leaf) {
+	var down ui.Point
+	var pressed bool
+	root.ObserveInput(func(e ui.InputEvent) {
+		if e.Button != 0 {
+			return
+		}
+		switch e.Kind {
+		case ui.InputPointerDown:
+			down = ui.Point{X: e.X, Y: e.Y}
+			active := a.paneIsActive(leaf.ID)
+			pressed = e.Clicks <= 1 && !active
+			if active {
+				a.markSessionRead(a.sessionID)
+			}
+		case ui.InputPointerUp:
+			dx, dy := e.X-down.X, e.Y-down.Y
+			if pressed && !e.Canceled && dx*dx+dy*dy <= 16 && !a.paneIsActive(leaf.ID) {
+				a.focusConversation(leaf.ID)
+			}
+			pressed = false
+		}
+	})
+}
+
+func (a *App) sessionPaneHeader(leaf worklayout.Leaf, session string, present bool, rects paneRects) {
 	ui.DynamicOn(func() paneHeaderState {
-		a.paneSessionUpdates().Get()
+		a.trackCardMetadata(leaf.ID)
 		return a.paneHeaderStateOf(session, present)
 	}, func(state paneHeaderState) {
-		title := a.paneHeaderTitle(session, state)
-		hovered := ui.NewSignal(false)
-		row := a.paneHeaderRow(leaf, hovered)
-		row.Children(func() {
-			a.paneActiveMark(leaf)
-			end := max(design.WorkspacePaneGripHit, design.Controls().IconButtonSize)
-			ui.Box().Style(s.Width(end), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				if state.present {
-					ui.Show(func() bool { return !hovered.Get() }, func() {
-						a.sidebarStatusGlyph(contracts.Session{ID: session, Title: state.title, Status: state.status, Unread: state.unread})
-					})
-					a.paneGrip(leaf, title, hovered.Get)
-				}
-			})
-			button := ui.Row().Key("pane-title:"+string(leaf.ID)).Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(6))
-			if state.present {
-				button.Label(tr("Open conversation") + " " + title).Role(ui.RoleButton).Focusable().OnClick(func() { a.activatePane(leaf.ID) })
+		a.paneHeader(leaf, a.paneHeaderTitle(session, state), state.present, rects, func() {
+			item := contracts.Session{ID: session, Title: state.title, Status: state.status, Unread: state.unread}
+			if foldedActivity(item) == sidebarActivityNone && !state.unread {
+				icon("chat-round-line", design.Controls().IconSize)
+			} else {
+				a.sidebarStatusGlyph(item)
 			}
-			button.Children(func() {
-				a.paneTitleText(leaf, title)
-			})
-			ui.Box().Style(s.Width(end), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() { a.paneHeaderClose(leaf, title) })
 		})
 	})
 }
 
-func (a *App) paneHeaderRow(leaf worklayout.Leaf, hovered *ui.Signal[bool]) ui.Element {
+type paneRects func() map[worklayout.PaneID]worklayout.Rect
+
+func (a *App) paneHeader(leaf worklayout.Leaf, title string, present bool, rects paneRects, status func()) {
+	bar := ui.Current().TitleBar()
 	row := ui.Row().Key("pane-header:"+string(leaf.ID)).Style(
-		s.Height(design.WorkspacePaneHeaderHeight), s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true),
-		s.Padding(0, design.WorkspacePaneHeaderPadding), s.Gap(6), s.Align(s.Center),
+		s.Height(a.shellBand), s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Align(s.Center),
+		s.Dynamic(func() s.Attr {
+			b := bar.Get()
+			var left, right float32
+			if g := a.cardGestureSignal().Get(); g != nil && g.shown[leaf.ID] != nil {
+				pos := g.shown[leaf.ID].Get()
+				left, right = pos.left, pos.right
+			} else {
+				left, right = a.paneHeaderInsets(b, rects()[leaf.ID])
+			}
+			return s.Padding(titlebarTopPadding(b), right+design.WorkspacePaneHeaderPadding, 0, left+design.WorkspacePaneHeaderPadding)
+		}),
 	)
-	row.OnHover(func(in bool) { hovered.Set(in) })
-	return row
-}
-
-func (a *App) paneHeaderClose(leaf worklayout.Leaf, title string) {
-	close := inlineIconButton("close", paneKindCloseLabel(leaf.Kind, title)).Style(s.NoShrink(true)).OnClick(func() { a.closePane(leaf.ID) })
-	close.Key("pane-close:" + string(leaf.ID))
-}
-
-func (a *App) paneHeader(leaf worklayout.Leaf, title string, content func()) {
-	hovered := ui.NewSignal(false)
-	row := a.paneHeaderRow(leaf, hovered)
 	row.Children(func() {
-		content()
-		a.paneHeaderClose(leaf, title)
-		a.paneGrip(leaf, title, func() bool {
-			return a.touchPointer() || a.paneDropSignal().Get().Header || hovered.Get() || row.FocusWithin()
+		label := paneKindGripLabel(leaf.Kind, title)
+		if leaf.Kind == worklayout.PaneKindSession {
+			label = tr("Open conversation") + " " + title
+		}
+		ui.Row().Style(s.Shrink(1), s.MinWidth(0), s.Height(s.Fill), s.Align(s.Center), s.Gap(4), s.Overflow(s.Clip)).Children(func() {
+			if present && status != nil {
+				slot := ui.Box().Style(s.Width(design.WorkspacePaneGripHit), s.Height(design.WorkspacePaneGripHit), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center))
+				if leaf.Kind == worklayout.PaneKindSession {
+					slot.Label(paneKindGripLabel(leaf.Kind, title))
+				}
+				slot.Children(status)
+			}
+			a.paneTitleText(leaf, title)
+			a.paneActiveMark(leaf)
+			if present {
+				button := ui.Box().Key("pane-title:"+string(leaf.ID)).Label(label).Role(ui.RoleButton).Focusable().Style(
+					s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.Cursor(s.CursorGrab))
+				a.bindCardDrag(button, leaf, title, func() {
+					if leaf.Kind == worklayout.PaneKindSession {
+						a.focusConversation(leaf.ID)
+					} else {
+						a.activatePane(leaf.ID)
+					}
+				})
+			}
 		})
+		ui.Box().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).Children(func() {
+			ui.Show(func() bool { return rects()[leaf.ID].Y <= float64(a.shellBand) }, func() {
+				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).DragWindow()
+			})
+		})
+		iconButton("close", paneKindCloseLabel(leaf.Kind, title)).Key("pane-close:" + string(leaf.ID)).Style(s.NoShrink(true)).OnClick(func() { a.closePane(leaf.ID) })
 	})
-}
-
-func (a *App) paneGrip(leaf worklayout.Leaf, title string, visible func() bool) {
-	hit := design.WorkspacePaneGripHit
-	grip := ui.Box().Key("pane-grip:"+string(leaf.ID)).Label(paneKindGripLabel(leaf.Kind, title)).
-		Role(ui.RoleButton).Focusable().Style(
-		s.Width(hit), s.Height(hit), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center),
-		s.TextColor(a.palette.Muted), s.Radius(hit/2), s.Cursor(s.CursorGrab),
-	)
-	grip.Hidden(func() bool { return !visible() })
-	grip.DragLook(designsystem.DragLift()).DragFrom(func() any {
-		session := a.paneSession(leaf.ID)
-		return paneDrag{kind: worklayout.PayloadPaneHeader, pane: leaf.ID, session: session, label: title}
-	})
-	grip.OnDragging(func(held bool) { a.paneDragHeld(held, true) })
-	grip.OnDragMissed(func(ui.Point) { a.clearPaneDrop() })
-	grip.Children(func() { icon("drag-handle", design.WorkspacePaneGripSize) })
 }
 
 func (a *App) missingConversationPane(id worklayout.PaneID) {
@@ -1003,22 +1052,8 @@ func (a *App) missingConversationPane(id worklayout.PaneID) {
 	})
 }
 
-func (a *App) inactiveChatView(leaf worklayout.Leaf, view paneFrame) {
-	session := view.session
-	projection := a.transcriptProjectionFor(view.cache, session)
-	activate := func() { a.activatePane(leaf.ID) }
-	body := ui.Column().Key("pane-transcript:"+string(leaf.ID)).Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0), s.Overflow(s.Clip))
-	body.OnClick(activate)
-	body.Children(func() {
-		defer a.sessionStorageNotice(session)
-		a.renderSessionDetails(session, func(opacity func() float32) {
-			ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Opacity(opacity)).Children(func() {
-				ui.Spinner().Label(tr("Loading conversation…")).Style(s.TextColor(a.palette.Muted))
-			})
-		}, func() {
-			a.chatTranscriptList(view, projection, func() float32 { return 0 }, "pane-transcript-list:"+string(leaf.ID))
-		})
-	})
+func (a *App) inactivePaneComposer(view paneFrame) {
+	leaf := *view.split
 	type composerMetadata struct{ title, model, reasoning string }
 	ui.DynamicOn(func() composerMetadata {
 		a.paneSessionUpdates().Get()
@@ -1082,55 +1117,4 @@ func (a *App) touchPointer() bool {
 func shiftMark(mark ui.Rect, at ui.Point) ui.Rect {
 	mark.X, mark.Y = mark.X+at.X, mark.Y+at.Y
 	return mark
-}
-
-// paneSeamMarks lists the straight fills paintPaneSeams draws, in the region's
-// own coordinates (the same box the region's leaves and hit targets use):
-// every seam line, and the two short bars of the cross anchor at every
-// crossing of two dividers (section 4). The anchor is always drawn and never
-// hit - the handles come from durable capsules (worklayout.Seams) and keep
-// clear of the crossing. paintPaneSeams shifts these marks into window
-// coordinates before painting; the list stays pure so the geometry can be
-// checked without a window.
-func paneSeamMarks(tree worklayout.Tree, area worklayout.Rect, origin float32) []ui.Rect {
-	width := design.WorkspaceShellBorder
-	anchor := design.WorkspaceAnchorLength / 2
-	top := origin
-	var marks []ui.Rect
-	for _, seam := range worklayout.Seams(tree, area) {
-		line := seam.Line
-		if line.From.X == line.To.X {
-			y0, y1 := top+float32(line.From.Y), top+float32(line.To.Y)
-			marks = append(marks, ui.Rect{X: float32(line.From.X) - width/2, Y: min(y0, y1), W: width, H: max(y0, y1) - min(y0, y1)})
-			for _, crossing := range seam.Crossings {
-				cy := top + float32(crossing)
-				marks = append(marks,
-					ui.Rect{X: float32(line.From.X) - anchor, Y: cy - width/2, W: 2 * anchor, H: width},
-					ui.Rect{X: float32(line.From.X) - width/2, Y: cy - anchor, W: width, H: 2 * anchor},
-				)
-			}
-			continue
-		}
-		x0, x1 := float32(line.From.X), float32(line.To.X)
-		marks = append(marks, ui.Rect{X: min(x0, x1), Y: top + float32(line.From.Y) - width/2, W: max(x0, x1) - min(x0, x1), H: width})
-		for _, crossing := range seam.Crossings {
-			cx := float32(crossing)
-			marks = append(marks,
-				ui.Rect{X: cx - anchor, Y: top + float32(line.From.Y) - width/2, W: 2 * anchor, H: width},
-				ui.Rect{X: cx - width/2, Y: top + float32(line.From.Y) - anchor, W: width, H: 2 * anchor},
-			)
-		}
-	}
-	return marks
-}
-
-// paintPaneSeams draws the seams between the region's leaves in the same
-// colour and width as the shell's own (section 2), with the small cross anchor
-// where two of them meet (section 4). at is the region box's window origin:
-// paneSeamMarks counts from the box, the painter draws in the window.
-func (a *App) paintPaneSeams(p *ui.Painter, area worklayout.Rect, tree worklayout.Tree, origin float32, at ui.Point) {
-	color := design.WorkspaceSeam(a.palette)
-	for _, mark := range paneSeamMarks(tree, area, origin) {
-		p.Fill(shiftMark(mark, at), color, 0)
-	}
 }

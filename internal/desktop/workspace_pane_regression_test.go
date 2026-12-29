@@ -64,7 +64,7 @@ func headerProgressCount(tt *ui.Tester, box worklayout.Rect) int {
 			continue
 		}
 		cx, cy := b.X+b.W/2, b.Y+b.H/2
-		if cx >= float32(box.X) && cx <= float32(box.Right()) && cy >= float32(box.Y) && cy <= float32(box.Y)+design.WorkspacePaneHeaderHeight {
+		if cx >= float32(box.X) && cx <= float32(box.Right()) && cy >= float32(box.Y)-design.WorkspacePaneHeaderHeight && cy <= float32(box.Y) {
 			count++
 		}
 	}

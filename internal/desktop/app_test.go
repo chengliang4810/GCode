@@ -238,7 +238,8 @@ func historyApp(t *testing.T) *App {
 	a := testApp(t)
 	first, second := a.state.Sessions[0].ID, a.state.Sessions[1].ID
 	for _, id := range []string{second, first} {
-		for n := range 2 {
+		// Three turns exceed the settled split viewport even with collapsed prompts.
+		for n := range 3 {
 			sendDesktopMessage(t, a, id, fmt.Sprintf("Message %d %s", n, strings.Repeat("A line in the conversation.\n", 22)))
 		}
 	}

@@ -52,9 +52,9 @@ func TestResolvePayloadAndZoneMatrix(t *testing.T) {
 			want:    [5]Intent{}, // every zone is a no-op
 		},
 		{
-			name:    "a file references in the center and is disabled on a band",
+			name:    "a file references anywhere in a conversation",
 			payload: Payload{Kind: PayloadFile},
-			want:    [5]Intent{refTo("s1")},
+			want:    [5]Intent{refTo("s1"), refTo("s1"), refTo("s1"), refTo("s1"), refTo("s1")},
 		},
 		{
 			name:    "a message entry references in the center and is disabled on a band",
@@ -83,10 +83,10 @@ func TestResolvePayloadAndZoneMatrix(t *testing.T) {
 			},
 		},
 		{
-			name:    "a pane header moves its leaf and bounces in the center",
+			name:    "a pane header reorders in the center and splits at edges",
 			payload: Payload{Kind: PayloadPaneHeader, Pane: "s9"},
 			want: [5]Intent{
-				noIntent(),
+				{Kind: IntentReorder, Source: "s9", Target: "s1"},
 				moveTo(SideLeft, "s9"),
 				moveTo(SideRight, "s9"),
 				moveTo(SideTop, "s9"),

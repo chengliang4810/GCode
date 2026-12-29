@@ -79,7 +79,7 @@ func TestPaneDropMatrix(t *testing.T) {
 		{"open conversation in the middle", paneDrag{kind: worklayout.PayloadSession, pane: first, session: firstID, label: "First"}, worklayout.ZoneCenter, "", worklayout.IntentReference, false},
 		{"a conversation on its own leaf", paneDrag{kind: worklayout.PayloadSession, pane: first, session: firstID, label: "First"}, worklayout.ZoneTop, first, worklayout.IntentNone, true},
 		{"file in the middle", paneDrag{kind: worklayout.PayloadFile, path: "internal/app.go", label: "internal/app.go"}, worklayout.ZoneCenter, "", worklayout.IntentReference, false},
-		{"file on an edge", paneDrag{kind: worklayout.PayloadFile, path: "internal/app.go", label: "internal/app.go"}, worklayout.ZoneBottom, "", worklayout.IntentNone, true},
+		{"file on an edge", paneDrag{kind: worklayout.PayloadFile, path: "internal/app.go", label: "internal/app.go"}, worklayout.ZoneBottom, "", worklayout.IntentReference, false},
 		// The target is one half of a 1600 point column: 400 points cannot hold
 		// the terminal's sixty columns at a 7.8 point cell, so the band is greyed
 		// by the geometry, not by the leaf kind (section 3).
@@ -88,7 +88,7 @@ func TestPaneDropMatrix(t *testing.T) {
 		{"workspace tab on an edge", workspacePaneDrag(workbench.TabRef{Kind: "files", ID: "files"}, "Files"), worklayout.ZoneLeft, "", worklayout.IntentSplit, false},
 		{"workspace tab in the middle", workspacePaneDrag(workbench.TabRef{Kind: "files", ID: "files"}, "Files"), worklayout.ZoneCenter, "", worklayout.IntentNone, true},
 		{"message in the middle", paneDrag{kind: worklayout.PayloadMessage, session: secondID}, worklayout.ZoneCenter, "", worklayout.IntentReference, true},
-		{"pane header in the middle", paneDrag{kind: worklayout.PayloadPaneHeader, pane: first, session: firstID}, worklayout.ZoneCenter, "", worklayout.IntentReference, false},
+		{"pane header in the middle", paneDrag{kind: worklayout.PayloadPaneHeader, pane: first, session: firstID}, worklayout.ZoneCenter, "", worklayout.IntentReorder, false},
 		{"pane header on an edge", paneDrag{kind: worklayout.PayloadPaneHeader, pane: first, session: firstID}, worklayout.ZoneLeft, "", worklayout.IntentMove, false},
 		{"file from another app", paneDrag{kind: worklayout.PayloadForeignFile, path: "/tmp/report.pdf", label: "report.pdf"}, worklayout.ZoneCenter, "", worklayout.IntentReference, true},
 		{"prompt item", paneDrag{kind: worklayout.PayloadPromptItem, label: "Compact"}, worklayout.ZoneCenter, "", worklayout.IntentReference, true},
@@ -98,64 +98,54 @@ func TestPaneDropMatrix(t *testing.T) {
 			if target == "" {
 				target = second
 			}
-			intent, disabled := a.paneDropIntent(tc.drag, conversationLeaf(target), tc.zone)
-			if intent.Kind != tc.want {
-				t.Fatalf("intent = %v, want %v", intent.Kind, tc.want)
+			drop := a.resolvePaneDrop(tc.drag, conversationLeaf(target), tc.zone)
+			if drop.Intent.Kind != tc.want {
+				t.Fatalf("intent = %v, want %v", drop.Intent.Kind, tc.want)
 			}
-			if disabled != tc.disabled {
-				t.Fatalf("disabled = %v, want %v", disabled, tc.disabled)
+			if drop.Disabled != tc.disabled {
+				t.Fatalf("disabled = %v, want %v", drop.Disabled, tc.disabled)
 			}
 		})
 	}
 }
 
+func paneHeaderBox(a *App, id worklayout.PaneID) worklayout.Rect {
+	r := paneLeafBox(a, id)
+	r.Y -= float64(a.shellBand)
+	r.H = float64(a.shellBand)
+	return r
+}
+
 func TestSplitLeafHeaderAndGrip(t *testing.T) {
 	a, tt, leaves := splitTestApp(t)
+	defer tt.Close()
 	for _, leaf := range leaves {
 		title := a.paneTitle(a.sessionOfLeaf(leaf.ID), true)
-		moveLabel := paneGripName(title)
-		if _, ok := tt.Find(paneCloseName(title)); !ok {
-			t.Fatalf("leaf %s has no header with a close control", leaf.ID)
+		header := paneHeaderBox(a, leaf.ID)
+		button, ok := tt.Find("Open conversation " + title)
+		if !ok || !insideLeaf(button, header) || float64(button.X) > header.X+header.W/3 {
+			t.Fatalf("missing leading title %v in %v", button, header)
 		}
-		if _, ok := tt.Find(moveLabel); ok {
-			t.Fatalf("leaf %s shows its grip at rest", leaf.ID)
+		grip, ok := tt.Find(paneGripName(title))
+		if !ok || !button.Contains(grip.Center()) {
+			t.Fatalf("missing drag target on title: %v in %v", grip, button)
 		}
-	}
-	title := a.paneTitle(a.sessionOfLeaf(leaves[0].ID), true)
-	gripLabel := paneGripName(title)
-	if _, ok := tt.Find(gripLabel); ok {
-		t.Fatal("the grip shows at rest")
-	}
-	closeBox, ok := tt.Find(paneCloseName(title))
-	if !ok {
-		t.Fatal("close control missing")
-	}
-	if err := tt.Focus(paneCloseName(title)); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if _, ok := tt.Find(gripLabel); ok {
-		t.Fatal("keyboard focus alone revealed the drag grip")
-	}
-	box := paneLeafBox(a, leaves[0].ID)
-	before, ok := tt.Find(title)
-	if !ok || math.Abs(float64(before.Center().X)-box.X-box.W/2) > 1 {
-		t.Fatalf("title %v is not centered in %v", before, box)
-	}
-	tt.MoveTo(closeBox.Center())
-	tt.Frame()
-	if after, ok := tt.Find(title); !ok || before != after {
-		t.Errorf("title moved on hover: %v -> %v", before, after)
-	}
-	if grip, ok := tt.Find(gripLabel); !ok || grip.X > float32(box.X)+32 {
-		t.Fatal("hover did not reveal the grip at the left of the header")
-	}
-	tt.MoveTo(conversationAreaBox(t, tt).Center())
-	if _, ok := tt.Find(gripLabel); ok {
-		t.Fatal("the grip stayed visible after leaving the header")
-	}
-	if a.paneDrop().Header {
-		t.Fatal("no drag is in flight here")
+		close, ok := tt.Find(paneCloseName(title))
+		if !ok || !insideLeaf(close, header) || close.X < button.X+button.W+24 || math.Abs(float64(close.Center().Y-button.Center().Y)) > 1 {
+			t.Fatalf("title, free window drag area and close button: %v, %v", button, close)
+		}
+		tt.MoveTo(close.Center())
+		tt.Frame()
+		if got, ok := tt.Find("Open conversation " + title); !ok || got != button {
+			t.Fatalf("title moved or disappeared on hover: %v -> %v", button, got)
+		}
+		if err := tt.Click("Open conversation " + title); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if a.paneRegion().active != leaf.ID || a.paneDrop().Active {
+			t.Fatal("clicking a title must activate the conversation without dragging")
+		}
 	}
 }
 
@@ -187,29 +177,24 @@ func TestPaneHeaderKeyboardGrip(t *testing.T) {
 			for _, label := range []string{"terminal Terminal", "workspace Workspace"} {
 				t.Run(label, func(t *testing.T) {
 					closeLabel, gripLabel := "Close "+label, "Move "+label
-					if _, ok := tt.Find(gripLabel); ok {
-						t.Fatal("grip visible before keyboard focus")
+					grip, visible := tt.Find(gripLabel)
+					if !visible || grip.W < design.WorkspacePaneGripHit || grip.H < design.WorkspacePaneGripHit {
+						t.Fatalf("missing title handle: %+v", grip)
 					}
-					if err := tt.Focus(closeLabel); err != nil {
+					if err := tt.Focus(gripLabel); err != nil {
 						t.Fatal(err)
 					}
-					tt.Key(ui.Shift, ui.KeyTab)
 					tt.Key(0, ui.KeyTab)
 					if !tt.Focused(closeLabel) {
 						t.Fatal("Tab did not reach the close button")
 					}
 					captureTitlebarImage(t, "split-"+mode+"-"+strings.Fields(label)[0], tt)
-					grip, visible := tt.Find(gripLabel)
-					if !visible || grip.W < design.WorkspacePaneGripHit || grip.H < design.WorkspacePaneGripHit {
-						t.Fatalf("close button focus did not reveal a full grip: %+v", grip)
-					}
-					tt.Key(0, ui.KeyTab)
+					tt.Key(ui.Shift, ui.KeyTab)
 					if !tt.Focused(gripLabel) {
-						t.Fatal("Tab skipped the grip")
+						t.Fatal("Shift+Tab did not return to the title")
 					}
-					tt.Key(0, ui.KeyTab)
-					if _, ok := tt.Find(gripLabel); ok {
-						t.Fatal("grip visible after focus left the header")
+					if got, ok := tt.Find(gripLabel); !ok || got != grip {
+						t.Fatalf("keyboard focus changed the title: %v -> %v", grip, got)
 					}
 				})
 			}
@@ -217,34 +202,30 @@ func TestPaneHeaderKeyboardGrip(t *testing.T) {
 	}
 }
 
-func TestPaneHeaderDragDoesNotRevealAdjacentGrip(t *testing.T) {
+func TestPaneHeaderDragKeepsAdjacentTitle(t *testing.T) {
 	a, tt, leaves := splitTestApp(t)
+	defer tt.Close()
 	from := paneGrip(t, tt, a.sessionOfLeaf(leaves[0].ID).Title)
-	other := paneGripName(a.sessionOfLeaf(leaves[1].ID).Title)
-	if _, ok := tt.Find(other); ok {
-		t.Fatal("adjacent grip visible before the drag")
+	other := "Open conversation " + a.sessionOfLeaf(leaves[1].ID).Title
+	title, ok := tt.Find(other)
+	if !ok {
+		t.Fatal("missing adjacent title")
 	}
 	tt.Press(from, 0)
-	held := ui.Point{X: from.X - 10, Y: from.Y}
+	held := ui.Point{X: from.X + 15, Y: from.Y + 10}
 	tt.MoveTo(held)
 	tt.Frame()
-	if !a.paneDrop().Header {
-		t.Fatal("header drag did not start")
+	if !a.paneDrop().Header || a.paneDrop().Target != "" {
+		t.Fatal("drag within own card should not select a destination")
 	}
 	captureTitlebarImage(t, "split-drag", tt)
-	if _, ok := tt.Find(other); ok {
-		t.Fatal("unhovered adjacent grip visible during the drag")
-	}
-	held.Y = 2
-	tt.MoveTo(held)
-	tt.Frame()
-	if _, ok := tt.Find(other); ok || a.paneDrop().Target != "" {
-		t.Fatal("leaving the drop area should clear only the preview")
+	if got, ok := tt.Find(other); !ok || title != got {
+		t.Fatal("adjacent title moved before crossing into its slot")
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Release(held)
-	if _, ok := tt.Find(other); ok || a.paneDrop().Header {
-		t.Fatal("cancel did not hide the adjacent grip")
+	if got, ok := tt.Find(other); !ok || title != got || a.paneDrop().Header {
+		t.Fatal("cancel changed the adjacent title")
 	}
 }
 
@@ -258,7 +239,7 @@ func TestNarrowLeafKeepsNameAndGrip(t *testing.T) {
 	a.sidebar = false
 	tt.Frame()
 	leaves := worklayout.Leaves(a.paneRegion().tree)
-	tt.Resize(740, 700)
+	tt.Resize(744, 700)
 	tt.Frame()
 	width := paneLeafBox(a, leaves[0].ID).W
 	if width > 370 {

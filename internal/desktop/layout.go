@@ -7,7 +7,7 @@ import (
 
 type panelAllocation struct {
 	Sidebar, Right, Files bool
-	SidebarLimit          float32
+	SidebarLimit, ChatMin float32
 }
 
 type panelWidths struct {
@@ -113,9 +113,13 @@ func panelFrameOf(viewport, sidebar, files, right float32, fit panelAllocation, 
 // allocation stays the authority on a preference while worklayout owns the
 // geometry.
 func panelFrameOfWidths(widths panelWidths, fit panelAllocation, viewport, height float64) panelFrame {
+	return panelFrameIn(widths, fit, worklayout.Rect{W: viewport, H: height})
+}
+
+func panelFrameIn(widths panelWidths, fit panelAllocation, area worklayout.Rect) panelFrame {
 	cols := widths.columns(fit)
 	tree := panelTree(cols)
-	rects := worklayout.Layout(tree, worklayout.Rect{W: viewport, H: height})
+	rects := worklayout.Layout(tree, area)
 	return panelFrame{Widths: widthsOf(cols, rects), Tree: tree, Rects: rects, Columns: cols}
 }
 
@@ -140,6 +144,21 @@ func widthsOf(cols []panelColumn, rects map[worklayout.PaneID]worklayout.Rect) p
 	return widths
 }
 
+const splitChatMin = 2*worklayout.SessionMinWidth + design.WorkspaceGap
+
+// Keep both panes when the other visible columns can fit at their floors.
+func (fit *panelAllocation) reserveSplit() {
+	minimum := splitChatMin
+	if fit.Right || fit.Files {
+		minimum += design.WorkspaceGap
+	}
+	limit := fit.SidebarLimit - (minimum - fit.ChatMin)
+	if limit < 0 || fit.Sidebar && limit < panelFloors.Sidebar {
+		return
+	}
+	fit.SidebarLimit, fit.ChatMin = limit, minimum
+}
+
 // settledWidths ports the settled files_panel_layout/right_target allocation.
 // Fitting may squeeze a preferred width, but never overwrites that preference.
 func settledWidths(viewport, sidebar, files, right float32, fit panelAllocation, expanded bool) panelWidths {
@@ -149,7 +168,7 @@ func settledWidths(viewport, sidebar, files, right float32, fit panelAllocation,
 	}
 	available := max(0, viewport-width.Sidebar)
 	if fit.Files {
-		floor := panelFloors.Chat
+		floor := fit.ChatMin
 		if fit.Right {
 			floor += panelFloors.Right
 		}
@@ -160,7 +179,7 @@ func settledWidths(viewport, sidebar, files, right float32, fit panelAllocation,
 		if expanded {
 			width.Right = available
 		} else {
-			width.Right = min(max(right, panelFloors.Right), max(0, available-panelFloors.Chat))
+			width.Right = min(max(right, panelFloors.Right), max(0, available-fit.ChatMin))
 		}
 	}
 	width.Chat = max(0, available-width.Right)
@@ -198,6 +217,10 @@ func fitPanels(viewport float32, open [3]bool, opened [3]uint64, expanded bool) 
 			minimum += panelFloors.Files
 		}
 		if minimum <= max(viewport, 0) {
+			// At the visibility threshold the gutter can narrow, never the conversation.
+			if !expanded && (visible[1] || visible[2]) {
+				chat += min(design.WorkspaceGap, viewport-minimum)
+			}
 			available := viewport - chat
 			if visible[1] {
 				available -= panelFloors.Right
@@ -205,7 +228,7 @@ func fitPanels(viewport float32, open [3]bool, opened [3]uint64, expanded bool) 
 			if visible[2] {
 				available -= panelFloors.Files
 			}
-			return panelAllocation{visible[0], visible[1], visible[2], available}
+			return panelAllocation{visible[0], visible[1], visible[2], available, chat}
 		}
 		victim := -1
 		for i, v := range visible {

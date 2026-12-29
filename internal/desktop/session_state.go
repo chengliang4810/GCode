@@ -56,16 +56,9 @@ func (a *App) restoreCanvasTarget() {
 			device = picked.DeviceID
 		}
 	}
-	// Returning to the canvas clears the conversation before the layout
-	// switch: the conversation still selected belongs to the project being
-	// left, and parking it in the target layout's active leaf would evict that
-	// leaf's projection only to have the canvas replace it when the selection
-	// settles.
+	// Clear the selection before switching so the previous conversation
+	// never replaces a leaf in the target project's saved layout.
 	a.sessionID = ""
-	// Returning to the canvas can name another project than the one on screen:
-	// that is a project switch like the picker's, so the layout being left is
-	// saved and the target project's own tree opens with the canvas in its
-	// active leaf (section 9).
 	if project != a.projectID {
 		a.switchPaneLayout(project, false)
 	}
@@ -175,7 +168,7 @@ func (a *App) storeSessionView() {
 	}
 	a.sessionStates[a.sessionID] = view
 }
-func (a *App) restoreSessionView(id string) {
+func (a *App) restoreSessionView(id string, keepPanels bool) {
 	v, exists := a.sessionStates[id]
 	v.Draft = a.sessionDraft(id)
 	if exists {
@@ -186,6 +179,9 @@ func (a *App) restoreSessionView(id string) {
 	delete(a.drafts, id)
 	a.replaceDraft(id, nil, composerDraft{v.Draft, v.Attachments, v.Annotations})
 	a.prefetchMedia(attachmentMediaRefs(a.attachments))
+	if keepPanels {
+		return
+	}
 	a.files = v.Files
 	a.right = v.Right
 	a.setWorkspaceExpanded(id != "" && v.Right && v.RightExpanded)

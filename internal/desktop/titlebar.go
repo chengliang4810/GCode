@@ -1,16 +1,17 @@
 package desktop
 
 import (
-	"gcode/internal/designsystem"
 	"runtime"
 
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
+	"gcode/internal/worklayout"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 const (
-	titlebarHeight     float32 = 38
+	titlebarHeight     float32 = design.WorkspacePaneHeaderHeight
 	titlebarEdgeInset  float32 = 6
 	titlebarControlGap float32 = 4
 )
@@ -22,11 +23,13 @@ const (
 // mygo.WindowOptions.HideWindowButtons, so both sides agree on the layout.
 const HideNativeWindowButtons = runtime.GOOS == "windows"
 
-// titlebarWidths follows shell/tabs.rs panel_titlebar_widths. The caption
-// clearance is paid once across the surface and Files columns; the two
-// global toggles retain their own fixed slots outside the tabs' clip.
+// The tab strip spans both tool columns, up to the window actions.
+// With just the file dock open, keep session information above its own card.
 func titlebarWidths(right, files, available, caption float32) (surface, controls float32) {
-	controls = max(files-caption, design.Controls().IconButtonSize*2+4)
+	controls = design.Controls().IconButtonSize*2 + titlebarControlGap
+	if right == 0 {
+		controls = max(controls, files-caption)
+	}
 	surface = max(0, min(right+files-caption-controls, available-controls))
 	return surface, controls
 }
@@ -45,9 +48,6 @@ func captionButtonsDrawn(hidesNative, fullscreen bool, nativeRight float32) bool
 	return hidesNative && !fullscreen && nativeRight == 0
 }
 
-// titlebarBandHeight is the band the title bar reserves at the top of the
-// window. The chat route draws it as an overlay over the full-height pane
-// surfaces, so the panes pad their own content down by the same value.
 func titlebarBandHeight() float32 {
 	return max(titlebarHeight, design.Controls().IconButtonSize+8)
 }
@@ -84,14 +84,24 @@ type captionWindowState struct {
 	maximized, fullscreen bool
 }
 
-func (a *App) titlebar() { a.titlebarRow(false) }
+// Split headers must leave the navigation, session info, tool tabs and
+// platform caption targets unobstructed, even while a column is resizing.
+func (a *App) paneHeaderInsets(bar ui.TitleBar, rect worklayout.Rect) (float32, float32) {
+	if rect.Y > float64(a.shellBand) {
+		return 0, 0
+	}
+	start := titlebarNavigationLeft(bar) + design.Controls().IconButtonSize*2 + 5
+	end := bar.Right + titlebarEdgeInset
+	if captionButtonsDrawn(a.captionButtons, a.captionState.Get().fullscreen, bar.Right) {
+		end += titlebarCaptionWidth() + titlebarControlGap
+	}
+	w := a.trackedWidths()
+	end = max(end+design.Controls().IconButtonSize*2+4, w.Right+w.Files+design.WorkspaceInset)
+	end += design.Controls().IconButtonSize + 8
+	return max(0, start-float32(rect.X)), max(0, float32(rect.Right())-(a.shellWidth-end))
+}
 
-// titlebarOverlay draws the title bar over the full-height content row: the
-// panes reach the window's top edge (as the source's right pane does) and
-// keep their content clear of this band.
-func (a *App) titlebarOverlay() { a.titlebarRow(true) }
-
-func (a *App) titlebarRow(overlay bool) {
+func (a *App) titlebar() {
 	c := ui.Current()
 	bar := c.TitleBar()
 	if a.captionState == nil {
@@ -134,18 +144,14 @@ func (a *App) titlebarRow(overlay bool) {
 			}
 		}
 		reserved := caption()
-		return titlebarWidths(columns.Right, columns.Files,
+		return titlebarWidths(columns.Right, columns.Files+design.WorkspaceInset,
 			viewport.Get().Width-columns.Sidebar-left()-navigation-reserved-gapBudget, reserved)
 	}
 	surface := func() float32 { width, _ := widths(); return width }
 	controls := func() float32 { _, width := widths(); return width }
 	top := func() float32 { return titlebarTopPadding(bar.Get()) }
-	row := ui.Row().Key("main-titlebar").Style(s.Height(height), s.NoShrink(true), s.Width(s.Fill),
-		s.Dynamic(func() s.Attr { return s.Padding(0, caption(), 0, left()) }), s.Align(s.Center)).DragWindow()
-	if overlay {
-		row.Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0))
-	}
-	row.Children(func() {
+	ui.Row().Key("main-titlebar").Style(s.Height(height), s.NoShrink(true), s.Width(s.Fill),
+		s.Dynamic(func() s.Attr { return s.Padding(0, caption(), 0, left()) }), s.Align(s.Center)).DragWindow().Children(func() {
 		if !a.fit.Sidebar {
 			ui.Row().Style(s.Width(navigationWidth), s.Height(height), s.NoShrink(true), s.Dynamic(func() s.Attr { return s.Padding(top(), 0, 0, titlebarNavigationLeft(bar.Get())) }), s.Gap(5), s.Align(s.Center)).Children(func() {
 				a.sidebarToggle(false).Style(s.NoShrink(true))
@@ -191,7 +197,7 @@ func (a *App) titlebarRow(overlay bool) {
 		})
 		if a.route == "chat" && !onCanvas {
 			ui.Show(func() bool { return a.fit.Right && surface() >= 44 }, func() {
-				ui.Box().Style(s.Width(surface), s.Height(height), s.NoShrink(true), s.Overflow(s.Clip)).Children(func() { a.workspace.TabStrip(a.workspaceExpansion().Get) })
+				ui.Box().Style(s.Width(surface), s.Height(height), s.NoShrink(true), s.Justify(s.Center), s.Overflow(s.Clip)).Children(func() { a.workspace.TabStrip(a.workspaceExpansion().Get) })
 			})
 			ui.Row().Style(s.Width(controls), s.Height(height), s.NoShrink(true), s.Dynamic(func() s.Attr { return s.Padding(top(), 0, 0, 0) }), s.Gap(4), s.Justify(s.End), s.Align(s.Center)).Children(func() {
 				iconButton("folder-tree", tr("Files")).Key("titlebar-files").Role(ui.RoleToggleButton).

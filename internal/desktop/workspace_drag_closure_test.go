@@ -195,10 +195,7 @@ func TestSplitLeafFileAndDirectoryDropsInsertReferences(t *testing.T) {
 	}
 }
 
-// The single-leaf regression baseline keeps the composer's own file mention:
-// with one conversation, a file dropped on the composer still arrives as the
-// plain " @path" text the single-pane composer always wrote (section 3).
-func TestSingleLeafComposerKeepsFileMention(t *testing.T) {
+func TestSingleLeafComposerInsertsFileReference(t *testing.T) {
 	a := fileProjectApp(t)
 	a.selectSession(a.state.Sessions[0].ID)
 	projectFiles(t, a)
@@ -212,11 +209,9 @@ func TestSingleLeafComposerKeepsFileMention(t *testing.T) {
 	}
 	tcPaneDrag(tt, fileRowCenter(t, tt, "go.mod"), input.Center())
 	tt.Frame()
-	if a.draft != " @go.mod" {
-		t.Fatalf("the lone composer holds %q, want the plain mention \" @go.mod\"", a.draft)
-	}
-	if promptHasReference(a.draft, contracts.PromptReference{Kind: "file", ID: "go.mod", Label: "go.mod"}) {
-		t.Fatalf("the lone composer turned the mention into a chip: %q", a.draft)
+	ref := contracts.PromptReference{Kind: "file", ID: "go.mod", Label: "go.mod"}
+	if a.draft != ref.Markdown() {
+		t.Fatalf("file reference missing: %q", a.draft)
 	}
 }
 
@@ -391,7 +386,7 @@ func TestPayloadWinsOverShellSeamHandle(t *testing.T) {
 		if seam.Key != string(columnRight) {
 			continue
 		}
-		if box, ok := seamHandleHit(a.shellViewport(), worklayout.HandleSegment(seam.Line, seam.Crossings)); ok {
+		if box, ok := seamHandleHit(worklayout.HandleSegment(seam.Line, seam.Crossings)); ok {
 			handle = box
 		}
 	}
@@ -489,10 +484,8 @@ func installConversationTree(t *testing.T, a *App, tt *ui.Tester, tree worklayou
 	tt.Frame()
 }
 
-// Both the T and the cross junction draw the small cross anchor where two
-// dividers meet, in the seams' colour, and neither the geometry hit test nor
-// the divider handles respond there (section 4).
-func TestPaneSeamCrossAnchorsDrawAtCrossings(t *testing.T) {
+// No divider blocks the crossing between independent cards.
+func TestPaneGuttersStayClearAtCrossings(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		tree func() worklayout.Tree
@@ -510,7 +503,7 @@ func TestPaneSeamCrossAnchorsDrawAtCrossings(t *testing.T) {
 			tt.Frame()
 			installConversationTree(t, a, tt, tree, sessions, "conversation-1")
 			area := a.conversationArea()
-			origin := a.shellBand
+			chat := a.liveFrame().Rects[columnChat]
 			seams := worklayout.Seams(a.paneRegion().tree, area)
 			crossings := 0
 			for _, seam := range seams {
@@ -524,38 +517,15 @@ func TestPaneSeamCrossAnchorsDrawAtCrossings(t *testing.T) {
 			if crossings == 0 {
 				t.Fatalf("the tree has no crossing: %+v", seams)
 			}
-			// Every crossing gets the two short bars of a cross anchor.
-			marks := paneSeamMarks(a.paneRegion().tree, area, origin)
-			anchor := design.WorkspaceAnchorLength / 2
-			bars := 0
-			for _, mark := range marks {
-				if mark.W > 2*anchor+.5 || mark.H > 2*anchor+.5 {
-					continue
-				}
-				if mark.W == design.WorkspaceShellBorder || mark.H == design.WorkspaceShellBorder {
-					bars++
-				}
-			}
-			if bars != crossings*2 {
-				t.Fatalf("the seams drew %d cross-anchor bars, want %d for %d crossings", bars, crossings*2, crossings)
-			}
+			img := tt.Image()
 			for _, seam := range seams {
-				for _, crossing := range seam.Crossings {
-					var want ui.Rect
-					if seam.Line.From.X == seam.Line.To.X {
-						want = ui.Rect{X: float32(seam.Line.From.X) - anchor, Y: origin + float32(crossing) - design.WorkspaceShellBorder/2, W: 2 * anchor, H: design.WorkspaceShellBorder}
-					} else {
-						want = ui.Rect{X: float32(crossing) - anchor, Y: origin + float32(seam.Line.From.Y) - design.WorkspaceShellBorder/2, W: 2 * anchor, H: design.WorkspaceShellBorder}
+				for _, cross := range seam.Crossings {
+					x, y := seam.Line.From.X, cross
+					if seam.Line.From.Y == seam.Line.To.Y {
+						x, y = y, seam.Line.From.Y
 					}
-					found := false
-					for _, mark := range marks {
-						if mark == want {
-							found = true
-							break
-						}
-					}
-					if !found {
-						t.Fatalf("no cross anchor bar at %+v", want)
+					if pixel := rgbAt(img, int(chat.X+x), int(chat.Y+y)); !nearColor(pixel, rgbAt(img, 2198, 700), 1) {
+						t.Errorf("crossing painted at %v,%v: %v", x, y, pixel)
 					}
 				}
 			}
@@ -568,10 +538,12 @@ func TestPaneSeamCrossAnchorsDrawAtCrossings(t *testing.T) {
 					for _, crossing := range seam.Crossings {
 						var px, py float32
 						if seam.Line.From.X == seam.Line.To.X {
-							px, py = float32(seam.Line.From.X), origin+float32(crossing)
+							px, py = float32(seam.Line.From.X), float32(crossing)
 						} else {
-							px, py = float32(crossing), origin+float32(seam.Line.From.Y)
+							px, py = float32(crossing), float32(seam.Line.From.Y)
 						}
+						px += float32(chat.X)
+						py += float32(chat.Y)
 						b := info.Bounds
 						if px > b.X && px < b.X+b.W && py > b.Y && py < b.Y+b.H {
 							t.Fatalf("divider handle %+v covers the cross anchor at (%g,%g)", b, px, py)
@@ -583,10 +555,7 @@ func TestPaneSeamCrossAnchorsDrawAtCrossings(t *testing.T) {
 	}
 }
 
-// A lone leaf's drop box is the split box below the window's title band: a
-// bottom preview line sits exactly on the seam the split will draw, and the
-// band boundaries partition that box, while the lone leaf still renders edge to
-// edge (sections 3 and 6).
+// The preview must land on the committed seam, including the card insets.
 func TestSingleLeafPreviewMatchesTheSplitSeam(t *testing.T) {
 	a := testApp(t)
 	secondID := a.state.Sessions[1].ID
@@ -608,8 +577,8 @@ func TestSingleLeafPreviewMatchesTheSplitSeam(t *testing.T) {
 		t.Fatalf("the lone leaf renders at %+v, want the whole column %+v", box, chat)
 	}
 	dropBox := a.paneDropRects(a.paneRegion().tree)[id]
-	if dropBox.Y != chat.Y+band || dropBox.H != chat.H-band || dropBox.W != chat.W || dropBox.X != chat.X {
-		t.Fatalf("the lone drop box %+v is not the split box below the %g band inside %+v", dropBox, band, chat)
+	if dropBox != chat || chat.Y != band {
+		t.Fatalf("the lone drop box %+v does not match the card below the %g band: %+v", dropBox, band, chat)
 	}
 	// The bottom band boundary is 25% of the split box, not of the whole column.
 	bottomEdge := dropBox.Y + dropBox.H*.75
@@ -623,7 +592,7 @@ func TestSingleLeafPreviewMatchesTheSplitSeam(t *testing.T) {
 		t.Fatalf("a point above the bottom band classified %v, want the center", zone)
 	}
 	leaf := ui.Rect{X: float32(dropBox.X), Y: float32(dropBox.Y), W: float32(dropBox.W), H: float32(dropBox.H)}
-	_, previewLine := dropBandGeometry(leaf, worklayout.SideBottom, design.WorkspaceDropLine)
+	_, previewLine := a.dropBandGeometry(leaf, worklayout.SideBottom, design.WorkspaceDropLine)
 	if _, ok := a.splitPane(id, worklayout.SideBottom, secondID); !ok {
 		t.Fatal("the bottom split did not fit in the fixture")
 	}
@@ -760,7 +729,7 @@ func TestDropPreviewBandDrawsInBothThemes(t *testing.T) {
 			a.setPaneDrop(paneDrop{})
 			tt.Frame()
 			base := tt.Image()
-			block, line := dropBandGeometry(leaf, worklayout.SideLeft, design.WorkspaceDropLine)
+			block, line := a.dropBandGeometry(leaf, worklayout.SideLeft, design.WorkspaceDropLine)
 			accentColor := design.WorkspaceDropBand(a.palette, true)
 			accent := [3]uint8{accentColor.R, accentColor.G, accentColor.B}
 			mutedColor := design.WorkspaceDropBand(a.palette, false)
@@ -783,8 +752,9 @@ func TestDropPreviewBandDrawsInBothThemes(t *testing.T) {
 			if got := diffOutside(base, enabled, []ui.Rect{block, line}, 1); got != 0 {
 				t.Fatalf("the band preview painted %d pixels outside its block and line", got)
 			}
-			if countDiff(base, enabled, block, 0) == 0 {
-				t.Fatal("the band preview painted no placeholder block")
+			nearSeam := ui.Rect{X: leaf.X + leaf.W*.38, Y: leaf.Y + 40, W: leaf.W * .1, H: 40}
+			if countDiff(base, enabled, nearSeam, 0) < int(nearSeam.W*nearSeam.H*.9) {
+				t.Fatal("the preview left a gap between the hit zone and the seam")
 			}
 			if matched, total := sample(enabled, accent); total == 0 || matched < total*4/5 {
 				t.Fatalf("the preview line matched the accent in %d/%d pixels", matched, total)
@@ -817,7 +787,7 @@ func TestDropPreviewCenterDrawsInBothThemes(t *testing.T) {
 			a.setPaneDrop(paneDrop{})
 			tt.Frame()
 			base := tt.Image()
-			block, line := dropBandGeometry(leaf, worklayout.SideLeft, design.WorkspaceDropLine)
+			block, line := a.dropBandGeometry(leaf, worklayout.SideLeft, design.WorkspaceDropLine)
 			inner, ok := dropReferenceGeometry(leaf)
 			if !ok {
 				t.Fatalf("the leaf %+v has no center box", leaf)
@@ -934,15 +904,14 @@ func TestConversationRegionTAndCrossDropPreviews(t *testing.T) {
 				t.Fatalf("the region drew %d leaves, want %d", len(leaves), len(sessions))
 			}
 			area := a.conversationArea()
-			origin := a.paneOrigin(true)
 			rects := worklayout.Layout(a.paneRegion().tree, area)
 			seams := worklayout.Seams(a.paneRegion().tree, area)
 			if len(seams) != len(leaves)-1 {
 				t.Fatalf("the region drew %d seams for %d leaves, want %d", len(seams), len(leaves), len(leaves)-1)
 			}
-			// Every leaf keeps its header inside its own tiled box.
+			// Each title occupies its own band directly above the card.
 			for _, leaf := range leaves {
-				want := a.paneWindowRect(rects[leaf.ID], origin)
+				want := paneHeaderBox(a, leaf.ID)
 				title := a.paneTitle(a.sessionOfLeaf(leaf.ID), true)
 				header, ok := tt.Find(paneCloseName(title))
 				if !ok || !insideLeaf(header, want) {
@@ -956,7 +925,7 @@ func TestConversationRegionTAndCrossDropPreviews(t *testing.T) {
 			// and the production drop boxes must agree with it. A point
 			// computed from paneDropRects and then checked against
 			// paneDropRects would only prove the map agrees with itself.
-			wantBand := a.paneWindowRect(rects[tc.bandLeaf], origin)
+			wantBand := a.paneWindowRect(rects[tc.bandLeaf])
 			bandRect := a.paneDropRects(a.paneRegion().tree)[tc.bandLeaf]
 			if math.Abs(bandRect.X-wantBand.X) > .01 || math.Abs(bandRect.Y-wantBand.Y) > .01 ||
 				math.Abs(bandRect.W-wantBand.W) > .01 || math.Abs(bandRect.H-wantBand.H) > .01 {
@@ -984,7 +953,16 @@ func TestConversationRegionTAndCrossDropPreviews(t *testing.T) {
 			if bandAt.X < leafBox.X || bandAt.X > leafBox.X+leafBox.W || bandAt.Y < leafBox.Y || bandAt.Y > leafBox.Y+leafBox.H {
 				t.Fatalf("the drop point %+v is outside the leaf box %+v it resolved on", bandAt, leafBox)
 			}
-			block, line := dropBandGeometry(leafBox, tc.bandSide, design.WorkspaceDropLine)
+			block, line := a.dropBandGeometry(leafBox, tc.bandSide, design.WorkspaceDropLine)
+			wantW, wantH := leafBox.W, leafBox.H
+			if tc.bandSide == worklayout.SideLeft || tc.bandSide == worklayout.SideRight {
+				wantW = (wantW - design.WorkspaceGap) / 2
+			} else {
+				wantH = (wantH - a.shellBand - design.WorkspaceGap) / 2
+			}
+			if block.W != wantW || block.H != wantH {
+				t.Fatalf("preview includes gutter or header: %v in %v", block, leafBox)
+			}
 			if !insideLeaf(block, leafBounds) || !insideLeaf(line, leafBounds) {
 				t.Fatalf("the band preview block %+v and line %+v left the leaf %+v", block, line, leafBox)
 			}
@@ -996,7 +974,7 @@ func TestConversationRegionTAndCrossDropPreviews(t *testing.T) {
 					t.Fatalf("the band preview line sits at x=%g, want the leaf's middle %g", got, want)
 				}
 			case worklayout.SideTop, worklayout.SideBottom:
-				if got, want := line.Y+line.H/2, leafBox.Y+leafBox.H/2; math.Abs(float64(got-want)) > .5 {
+				if got, want := line.Y+line.H/2, leafBox.Y+(leafBox.H-a.shellBand)/2; math.Abs(float64(got-want)) > .5 {
 					t.Fatalf("the band preview line sits at y=%g, want the leaf's middle %g", got, want)
 				}
 			}
@@ -1012,7 +990,7 @@ func TestConversationRegionTAndCrossDropPreviews(t *testing.T) {
 
 			// The center of a leaf previews a reference, again computed from
 			// the laid-out window box.
-			wantCenter := a.paneWindowRect(rects[tc.centerLeaf], origin)
+			wantCenter := a.paneWindowRect(rects[tc.centerLeaf])
 			centerRect := a.paneDropRects(a.paneRegion().tree)[tc.centerLeaf]
 			if math.Abs(centerRect.X-wantCenter.X) > .01 || math.Abs(centerRect.Y-wantCenter.Y) > .01 ||
 				math.Abs(centerRect.W-wantCenter.W) > .01 || math.Abs(centerRect.H-wantCenter.H) > .01 {
@@ -1085,7 +1063,7 @@ func zoneOfSide(side worklayout.Side) worklayout.Zone {
 	}
 }
 
-func TestTouchGripStaysHiddenWithoutHover(t *testing.T) {
+func TestTouchTitleUsableWithoutHover(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		pref ui.Preferences
@@ -1097,14 +1075,129 @@ func TestTouchGripStaysHiddenWithoutHover(t *testing.T) {
 			a, tt, leaves := splitTestApp(t)
 			title := a.paneTitle(a.sessionOfLeaf(leaves[0].ID), true)
 			gripLabel := paneGripName(title)
-			if _, ok := tt.Find(gripLabel); ok {
-				t.Fatal("the grip shows at rest with a hovering pointer")
+			before, ok := tt.Find(gripLabel)
+			if !ok {
+				t.Fatal("missing conversation title handle")
 			}
 			tt.SetPreferences(tc.pref)
 			tt.Frame()
-			if _, ok := tt.Find(gripLabel); ok {
-				t.Fatalf("conversation grip visible without hover for %+v", tc.pref)
+			if got, ok := tt.Find(gripLabel); !ok || got != before {
+				t.Fatalf("title handle unavailable without hover for %+v", tc.pref)
+			}
+			tt.ClickAt(before.Center())
+			if a.paneRegion().active != leaves[0].ID {
+				t.Fatal("touch did not activate conversation")
 			}
 		})
+	}
+}
+
+func TestSplitWorkspacePreviewMatchesDroppedPane(t *testing.T) {
+	a, tt, _ := splitTestApp(t)
+	t.Cleanup(tt.Close)
+	a.workspace.OpenSurface("changes")
+	a.workspace.OpenSurface("files")
+	tt.Frame()
+	tt.Resize(2180, 1140)
+	tt.Advance(time.Second)
+	target := a.paneRegion().active
+	leaf := dropPreviewLeafBox(a, target)
+	from := tabCenter(t, tt, "Files")
+	to := ui.Point{X: leaf.Center().X, Y: leaf.Y + leaf.H - 18}
+	tt.Press(from, 0)
+	tt.MoveTo(ui.Point{X: from.X + 10, Y: from.Y + 10})
+	tt.MoveTo(to)
+	tt.Frame()
+	tt.Advance(paneDropDelay + time.Millisecond*50)
+	tt.Frame()
+	if d := a.paneDrop(); !d.Visible || d.Zone != worklayout.ZoneBottom || d.Disabled || d.Target != target {
+		t.Fatalf("preview = %+v", d)
+	}
+	captureTitlebarImage(t, "workspace-preview-bottom", tt)
+	block, _ := a.dropBandGeometry(leaf, worklayout.SideBottom, design.WorkspaceDropLine)
+	tt.Release(to)
+	tt.Advance(time.Second)
+	tt.Frame()
+	for _, l := range worklayout.Leaves(a.paneRegion().tree) {
+		if l.Kind != worklayout.PaneKindWorkspace {
+			continue
+		}
+		actual := dropPreviewLeafBox(a, l.ID)
+		t.Logf("target=%v preview=%v dropped=%v", leaf, block, actual)
+		if block != actual {
+			t.Errorf("preview %v != pane %v", block, actual)
+		}
+		tt.MoveTo(ui.Point{X: actual.Center().X, Y: actual.Y + 12})
+		tt.Frame()
+		grip, ok := tt.Find("Move workspace Files")
+		if !ok || grip.X < actual.X || grip.X+grip.W > actual.X+actual.W || grip.Y+grip.H > actual.Y || grip.W < design.WorkspacePaneGripHit {
+			t.Errorf("workspace grip %v, pane %v", grip, actual)
+		}
+		captureTitlebarImage(t, "workspace-dropped-bottom", tt)
+		return
+	}
+	t.Fatal("no workspace after drop")
+}
+
+func TestSplitFileReferenceAcrossCard(t *testing.T) {
+	a, tt, leaves := splitWithFilesDock(t, 1900, 900)
+	t.Cleanup(tt.Close)
+	active, other := activeAndInactive(a.paneRegion(), leaves)
+	id := a.paneSession(other)
+	box := paneLeafBox(a, other)
+	for _, side := range []worklayout.Side{worklayout.SideTop, worklayout.SideBottom, worklayout.SideLeft, worklayout.SideRight} {
+		from := fileRowCenter(t, tt, "resources")
+		to := edgeTarget(box, side)
+		tt.Press(from, 0)
+		tt.MoveTo(ui.Point{X: from.X + 8, Y: from.Y + 8})
+		tt.MoveTo(to)
+		tt.Advance(paneDropDelay + 50*time.Millisecond)
+		tt.Frame()
+		if d := a.paneDrop(); d.Disabled || !d.Visible || d.Target != other || d.Intent.Kind != worklayout.IntentReference {
+			t.Fatalf("side %v, drag=%+v", side, d)
+		}
+		if side == worklayout.SideTop {
+			captureTitlebarImage(t, "file-preview", tt)
+		}
+		tt.Release(to)
+		tt.Frame()
+		ref := contracts.PromptReference{Kind: "file", ID: "resources", Label: "resources"}
+		if got := a.sessionDraft(id); got != ref.Markdown() || a.panes.active != active || a.draft != "" {
+			t.Fatalf("side=%v target=%q active=%s draft=%q", side, got, a.panes.active, a.draft)
+		}
+	}
+	a.setPanel(2, false)
+	tt.Advance(time.Second)
+	a.setPanel(2, true)
+	tt.Advance(time.Second)
+	box = paneLeafBox(a, other)
+	tt.ClickAt(ui.Point{X: float32(box.X + box.W/2), Y: float32(box.Y + box.H/2)})
+	tt.Frame()
+	if a.sessionID != id || !a.files || !tt.Focused("Message") || paneLeafBox(a, other) != box || !promptHasReference(a.draft, contracts.PromptReference{Kind: "file", ID: "resources"}) {
+		t.Fatalf("switch after drop changed panels or draft, files=%v draft=%q", a.files, a.draft)
+	}
+	captureTitlebarImage(t, "file-reference", tt)
+}
+
+func TestSideFileReferenceAcrossCard(t *testing.T) {
+	a := fileProjectApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
+	child := createSideSession(t, a)
+	projectFiles(t, a)
+	a.workspace.OpenSession(child.ID)
+	a.sidebar, a.files = true, true
+	tt := ui.NewTester(a.View, 2200, 960)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	input, ok := tt.Find("Message to " + child.Title)
+	if !ok {
+		t.Fatal("side composer missing")
+	}
+	target := ui.Point{X: input.Center().X, Y: input.Y - 150}
+	from := fileRowCenter(t, tt, "go.mod")
+	tcPaneDrag(tt, from, target)
+	ref := contracts.PromptReference{Kind: "file", ID: "go.mod", Label: "go.mod"}
+	if got := a.sideComposer(child.ID).Draft; got != ref.Markdown() || a.draft != "" {
+		t.Fatalf("side=%q main=%q", got, a.draft)
 	}
 }

@@ -128,7 +128,8 @@ func (a *App) commitPaneStructure() {
 // undoPaneLayout puts the layout back one step and writes the restored tree.
 // It reports whether there was a step to take.
 func (a *App) undoPaneLayout(_ *ui.Context) bool {
-	if len(a.paneUndo) == 0 {
+	// Closing the last leaf can be undone. A project hidden by the canvas stays intact.
+	if len(a.paneUndo) == 0 || (a.sessionID == "" && !a.paneLayoutIsDefaultCanvas()) {
 		return false
 	}
 	snapshot := a.paneUndo[len(a.paneUndo)-1]
@@ -406,7 +407,16 @@ func (a *App) loadPaneLayout(project string, focusSaved bool) {
 		return
 	}
 	tree, saved, ok := decodePaneLayout(layout.Root)
-	if !ok {
+	// An empty conversation cannot occupy a split. Keep the other panes.
+	if _, split := tree.(*worklayout.Split); split {
+		for id, session := range saved.sessions {
+			if session == "" {
+				tree = worklayout.Close(tree, id)
+				delete(saved.sessions, id)
+			}
+		}
+	}
+	if !ok || tree == nil {
 		a.openPaneLayout(newPaneRegion(seed), nil, focusSaved)
 		return
 	}
@@ -418,12 +428,8 @@ func (a *App) loadPaneLayout(project string, focusSaved bool) {
 	a.openPaneLayout(region, saved.workspaces, focusSaved)
 }
 
-// openPaneLayout installs one region. focusSaved re-selects the conversation
-// the saved layout carried (its active leaf's, or the first conversation leaf
-// when the saved active leaf is a terminal or workspace leaf), which is what a
-// project switch does; otherwise the conversation the window is already on
-// takes the active leaf, so a navigation never jumps away from the row the
-// user pressed.
+// A project switch can focus the saved conversation. Navigation keeps the
+// selected conversation, or leaves the layout hidden behind a new draft.
 func (a *App) openPaneLayout(region *workspaceRegion, workspaces map[worklayout.PaneID]paneWorkspace, focusSaved bool) {
 	previous := a.panes
 	var previousWorkspaces map[worklayout.PaneID]paneWorkspace
@@ -532,16 +538,12 @@ func (a *App) sessionInProject(session, project string) bool {
 // leaf and every leaf's conversation - the project entered restores its own
 // tree, and the detail scope follows the conversations that layout holds.
 // focusSaved re-selects the conversation the saved layout had active;
-// otherwise the conversation already on screen takes the active leaf.
+// otherwise the current selection (including a new draft) stays on screen.
 func (a *App) switchPaneLayout(project string, focusSaved bool) {
 	a.switchPaneLayoutSaved(project, focusSaved, false)
 }
 
-// switchPaneLayoutSaved is switchPaneLayout with control over writing the
-// project being left. leftSaved reports that the caller already saved it
-// before a navigation settled the region on the canvas (selectCreatedProject):
-// saving again here would write the canvas in place of the conversation the
-// left project's active leaf showed.
+// selectCreatedProject saves the previous project before navigating.
 func (a *App) switchPaneLayoutSaved(project string, focusSaved, leftSaved bool) {
 	if project == a.projectID {
 		return

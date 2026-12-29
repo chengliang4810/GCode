@@ -223,8 +223,9 @@ func TestTitlebarSlotsKeepVisibleControlsReachable(t *testing.T) {
 							}
 							if a.fit.Files {
 								explorer := titlebarRect(t, tt, "Files explorer")
-								if !titlebarNear(tabs.X+tabs.W, explorer.X) {
-									t.Fatalf("tabs crossed Files seam: tabs=%+v explorer=%+v", tabs, explorer)
+								files := titlebarRect(t, tt, "Files")
+								if !titlebarNear(tabs.X+tabs.W, files.X) || tabs.X+tabs.W <= explorer.X {
+									t.Fatalf("tabs did not use available titlebar over Files: tabs=%+v explorer=%+v control=%+v", tabs, explorer, files)
 								}
 							}
 							if !a.fit.Sidebar {
@@ -305,7 +306,7 @@ func TestTitlebarCaptionControlsMatchAdjacentIconSlots(t *testing.T) {
 	tt := ui.NewTester(a.View, 1320, 880)
 	tt.SetTitleBar(ui.TitleBar{})
 
-	const width, target, topPad, height = float32(1320), float32(28), float32(4), float32(38)
+	const width, target, topPad, height = float32(1320), float32(28), float32(4), titlebarHeight
 	center := (height + topPad) / 2
 	files := titlebarRect(t, tt, "Files")
 	pane := titlebarRect(t, tt, "Toggle right pane")

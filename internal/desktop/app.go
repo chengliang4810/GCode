@@ -199,7 +199,6 @@ type App struct {
 	shellReduced  bool
 	shellPage     bool
 	shellRevision *ui.Signal[uint64]
-	shellOverlay  func()
 	shellOverride *shellOverride
 	// The workspace region: its own leaves (conversations, terminals and
 	// workspace surfaces), the drag payload in flight, the
@@ -224,6 +223,7 @@ type App struct {
 	// headers of the others (sections 5 and 9).
 	paneSessionRevision *ui.Signal[uint64]
 	paneDropState       *ui.Signal[paneDrop]
+	cardGesture         *ui.Signal[*cardGesture]
 	fileDragState       *ui.Signal[bool]
 	tabDragState        *ui.Signal[bool]
 	dropTiming          paneDropTiming
@@ -401,6 +401,10 @@ func NewWithOptions(service contracts.Service, options Options) (*App, error) {
 	a.performanceLogDirectory = options.PerformanceLogDirectory
 	a.issuePairingInvitation = options.IssuePairingInvitation
 	a.localSharing = options.LocalSharing
+	if a.localSharing != nil {
+		a.sharingForm.bind()
+		a.refreshPairedDevices()
+	}
 	a.onCloseStart = options.OnCloseStart
 	a.keepServiceOpen = options.KeepServiceOpen
 	a.switchDevice = options.SwitchDevice
@@ -456,6 +460,7 @@ func (a *App) Attach(win *mygo.Window) error {
 // AttachDeviceView attaches a new device projection to an existing window.
 func (a *App) AttachDeviceView(win *mygo.Window) {
 	a.win = win
+	a.watchPairedDevices()
 	jobs := make(chan appJob, 128)
 	a.jobs = jobs
 	a.jobsDone = make(chan struct{})
@@ -1260,6 +1265,9 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 	if id != "" && !a.hasSession(id) {
 		id = ""
 	}
+	// Visible conversations share the outer panels. Rebuilding the shell
+	// here would reset the scroll offset inside each partially visible row.
+	inSplit := a.splitPanesVisible() && a.sessionInPane(id) && a.sessionInPane(a.sessionID)
 	if id == a.sessionID {
 		if !preserveWorkspace && a.chatWorkspacePending {
 			a.syncChatWorkspace()
@@ -1269,7 +1277,9 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 		// it (section 9).
 		if id != "" {
 			a.rememberPaneSelection(id)
-			a.refreshPanelLayout()
+			if !inSplit {
+				a.refreshPanelLayout()
+			}
 		}
 		return
 	}
@@ -1324,11 +1334,13 @@ func (a *App) setSelectedSession(id string, preserveWorkspace bool) {
 	} else {
 		a.syncChatWorkspace()
 	}
-	a.restoreSessionView(id)
+	a.restoreSessionView(id, inSplit)
 	// The region follows the selection: the leaf that already shows this
 	// conversation takes the focus, and no leaf shows it twice.
 	a.rememberPaneSelection(id)
-	a.refreshPanelLayout()
+	if !inSplit {
+		a.refreshPanelLayout()
+	}
 	a.refreshSessionInfo()
 	a.refreshSessionSubscription()
 	if a.selectedSession != nil {
@@ -1475,6 +1487,7 @@ func (a *App) appearanceView(c *ui.Context) {
 	a.projectRenameDialog()
 	a.sidebarMobileDialog()
 	a.localSharingDialog()
+	a.removePairedDeviceDialog()
 	a.imageDialog()
 	a.toastView()
 }
@@ -1588,11 +1601,26 @@ func (a *App) refreshAppearanceIfChanged() {
 func (a *App) updatePanelWidths(viewport float32, reduced bool) {
 	showChatPanels := a.route == "chat" && a.currentSession().ID != ""
 	open := [3]bool{a.sidebar, a.right && showChatPanels, a.files && showChatPanels}
+	if a.usesWorkspaceCard() {
+		viewport = max(0, viewport-design.WorkspaceInset)
+	}
 	a.fit = fitPanels(viewport, open, a.panelOpened, a.rightExpanded)
+	if a.usesWorkspaceCard() && !a.fit.Sidebar {
+		viewport = max(0, viewport-design.WorkspaceInset)
+		open[0] = false
+		a.fit = fitPanels(viewport, open, a.panelOpened, a.rightExpanded)
+	}
+	if showChatPanels && !a.rightExpanded && a.panes != nil {
+		if _, split := a.panes.tree.(*worklayout.Split); split {
+			a.fit.reserveSplit()
+		}
+	}
 	a.layoutPanels(viewport, open, reduced)
 }
 
 func (a *App) panelLayoutView(viewport float32, reduced bool) {
+	a.shellWidth = viewport
+	a.shellPage = a.route != "chat"
 	a.updatePanelWidths(viewport, reduced)
 	if a.panelAnimating(0) || a.panelAnimating(1) || a.panelAnimating(2) {
 		ui.OnFrame(a.animatePanels)
@@ -1604,7 +1632,7 @@ func (a *App) panelLayoutView(viewport float32, reduced bool) {
 	if a.fit.Sidebar && sidebar > 0.5 && !a.panelAnimating(0) {
 		sidebar = a.sidebarResize.paint(sidebar, reduced)
 		a.panelPainted[0] = sidebar
-		a.frameColumns = paintPanels(viewport, a.panelPainted, a.fit)
+		a.frameColumns = paintPanels(float32(a.panelArea(sidebar).W), a.panelPainted, a.fit)
 		if !a.sidebarResize.started.IsZero() && !reduced {
 			ui.OnCleanup(ui.Current().After(resizeBounceFrame, a.advancePanelFrame))
 		}
@@ -1630,23 +1658,15 @@ func (a *App) mainView() {
 func (a *App) mainRouteView(route string) {
 	c := ui.Current()
 	viewport := ui.Untrack(c.Size().Get)
-	width := viewport.Width
 	reduced := a.reduceMotion()
 	columns := a.frameColumns
 	band := titlebarLayoutHeight(ui.Untrack(c.TitleBar().Get))
-	// The regions are leaves of one split tree: worklayout lays them out and
-	// the shell draws the seams between them. The content row spans the full
-	// window height and the title bar overlays it: the pane surfaces reach the
-	// top edge, while the panes keep their content clear of the band.
-	a.shellWidth, a.shellHeight = width, viewport.Height
+	a.shellHeight = viewport.Height
 	a.shellReduced, a.shellBand = reduced, band
-	a.shellPage = route != "chat"
-	a.shellOverlay = nil
 	if a.shellPage {
 		// A page of its own keeps the sidebar beside it: the sidebar is a
 		// leaf of the same shell, so it never leaves the window.
 		a.shellPanes = a.pagePanes(columns, func() {
-			a.titlebar()
 			switch route {
 			case "automations":
 				a.automationsView()
@@ -1655,14 +1675,14 @@ func (a *App) mainRouteView(route string) {
 			case "legion":
 				a.legionPage()
 			default:
+				a.titlebar()
 				a.settingsView()
 			}
 		})
 		a.workspaceShellView()
 		return
 	}
-	a.shellPanes = a.workspacePanes(columns, band)
-	a.shellOverlay = a.titlebarOverlay
+	a.shellPanes = a.workspacePanes(columns)
 	a.workspaceShellView()
 }
 
@@ -1680,7 +1700,7 @@ func (a *App) pagePanes(columns panelWidths, page func()) []shellPane {
 }
 
 // workspacePanes is the content of every leaf the fit shows, in window order.
-func (a *App) workspacePanes(columns panelWidths, band float32) []shellPane {
+func (a *App) workspacePanes(columns panelWidths) []shellPane {
 	panes := make([]shellPane, 0, 4)
 	if a.fit.Sidebar && columns.Sidebar > 0.5 {
 		panes = append(panes, shellPane{ID: columnSidebar, Build: func() {
@@ -1697,33 +1717,24 @@ func (a *App) workspacePanes(columns panelWidths, band float32) []shellPane {
 			// The conversation column holds the region's leaves: one
 			// conversation until a drop or a command splits it, then
 			// conversations, terminals and workspace leaves side by side.
-			a.workspaceRegionView(band)
+			a.workspaceRegionView()
 		}})
 	}
 	if a.fit.Right && columns.Right > 0.5 {
 		panes = append(panes, shellPane{ID: columnRight, Label: tr("Tools workspace"), Build: func() {
-			build := func() {
-				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0)).Children(func() {
-					if a.fit.Right {
-						a.workspace.BodyBelow(band)
-					} else {
-						a.workspace.View()
-					}
-				})
-			}
 			// Expanding lays the tools out at the width the column shows; a
 			// column closing keeps the width it held, so its clipped edge
 			// reveals it instead of reflowing it on every frame.
 			if a.panelAnimating(1) && !a.rightExpanded {
-				a.panelContentBox(1, build)
+				a.panelContentBox(1, a.workspace.Body)
 				return
 			}
-			build()
+			a.workspace.Body()
 		}})
 	}
 	if a.fit.Files && columns.Files > 0.5 {
 		panes = append(panes, shellPane{ID: columnFiles, Build: func() {
-			a.panelContentBox(2, func() { a.workspace.FilesDockBelow(band) })
+			a.panelContentBox(2, a.workspace.FilesDockView)
 		}})
 	}
 	return panes
@@ -1746,30 +1757,38 @@ func (a *App) workspaceSeams(frame panelFrame, area worklayout.Rect) []shellSeam
 			continue
 		}
 		seam := shellSeam{Line: line, Crossings: divider.Crossings, Key: string(right)}
-		switch right {
-		case columnChat:
+		switch {
+		case frame.Columns[0].ID == columnSidebar && frame.Columns[1].ID == right:
 			seam.Width = paneSidebar
 			seam.Begin = func() { a.seamOrigin = a.liveWidths().Sidebar }
 			seam.Drag = func(delta float32) { a.dragSidebarSeam(delta, a.shellReduced) }
 			seam.Commit = func() { a.commitSeam(paneSidebar) }
 			seam.Reset = func() { a.resetPaneRatio(0) }
-		case columnRight:
+		case right == columnRight:
 			seam.Width = paneRight
 			seam.Begin = func() {
 				widths := a.liveWidths()
-				a.seamOrigin = a.shellWidth - widths.Files - widths.Right
+				a.seamOrigin = widths.Sidebar + widths.Chat
 			}
 			seam.Drag = func(delta float32) { a.dragRightSeam(delta, a.shellReduced) }
 			seam.Commit = func() { a.commitSeam(paneRight) }
 			seam.Reset = func() { a.resetPaneRatio(1) }
-		case columnFiles:
+		case right == columnFiles:
 			seam.Width = paneFiles
-			seam.Begin = func() { a.seamOrigin = a.shellWidth - a.liveWidths().Files }
+			seam.Begin = func() {
+				widths := a.liveWidths()
+				a.seamOrigin = widths.Sidebar + widths.Chat + widths.Right
+			}
 			seam.Drag = func(delta float32) { a.dragFilesSeam(delta, a.shellReduced) }
 			seam.Commit = func() { a.commitSeam(paneFiles) }
 			seam.Reset = func() { a.resetPaneRatio(2) }
 		default:
 			continue
+		}
+		if seam.Width != paneSidebar && (right == columnRight || frame.Widths.Right == 0) && !a.shellPage {
+			center := float64(workspaceToolGap(frame.Widths) / 2)
+			seam.Line.From.X -= center
+			seam.Line.To.X -= center
 		}
 		seams = append(seams, seam)
 	}
@@ -1807,8 +1826,8 @@ func (a *App) dragRightSeam(delta float32, reduced bool) {
 	columns := a.liveWidths()
 	maxChat := columns.Chat + columns.Right - panelFloors.Right
 	requested := a.seamOrigin + delta - columns.Sidebar - a.rightResize.painted
-	chatWidth := a.rightResize.observe(requested, panelFloors.Chat, maxChat, reduced)
-	a.rightWidth = max(panelFloors.Right, min(columns.Chat+columns.Right-panelFloors.Chat, columns.Chat+columns.Right-chatWidth))
+	chatWidth := a.rightResize.observe(requested, a.fit.ChatMin, maxChat, reduced)
+	a.rightWidth = max(panelFloors.Right, min(columns.Chat+columns.Right-a.fit.ChatMin, columns.Chat+columns.Right-chatWidth))
 	a.markShellLayout()
 	if requested > maxChat {
 		a.rightResize.reset()
@@ -1821,8 +1840,14 @@ func (a *App) dragRightSeam(delta float32, reduced bool) {
 func (a *App) dragFilesSeam(delta float32, reduced bool) {
 	a.panelTween[2].running = false
 	columns := a.liveWidths()
-	available := a.shellWidth - columns.Sidebar
+	available := columns.Chat + columns.Right + columns.Files
 	minFirst, maxFirst := max(0, available-design.FilesMax), available-panelFloors.Files
+	if a.fit.ChatMin >= splitChatMin {
+		minFirst = max(minFirst, a.fit.ChatMin)
+		if a.fit.Right {
+			minFirst = max(minFirst, a.fit.ChatMin+panelFloors.Right)
+		}
+	}
 	requested := a.seamOrigin + delta - columns.Sidebar - a.filesResize.painted
 	firstWidth := a.filesResize.observe(requested, minFirst, maxFirst, reduced)
 	a.filesWidth = max(panelFloors.Files, min(design.FilesMax, available-firstWidth))

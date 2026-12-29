@@ -78,7 +78,10 @@ func TestPaneCloseToolSelectsPromotedConversation(t *testing.T) {
 			checkConversation := func(pane worklayout.PaneID, session contracts.Session, body, draft string) {
 				t.Helper()
 				bounds := paneLeafBox(a, pane)
-				for _, text := range []string{paneCloseName(session.Title), body, "Message"} {
+				if close, ok := tt.Find(paneCloseName(session.Title)); !ok || !insideLeaf(close, paneHeaderBox(a, pane)) {
+					t.Errorf("close button outside the header: %v", close)
+				}
+				for _, text := range []string{body, "Message"} {
 					if rect, ok := tt.Find(text); !ok || !insideLeaf(rect, bounds) {
 						t.Errorf("expected %q in %s, got %+v found=%v", text, pane, rect, ok)
 					}
@@ -172,7 +175,7 @@ func TestSplitLeavesRenderTheirOwnContent(t *testing.T) {
 	if !ok {
 		t.Fatal("the active leaf lost its header")
 	}
-	if !insideLeaf(header, activeBox) {
+	if !insideLeaf(header, paneHeaderBox(a, active)) {
 		t.Fatalf("the header %+v crossed the leaf %+v", header, activeBox)
 	}
 	// The composer measures the leaf: its input is the leaf's width, capped by
@@ -421,6 +424,7 @@ func TestSplitChineseConversationLayout(t *testing.T) {
 			settings.Appearance.Mode = mode
 			settings.Appearance.ThemeID = "gcode-" + mode
 			desktopExecute(t, a.service, contracts.UpdateSettings{Settings: &settings})
+			a.captionButtons = true
 			a.apply(desktopSnapshot(t, a.service, left, right))
 			a.selectSession(left)
 			tt := ui.NewTester(a.View, 1600, 880)
@@ -435,8 +439,8 @@ func TestSplitChineseConversationLayout(t *testing.T) {
 			tt.Frame()
 			a.insertPaneReference(nil, a.panes.active, contracts.PromptReference{Kind: "session", ID: left, Label: titles[left]})
 			for id, dialogue := range map[string][]string{
-				left:  {"磁盘空间主要被哪些文件占用？", "可以先按目录统计大小，再把构建产物与项目资料分开。", "怎么区分缓存和需要保留的文件？", "### 核对文件来源\n\n- 构建缓存可以由编译工具重新生成。\n- 安装包需要核对对应的版本和用途。\n- 工作区的源文件、文档和本地草稿应保留。", "给我一个检查顺序。", "先查看占用空间最大的目录，再确认是否有任务正在使用它。", "把检查项整理成表格。", fmt.Sprintf("### 磁盘空间检查清单\n\n| 目录 | 重点检查 |\n| --- | --- |\n| `%[1]s/dev/android-sdk` | 最近使用时间 |\n| `%[1]s/projects/game` | 是否已有归档 |\n| `%[1]s/dev/pnpm-store` | 是否有未提交的修改 |\n\n确认文件用途后，再决定是否清理。", volume)},
-				right: {"桌面版本在哪里查看？", "打开设置，进入关于页面，记录当前版本和构建编号。", "怎样对照发行说明？", "### 对照版本\n\n找到与当前版本对应的条目，确认平台和版本号，再逐条核对变更。", "升级前还要准备什么？", "保留当前版本的安装包，保存正在编辑的内容。升级前还可以记录打开的项目和对话。", "分屏怎么验收？", "### 两个对话并排打开\n\n1. 从侧栏拖动一条对话，在正文右侧松开。\n2. 分别滚动两个对话，确认阅读位置独立。\n3. 在两边分别输入草稿，切换后核对内容。\n\n### 引用对话\n\n把另一条对话拖到正文中央。输入框应显示对应的**对话名称**，已有文字应保留。"},
+				left:  {"磁盘空间主要被哪些文件占用？", "可以先按目录统计大小，再把构建产物与项目资料分开。", "怎么区分缓存和需要保留的文件？", "### 核对文件来源\n\n- 构建缓存可以由编译工具重新生成。\n- 安装包需要核对对应的版本和用途。\n- 工作区的源文件、文档和本地草稿应保留。", "给我一个检查顺序。", "先查看占用空间最大的目录，再确认是否有任务正在使用它。", "把检查项整理成表格。", fmt.Sprintf("### 磁盘空间检查清单\n\n| 目录 | 重点检查 |\n| --- | --- |\n| `%[1]s/dev/android-sdk` | 最近使用时间 |\n| `%[1]s/projects/game` | 是否已有归档 |\n| `%[1]s/dev/pnpm-store` | 是否有未提交的修改 |\n\n确认文件用途后，再决定是否清理。核对 `internal/modelcatalog/models-dev.json` 的来源和更新时间，并确认下次打开项目时仍可使用。", volume)},
+				right: {"桌面版本在哪里查看？", "打开设置，进入关于页面，记录当前版本和构建编号。", "怎样对照发行说明？", "### 对照版本\n\n找到与当前版本对应的条目，确认平台和版本号，再逐条核对变更。", "升级前还要准备什么？", "保留当前版本的安装包，保存正在编辑的内容。升级前还可以记录打开的项目和对话。", "分屏怎么验收？", "### 两个对话并排打开\n\n1. 从侧栏拖动一条对话，在正文右侧松开。\n2. 分别滚动两个对话，确认阅读位置独立。\n3. 在两边分别输入草稿，切换后核对内容。\n\n### 引用对话\n\n从侧栏把另一条对话拖到正文中央。输入框应显示对应的**对话名称**，已有文字应保留。"},
 			} {
 				for i, text := range dialogue {
 					key := fmt.Sprintf("%s-%d", id, i)
@@ -457,6 +461,7 @@ func TestSplitChineseConversationLayout(t *testing.T) {
 				t.Fatal("missing table")
 			}
 			initial := tt.Image()
+			captureTitlebarImage(t, "focus-right-"+mode, tt)
 			for _, id := range []string{left, right} {
 				a.activatePane(a.paneSessionLeafID(id))
 				tt.Frame()
@@ -508,6 +513,54 @@ func TestSplitChineseConversationLayout(t *testing.T) {
 					t.Logf("width=%d %s editor=%v viewport=%+v", width, titles[id], rect, a.paneScroll(pane).viewport())
 				}
 			}
+			for _, id := range []string{left, right} {
+				v := a.paneScroll(a.paneSessionLeafID(id)).viewport()
+				tt.Scroll(v.bounds.Center(), 0, -137)
+			}
+			tt.MoveTo(ui.Point{})
+			tt.Advance(time.Second)
+			tt.Frame()
+			history := tt.Image()
+			for _, id := range []string{left, right} {
+				v := a.paneScroll(a.paneSessionLeafID(id)).viewport().bounds
+				found := 0
+				for _, n := range tt.AccessAll() {
+					if n.Name != a.t("Back to latest") || !v.Contains(n.Bounds.Center()) {
+						continue
+					}
+					found++
+					if math.Abs(float64(n.Bounds.Center().X-v.Center().X)) > 1 || n.Bounds.Y+n.Bounds.H > v.Y+v.H {
+						t.Errorf("latest %v outside or off-center in %v", n.Bounds, v)
+					}
+				}
+				if found != 1 {
+					t.Errorf("found %d latest buttons for %s", found, titles[id])
+				}
+			}
+			captureTitlebarImage(t, "history-right-"+mode, tt)
+			for _, id := range []string{left, right} {
+				a.activatePane(a.paneSessionLeafID(id))
+				tt.Frame()
+				tt.Advance(time.Second)
+				tt.Frame()
+				after := tt.Image()
+				if id == left {
+					captureTitlebarImage(t, "history-left-"+mode, tt)
+				}
+				for _, session := range []string{left, right} {
+					v := a.paneScroll(a.paneSessionLeafID(session)).viewport()
+					content := v.bounds
+					content.X += 32
+					content.Y += 2
+					content.W -= 64
+					content.H -= 66
+					diff := countDiff(history, after, content, 0)
+					t.Logf("%s history: %+v diff=%d", titles[session], v, diff)
+					if v.atEnd || diff != 0 {
+						t.Errorf("focus changed %s while reading history (%d pixels)", titles[session], diff)
+					}
+				}
+			}
 			inactive := a.paneScroll(a.paneSessionLeafID(left))
 			active := a.activePaneScroll()
 			before := active.viewport()
@@ -516,6 +569,40 @@ func TestSplitChineseConversationLayout(t *testing.T) {
 			if inactive.viewport().atEnd || active.viewport() != before || a.sessionID != right {
 				t.Fatalf("scroll crossed panes: left=%+v right=%+v before=%+v", inactive.viewport(), active.viewport(), before)
 			}
+			tt.Resize(2230, 1010)
+			a.setPanel(1, true)
+			a.setPanel(2, true)
+			a.workspace.OpenSurface("changes")
+			tt.Frame()
+			tt.Advance(time.Second)
+			captureTitlebarImage(t, "split-tools-zh-"+mode, tt)
 		})
+	}
+}
+
+func TestSplitFocusByClick(t *testing.T) {
+	a, tt, leaves := splitApp(t, historyApp(t))
+	t.Cleanup(tt.Close)
+	tt.Advance(time.Second)
+	for i, pane := range []worklayout.PaneID{leaves[0].ID, leaves[1].ID} {
+		v := a.paneScroll(pane).viewport().bounds
+		point := v.Center()
+		tt.Drag(point, ui.Point{X: point.X + 65, Y: point.Y + 24})
+		tt.Frame()
+		if a.panes.active == pane {
+			t.Fatal("selection drag switched panes")
+		}
+		if i == 1 {
+			point.X = v.X + 9
+		}
+		tt.ClickAt(point)
+		tt.Frame()
+		if a.panes.active != pane || !tt.Focused("Message") {
+			t.Fatalf("click at %v: active=%s want=%s, focused=%t", point, a.panes.active, pane, tt.Focused("Message"))
+		}
+		tt.Type("draft")
+		if a.draft != "draft" {
+			t.Fatalf("input went to wrong draft: %q", a.draft)
+		}
 	}
 }

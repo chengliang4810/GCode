@@ -3,8 +3,13 @@ package desktop
 import (
 	"fmt"
 	"math"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
+	"time"
 
+	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/worklayout"
 	"github.com/egoist/mygo/ui"
@@ -343,9 +348,7 @@ func TestSeamEdgeSegmentsResizeTheSidebar(t *testing.T) {
 	}
 }
 
-// The regression baseline in the real window: a lone conversation leaf fills
-// the window exactly as the single-pane shell always has.
-func TestLoneConversationLeafFillsTheWindow(t *testing.T) {
+func TestLoneConversationFillsInsetCard(t *testing.T) {
 	a := testApp(t)
 	a.selectSession(a.state.Sessions[0].ID)
 	a.sidebar, a.right, a.files = false, false, false
@@ -355,7 +358,292 @@ func TestLoneConversationLeafFillsTheWindow(t *testing.T) {
 	if !ok {
 		t.Fatal("conversation pane missing")
 	}
-	if chat.X != 0 || chat.Y != 0 || chat.W != 1320 || chat.H != 880 {
-		t.Fatalf("lone conversation leaf = %+v, want 0,0 1320x880", chat)
+	inset, band := design.WorkspaceInset, titlebarBandHeight()
+	if chat.X != inset || chat.Y != band || chat.W != 1320-2*inset || chat.H != 880-band-inset {
+		t.Fatalf("lone conversation does not fill the inset card: %+v", chat)
+	}
+}
+
+func TestWorkspaceCardCorners(t *testing.T) {
+	for _, mode := range []string{"light", "dark"} {
+		t.Run(mode, func(t *testing.T) {
+			core := projectCore(t, t.TempDir(), completeChat)
+			settings := desktopSnapshot(t, core).Settings
+			settings.Appearance.Mode = mode
+			settings.Appearance.ThemeID = "gcode-" + mode
+			settings.Appearance.ReduceMotion = true
+			desktopExecute(t, core, contracts.UpdateSettings{Settings: &settings})
+			a := openTestWindow(t, core)
+			a.captionButtons = true
+			a.sidebar, a.right, a.files = true, false, false
+			tt := ui.NewTester(a.View, 1320, 880)
+			defer tt.Close()
+			check := func(name string, width, height int) {
+				t.Helper()
+				tt.Frame()
+				tt.Advance(2 * panelTweenMax)
+				if a.palette.ID != "gcode-"+mode {
+					t.Fatalf("theme %s, want %s", a.palette.ID, mode)
+				}
+				captureWorkbenchAudit(t, tt, name+"-"+mode)
+				bounds := a.liveFrame().Rects[columnChat]
+				chat := ui.Rect{X: float32(bounds.X), Y: float32(bounds.Y), W: float32(bounds.W), H: float32(bounds.H)}
+				if a.route == "chat" && chat != conversationAreaBox(t, tt) {
+					t.Fatalf("card does not contain chat: %v", chat)
+				}
+				left, top := int(chat.X), int(titlebarBandHeight())
+				right, bottom := width-1-int(design.WorkspaceInset), height-1-int(design.WorkspaceInset)
+				if chat.Y != float32(top) || chat.Y+chat.H != float32(bottom+1) || !a.sidebar && chat.X != design.WorkspaceInset {
+					t.Fatalf("%s: unexpected chat box %+v", name, chat)
+				}
+				img := tt.Image()
+				outside := rgbAt(img, width-2, height/2)
+				inside := rgbAt(img, left+40, top+160)
+				if nearColor(outside, inside, 2) {
+					t.Fatalf("%s card indistinguishable from shell: %v, %v", name, outside, inside)
+				}
+				for _, x := range []int{left, right} {
+					for _, y := range []int{top, bottom} {
+						if pixel := rgbAt(img, x, y); !nearColor(pixel, outside, 1) {
+							t.Errorf("%s corner (%d,%d) = %v, want shell %v", name, x, y, pixel, outside)
+						}
+					}
+				}
+				if closeButton, ok := tt.Find("Close window"); !ok || closeButton.Y+closeButton.H > chat.Y {
+					t.Errorf("caption controls outside title bar: %+v, chat %+v", closeButton, chat)
+				}
+			}
+			check("canvas", 1320, 880)
+			a.selectSession(a.state.Sessions[0].ID)
+			tt.Frame()
+			a.openSessionBeside(a.state.Sessions[1].ID)
+			check("split", 1320, 880)
+			a.setPanel(2, true)
+			check("files", 1320, 880)
+			a.setPanel(2, false)
+			a.setPanel(0, false)
+			tt.Resize(640, 600)
+			check("narrow", 640, 600)
+			tt.Resize(1320, 880)
+			check("restored", 1320, 880)
+			for _, route := range []string{"boards", "legion", "automations"} {
+				a.OpenRoute(route)
+				a.setPanel(0, true)
+				tt.Resize(1320, 880)
+				check(route, 1320, 880)
+				a.setPanel(0, false)
+				tt.Resize(640, 600)
+				check(route+"-narrow", 640, 600)
+			}
+		})
+	}
+}
+
+func TestWorkspaceDividerStaysInsideCardDuringCollapse(t *testing.T) {
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
+	a.sidebar, a.right, a.files = true, true, true
+	tt := ui.NewTester(a.View, 1320, 880)
+	defer tt.Close()
+	tt.Frame()
+	// Sample the last two visible pixels of either tool before it closes.
+	for _, pair := range [][2]float32{{0, 2}, {520, 2}, {2, 286}} {
+		a.frameColumns = paintPanels(1320-design.WorkspaceInset, [3]float32{256, pair[0], pair[1]}, a.fit)
+		a.markShellLayout()
+		tt.Frame()
+		img := tt.Image()
+		outside := rgbAt(img, 1318, 440)
+		x := 1320 - int(design.WorkspaceInset) - int(pair[1])
+		for _, y := range []int{int(titlebarBandHeight()), 880 - int(design.WorkspaceInset) - 1} {
+			for _, column := range []int{x - 1, x} {
+				if pixel := rgbAt(img, column, y); !nearColor(pixel, outside, 1) {
+					captureWorkbenchAudit(t, tt, "divider-outside")
+					t.Errorf("divider %v escaped corner at %d,%d: %v, shell %v", pair, column, y, pixel, outside)
+				}
+			}
+		}
+	}
+	captureWorkbenchAudit(t, tt, "divider-clipped")
+}
+
+func TestExpandedWorkspaceKeepsSidebarGrip(t *testing.T) {
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
+	a.workspace.OpenSurface("changes")
+	a.sidebar, a.right, a.files, a.rightExpanded = true, true, false, true
+	tt := ui.NewTester(a.View, 1320, 880)
+	defer tt.Close()
+	grip, ok := tt.Find("Divider")
+	if !ok {
+		t.Fatal("missing sidebar grip")
+	}
+	start := grip.Center()
+	end := ui.Point{X: start.X + 40, Y: start.Y}
+	tt.Press(start, 0)
+	tt.MoveTo(end)
+	tt.Release(end)
+	tt.Frame()
+	surface, ok := tt.Find("Tools workspace")
+	if !ok || surface.X != end.X || surface.X+surface.W != 1320-design.WorkspaceInset || !a.rightExpanded {
+		t.Fatalf("expanded surface %+v after moving sidebar to %g", surface, end.X)
+	}
+}
+
+func TestWorkspaceCardWithTools(t *testing.T) {
+	for _, mode := range []string{"light", "dark"} {
+		t.Run(mode, func(t *testing.T) {
+			a := fileProjectApp(t)
+			settings := a.state.Settings
+			settings.Appearance.Mode = mode
+			settings.Appearance.ThemeID = "gcode-" + mode
+			settings.Appearance.ReduceMotion = true
+			desktopExecute(t, a.service, contracts.UpdateSettings{Settings: &settings})
+			first, second := a.state.Sessions[0].ID, a.state.Sessions[1].ID
+			a.apply(desktopSnapshot(t, a.service, first, second))
+			a.selectSession(first)
+			a.captionButtons = true
+			a.sidebar = true
+			tt := ui.NewTester(a.View, 2140, 940)
+			t.Cleanup(tt.Close)
+			tt.Frame()
+			a.openSessionBeside(second)
+			sendDesktopMessage(t, a, first, "Review the file tree")
+			sendDesktopMessage(t, a, second, "Check the workspace layout")
+			a.apply(desktopSnapshot(t, a.service, first, second))
+			tt.Frame()
+			a.setPanel(1, true)
+			a.setPanel(2, true)
+			for _, surface := range []string{"changes", "history", "sidechat", "files", "terminal", "browser"} {
+				a.workspace.OpenSurface(surface)
+				want := surface
+				if surface == "sidechat" {
+					want = "session"
+				}
+				if got := a.workspace.ActiveKind(); got != want || a.errorText != "" {
+					t.Fatalf("opening %s selected %q, want %q, error %q", surface, got, want, a.errorText)
+				}
+				for _, width := range []int{2140, 1600, 1320, 900} {
+					tt.Resize(float32(width), 940)
+					tt.Frame()
+					tt.Advance(2 * panelTweenMax)
+					tt.Frame()
+					chat, ok := tt.Find("Conversation pane")
+					tools, hasTools := tt.Find("Tools workspace")
+					files, hasFiles := tt.Find("Files explorer")
+					revealed := false
+					for _, item := range tt.AccessAll() {
+						if item.Role == ui.RoleTab && item.Selected && item.Bounds.Y < chat.Y && item.Bounds.W > 0 && item.Bounds.W == item.UnclippedBounds.W {
+							revealed = true
+						}
+						if item.Name == "Files explorer" && item.Bounds.X > files.X {
+							files = item.Bounds
+						}
+					}
+					if !revealed {
+						t.Errorf("selected tab hidden at %d on %s", width, surface)
+					}
+					if a.splitPanesVisible() != (width >= 1600) {
+						t.Errorf("unexpected split visibility at %d, chat %v", width, chat)
+					}
+					t.Logf("%s %d: chat=%v tools=%v files=%v", surface, width, chat, tools, files)
+					if !ok || !hasTools || !hasFiles || chat.Y != tools.Y || files.Y != tools.Y || chat.H != tools.H || tools.H != files.H ||
+						math.Abs(float64(chat.X+chat.W+min(design.WorkspaceGap, float32(width)-2*design.WorkspaceInset-design.ChatMin-design.RightMin-design.FilesMin)-tools.X)) > 1 || math.Abs(float64(tools.X+tools.W-files.X)) > 1 ||
+						files.X+files.W != float32(width)-design.WorkspaceInset || files.Y+files.H != 940-design.WorkspaceInset {
+						t.Errorf("misaligned panels: %v %v %v", chat, tools, files)
+					}
+					captureWorkbenchAudit(t, tt, fmt.Sprintf("tools-%s-%d-%s", surface, width, mode))
+				}
+			}
+		})
+	}
+}
+
+func TestCardToolsMenuSharesTopBand(t *testing.T) {
+	for _, mode := range []string{"light", "dark"} {
+		t.Run(mode, func(t *testing.T) {
+			root := initDesktopRepo(t)
+			if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			runDesktopGit(t, root, "add", "main.go")
+			runDesktopGit(t, root, "commit", "-m", "初始化项目 / Start project")
+			a := gitProjectApp(t, root)
+			settings := a.state.Settings
+			settings.General.Language = "zh-CN"
+			settings.Appearance.Mode = mode
+			settings.Appearance.ThemeID = "gcode-" + mode
+			settings.Appearance.ReduceMotion = true
+			desktopExecute(t, a.service, contracts.UpdateSettings{Settings: &settings})
+			left, right := a.state.Sessions[0].ID, a.state.Sessions[1].ID
+			titles := map[string]string{left: "检查工作区", right: "核对提交记录"}
+			for id, title := range titles {
+				desktopExecute(t, a.service, contracts.UpdateSession{ID: id, Title: &title})
+			}
+			a.apply(desktopSnapshot(t, a.service, left, right))
+			a.selectSession(left)
+			a.captionButtons, a.sidebar = true, true
+			tt := ui.NewTester(a.View, 2140, 940)
+			defer tt.Close()
+			tt.SetLocale("zh-CN")
+			tt.Frame()
+			a.openSessionBeside(right)
+			a.apply(desktopSnapshot(t, a.service, left, right))
+			tt.Frame()
+			a.setPanel(1, true)
+			a.setPanel(2, true)
+			a.workspace.OpenSurface("changes")
+			tt.Advance(time.Second)
+			find := func(label string) ui.Rect {
+				t.Helper()
+				r, ok := tt.Find(a.t(label))
+				if !ok {
+					t.Fatalf("missing %q", label)
+				}
+				return r
+			}
+			plus, tabs, tools, caption := find("New surface"), find("Workspace tabs"), find("Tools workspace"), find("Minimize window")
+			t.Logf("tabs %v plus %v tools %v caption %v", tabs, plus, tools, caption)
+			if math.Abs(float64(tabs.X-tools.X)) > 1 || plus.X < tabs.X || plus.X+plus.W > tabs.X+tabs.W || tabs.X+tabs.W > caption.X || plus.Y+plus.H > tools.Y {
+				t.Errorf("tool tabs and window controls overlap or are out of position")
+			}
+			for _, title := range titles {
+				r, ok := tt.Find(a.t("Open conversation") + " " + title)
+				if !ok || r.X+r.W > tabs.X || math.Abs(float64(r.Center().Y-plus.Center().Y)) > 2 {
+					t.Errorf("misaligned title %q %v against %v", title, r, plus)
+				}
+			}
+			if err := tt.Click(a.t("New surface")); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(300 * time.Millisecond)
+			menu := tt.Menu()
+			t.Logf("menu %v", menu)
+			for _, label := range []string{"Files", "Browser", "Terminal", "Changes", "History"} {
+				if !slices.Contains(menu, a.t(label)) {
+					t.Errorf("missing %s in %v", label, menu)
+				}
+			}
+			if err := tt.ChooseMenuItem(a.t("History")); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(time.Second)
+			if a.workspace.ActiveKind() != "history" || a.sessionID != right || !a.splitPanesVisible() || len(tt.Menu()) > 0 {
+				t.Fatalf("menu changed conversation or did not open history: session %q tab %q", a.sessionID, a.workspace.ActiveKind())
+			}
+			captureWorkbenchAudit(t, tt, "cards-history-"+mode)
+			// The same menu is rendered inside the app on platforms without native menus.
+			tt.SetSystemMenus(false)
+			if err := tt.Click(a.t("New surface")); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(300 * time.Millisecond)
+			captureWorkbenchAudit(t, tt, "cards-menu-"+mode)
+			if err := tt.Click(a.t("Browser")); err != nil {
+				t.Fatal(err)
+			}
+			if a.workspace.ActiveKind() != "browser" || a.sessionID != right || !a.splitPanesVisible() {
+				t.Fatalf("browser opened outside the tool tabs: %q", a.workspace.ActiveKind())
+			}
+		})
 	}
 }

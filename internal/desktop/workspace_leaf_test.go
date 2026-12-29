@@ -175,12 +175,12 @@ func TestTerminalLeafKeepsSixtyColumns(t *testing.T) {
 	if got, want := a.paneConstraints().MinSize(worklayout.PaneKindTerminal).W, float64(worklayout.TerminalMinColumns)*a.terminalCellWidth; got < want {
 		t.Fatalf("terminal floor = %g, want at least %g (60 columns)", got, want)
 	}
-	intent, disabled := a.paneDropIntent(terminalPaneDrag(terminalID, "Terminal"), leaf, worklayout.ZoneLeft)
-	if intent.Kind != worklayout.IntentSplit || !disabled {
-		t.Fatalf("terminal band = %+v disabled %v, want a greyed split: a 450 point half is under 60 columns", intent, disabled)
+	drop := a.resolvePaneDrop(terminalPaneDrag(terminalID, "Terminal"), leaf, worklayout.ZoneLeft)
+	if drop.Intent.Kind != worklayout.IntentSplit || !drop.Disabled {
+		t.Fatalf("terminal band = %+v disabled %v, want a greyed split: a 450 point half is under 60 columns", drop.Intent, drop.Disabled)
 	}
 	a.terminalCellWidth = 0
-	if _, disabled := a.paneDropIntent(terminalPaneDrag(terminalID, "Terminal"), leaf, worklayout.ZoneLeft); disabled {
+	if a.resolvePaneDrop(terminalPaneDrag(terminalID, "Terminal"), leaf, worklayout.ZoneLeft).Disabled {
 		t.Fatal("the terminal fallback minimum greyed a band that holds two 360 point leaves")
 	}
 }
@@ -192,7 +192,7 @@ func TestPaletteOpensTerminalAndWorkspaceLeaves(t *testing.T) {
 	terminalID := addDesktopTerminal(t, a)
 	a.sidebar = false
 	a.selectSession(a.state.Sessions[0].ID)
-	tt := ui.NewTester(a.View, 1900, 880)
+	tt := ui.NewTester(a.View, 2000, 880)
 	tt.Frame()
 	var rows []paletteRow
 	a.palettePaneRows(&rows, "pane", "")
@@ -392,7 +392,7 @@ func TestTerminalAndWorkspaceLeavesPersistPerProject(t *testing.T) {
 	secondProjectID := addDesktopProject(t, a)
 	a.sidebar = false
 	a.selectSession(firstID)
-	tt := ui.NewTester(a.View, 1900, 880)
+	tt := ui.NewTester(a.View, 2000, 880)
 	tt.Frame()
 	terminalLeaf, ok := a.openTerminalPane(a.paneRegion().active, worklayout.SideRight, terminalID)
 	if !ok {
@@ -458,7 +458,7 @@ func TestTerminalAndWorkspaceLeavesPersistPerProject(t *testing.T) {
 	fresh.selectSession(firstID)
 	fresh.apply(desktopSnapshot(t, a.service, firstID))
 	fresh.loadPaneLayout(projectID, true)
-	ftt := ui.NewTester(fresh.View, 1900, 880)
+	ftt := ui.NewTester(fresh.View, 2000, 880)
 	ftt.Frame()
 	restored := worklayout.Leaves(fresh.paneRegion().tree)
 	if len(restored) != 3 || restored[1].Kind != worklayout.PaneKindTerminal || restored[2].Kind != worklayout.PaneKindWorkspace {

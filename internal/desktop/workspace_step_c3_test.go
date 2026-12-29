@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/design"
 	"gcode/internal/workbench"
 	"gcode/internal/worklayout"
 	"github.com/egoist/mygo/ui"
@@ -269,7 +270,7 @@ func TestSidebarDragReflowsConversationWhileHeld(t *testing.T) {
 	}
 }
 
-func TestOuterSeamCrossesSplitThresholdWhileHeld(t *testing.T) {
+func TestOuterSeamPreservesSplitMinimumWhileHeld(t *testing.T) {
 	a, tt, _ := splitTestApp(t)
 	defer tt.Close()
 	a.workspace.OpenSurface("changes")
@@ -285,21 +286,19 @@ func TestOuterSeamCrossesSplitThresholdWhileHeld(t *testing.T) {
 	}
 	at := divider.Center()
 	tt.Press(at, 0)
-	const limit = 2 * worklayout.SessionMinWidth
+	const limit = 2*worklayout.SessionMinWidth + design.WorkspaceGap
+	left := conversationAreaBox(t, tt).X
 	for _, x := range []float32{limit, limit - 1, limit + 40, limit - 20} {
-		tt.MoveTo(ui.Point{X: x, Y: at.Y})
+		tt.MoveTo(ui.Point{X: left + x + design.WorkspaceGap/2, Y: at.Y})
 		chat := conversationAreaBox(t, tt)
-		want, seams := x, 0
-		if x >= limit {
-			want, seams = x/2, 1
-		}
-		if chat.W != x || a.conversationViewport.W != want || conversationSeamCount(tt) != seams || a.draft != "draft" {
+		want := max(x, limit)
+		if chat.W != want || a.conversationViewport.W != (want-design.WorkspaceGap)/2 || conversationSeamCount(tt) != 1 || a.draft != "draft" {
 			t.Fatalf("drag to %g: chat=%+v viewport=%+v seams=%d draft=%q", x, chat, a.conversationViewport, conversationSeamCount(tt), a.draft)
 		}
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Release(at)
-	if conversationSeamCount(tt) != 1 || a.conversationViewport.W != at.X/2 || a.draft != "draft" {
+	if conversationSeamCount(tt) != 1 || a.conversationViewport.W != (at.X-left-design.WorkspaceGap*1.5)/2 || a.draft != "draft" {
 		t.Fatal("Escape did not restore both panes and the draft")
 	}
 }
@@ -529,7 +528,7 @@ func TestForeignTabDropInANarrowColumnTargetsTheShownLeaf(t *testing.T) {
 		t.Fatal("the shown workspace leaf did not open")
 	}
 	tt.Frame()
-	tt.Resize(1100, 900)
+	tt.Resize(1080, 900)
 	tt.Frame()
 	if !a.paneTooNarrow(a.paneRegion().tree) {
 		t.Fatalf("fixture column %g is not narrow", a.conversationArea().W)

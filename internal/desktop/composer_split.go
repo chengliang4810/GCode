@@ -43,7 +43,6 @@ func (a *App) splitComposer(leaf worklayout.Leaf, view paneFrame) {
 				keyPrefix: "pane:" + id + ":", draft: &draft, input: &composerInputState{}, controls: controls, surface: &view.cache.composerBounds,
 				inputLabel: tr("Message to ") + session.Title, attachLabel: tr("Attach files to ") + session.Title,
 				sendLabel: tr("Send message to ") + session.Title, stopLabel: tr("Stop response in ") + session.Title,
-				fileDrop: a.composerFileDrop(leaf.ID),
 				stopping: func() bool {
 					a.transcriptUpdates().Get()
 					return a.sessionRunStopping(id)

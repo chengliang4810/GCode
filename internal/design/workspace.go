@@ -2,36 +2,27 @@ package design
 
 import s "github.com/egoist/mygo/style"
 
-// The workspace shell owns the corners and the seams of the split layout
-// (docs/workspace-split.md section 2): leaves stay square, one seam separates
-// them, and the shell's outline uses the same width and colour as the seams, so
-// no divider ever reads as two lines.
+// Conversation and tool cards share their corners, outline and gutters.
 const (
-	// WorkspaceShellRadius is the shell's corner radius. It is PanelRadius:
-	// the shell is one more panel surface, not a new shape.
 	WorkspaceShellRadius float32 = PanelRadius
-	// WorkspaceShellBorder is the outline's width, and the width of every seam
-	// between two leaves.
 	WorkspaceShellBorder float32 = 1
+	WorkspaceGap         float32 = 8
 	// WorkspaceHandleLength is the seam handle's visual length and
 	// WorkspaceHandleHit the perpendicular width the pointer grabs it with.
 	WorkspaceHandleLength float32 = 48
-	WorkspaceHandleHit    float32 = 6
+	WorkspaceHandleHit    float32 = WorkspaceGap
 	WorkspaceHandleWidth  float32 = 3
 	// WorkspaceAnchorLength is the cross anchor drawn where two seams meet:
 	// its two arms, end to end. It never responds to the pointer.
 	WorkspaceAnchorLength float32 = 7
-	// WorkspaceCornerInset is the extra content inset a leaf touching a shell
-	// corner keeps on that side, so text never runs into the arc.
-	WorkspaceCornerInset float32 = WorkspaceShellRadius
+	// WorkspaceInset separates the card from the window edges.
+	WorkspaceInset float32 = 8
 )
 
 // A leaf's header (docs/workspace-split.md section 5) sits above its content:
 // the session name, its activity, its close control and its drag grip.
 const (
-	// WorkspacePaneHeaderHeight is the header band. It is one row of the
-	// sidebar's own rhythm, so a pane header and a conversation row agree.
-	WorkspacePaneHeaderHeight float32 = 28
+	WorkspacePaneHeaderHeight float32 = 44
 	WorkspacePaneMarkWidth    float32 = 24
 	WorkspacePaneMarkHeight   float32 = 2
 	// WorkspacePaneHeaderPadding is the header's horizontal padding.
@@ -40,7 +31,7 @@ const (
 	// WorkspacePaneGripHit the pointer target it takes: the documented 24pt
 	// minimum, wider than the glyph, so a finger or a shaky hand still grabs
 	// it.
-	WorkspacePaneGripSize float32 = 16
+	WorkspacePaneGripSize float32 = 20
 	WorkspacePaneGripHit  float32 = 24
 	// WorkspacePanePlaceholderIcon is the glyph an inactive leaf shows for the
 	// conversation it holds.

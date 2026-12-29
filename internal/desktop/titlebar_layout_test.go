@@ -8,11 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The source shell overlays its title bar over a full-height content row, so
-// the right pane's surface reaches the window's top edge. GCode's panes do
-// the same: the surface starts at y=0, the workspace strip lives inside the
-// titlebar band, and only the pane content keeps clear of that band.
-func TestRightPaneSurfaceReachesTheWindowTop(t *testing.T) {
+func TestRightPaneStartsBelowTitlebar(t *testing.T) {
 	a := testApp(t)
 	a.selectSession(a.state.Sessions[0].ID)
 	a.right = true
@@ -26,8 +22,8 @@ func TestRightPaneSurfaceReachesTheWindowTop(t *testing.T) {
 	if !ok {
 		t.Fatal("right pane surface missing")
 	}
-	if pane.Y != 0 {
-		t.Fatalf("right pane surface starts at y=%v, want 0 (flush with the window top)", pane.Y)
+	if pane.Y != titlebarBandHeight() {
+		t.Fatalf("right pane surface starts at y=%v, want %v below the title bar", pane.Y, titlebarBandHeight())
 	}
 	tabs, ok := tt.Find("Workspace tabs")
 	if !ok {
@@ -36,16 +32,16 @@ func TestRightPaneSurfaceReachesTheWindowTop(t *testing.T) {
 	if band := titlebarBandHeight(); tabs.Y < 0 || tabs.Y+tabs.H > band {
 		t.Fatalf("workspace tabs at %+v, want inside the %vpx titlebar band", tabs, band)
 	}
-	heading, ok := tt.Find("Changes")
+	content, ok := tt.Find("No changes")
 	if !ok {
 		t.Fatal("changes surface content missing")
 	}
-	if band := titlebarBandHeight(); heading.Y < band {
-		t.Fatalf("pane content starts at y=%v, behind the %vpx titlebar band", heading.Y, band)
+	if band := titlebarBandHeight(); content.Y < band {
+		t.Fatalf("pane content starts at y=%v, behind the %vpx titlebar band", content.Y, band)
 	}
 }
 
-func TestFilesDockSurfaceReachesTheWindowTop(t *testing.T) {
+func TestFilesDockStartsBelowTitlebar(t *testing.T) {
 	a := testApp(t)
 	a.selectSession(a.state.Sessions[0].ID)
 	a.right, a.files = true, true
@@ -55,8 +51,8 @@ func TestFilesDockSurfaceReachesTheWindowTop(t *testing.T) {
 	if !ok {
 		t.Fatal("files dock surface missing")
 	}
-	if dock.Y != 0 {
-		t.Fatalf("files dock surface starts at y=%v, want 0 (flush with the window top)", dock.Y)
+	if dock.Y != titlebarBandHeight() {
+		t.Fatalf("files dock surface starts at y=%v, want %v below the title bar", dock.Y, titlebarBandHeight())
 	}
 	search, ok := tt.Find("Search files")
 	if !ok {
@@ -67,9 +63,7 @@ func TestFilesDockSurfaceReachesTheWindowTop(t *testing.T) {
 	}
 }
 
-// The overlay must stay above the surfaces for input: the titlebar's pane
-// toggle still works with the pane content under it.
-func TestTitlebarOverlayStaysClickable(t *testing.T) {
+func TestTitlebarToggleStaysClickable(t *testing.T) {
 	a := testApp(t)
 	a.selectSession(a.state.Sessions[0].ID)
 	a.right = true

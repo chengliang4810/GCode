@@ -77,18 +77,6 @@ func paneSeamAxis(seam worklayout.Seam) (vertical bool) {
 	return seam.Line.From.X == seam.Line.To.X
 }
 
-// paneSeamHit is the pointer target of one conversation seam: the handle's
-// length along the seam, the documented hit width across it, offset by the
-// region's own top edge.
-func paneSeamHit(area worklayout.Rect, origin float32, seam worklayout.Seam) (ui.Rect, bool) {
-	box, ok := seamHandleHit(area, seam.Handle())
-	if !ok {
-		return ui.Rect{}, false
-	}
-	box.Y += origin
-	return box, true
-}
-
 // paneSeamShare is the share the split at path gives its first side, as the
 // percentage assistive technology reads.
 func (a *App) paneSeamShare(path worklayout.Path) float64 {
@@ -103,7 +91,7 @@ func (a *App) paneSeamShare(path worklayout.Path) float64 {
 // sessionPaneSeamHandle places one conversation divider: its focus stop, its
 // splitter role with the current ratio, the pointer that previews and commits a
 // move, and the arrow keys that move it in one committed step.
-func (a *App) sessionPaneSeamHandle(path worklayout.Path, area func() worklayout.Rect, origin float32, hovered *ui.Signal[string]) {
+func (a *App) sessionPaneSeamHandle(path worklayout.Path, area func() worklayout.Rect, hovered *ui.Signal[string]) {
 	key := paneSeamKey(path)
 	vertical := func() bool {
 		seam, ok := a.livePaneSeam(path, area())
@@ -116,7 +104,7 @@ func (a *App) sessionPaneSeamHandle(path worklayout.Path, area func() worklayout
 		if !ok {
 			return ui.Rect{}, false
 		}
-		return paneSeamHit(area(), origin, seam)
+		return seamHandleHit(seam.Handle())
 	}
 	grip := ui.Box().Key("pane-seam:"+key).Label(tr("Conversation divider")).Role(ui.RoleSplitter).Focusable().
 		Range(0, 100, func() float64 { return a.paneSeamShare(path) }).
@@ -330,27 +318,29 @@ func samePath(a, b worklayout.Path) bool {
 // own colour, with the pointer's seam on the accent. at is the region box's
 // window origin: the seams count from the box, the painter draws in the
 // window.
-func (a *App) paintPaneSeamHandles(p *ui.Painter, area worklayout.Rect, tree worklayout.Tree, origin float32, hovered string, at ui.Point) {
-	color := design.WorkspaceSeam(a.palette)
+func (a *App) paintPaneSeamHandles(p *ui.Painter, area worklayout.Rect, tree worklayout.Tree, hovered string, at ui.Point) {
+	if hovered == "" && !a.paneSeam.active {
+		return
+	}
 	thickness := design.WorkspaceHandleWidth
 	for _, seam := range worklayout.Seams(tree, area) {
 		segment := seam.Handle()
 		if !segment.OK {
 			continue
 		}
-		handle := color
-		if hovered == paneSeamKey(seam.Path) || a.paneSeam.active && samePath(a.paneSeam.path, seam.Path) {
-			handle = a.palette.Accent
+		if hovered != paneSeamKey(seam.Path) && !(a.paneSeam.active && samePath(a.paneSeam.path, seam.Path)) {
+			continue
 		}
+		handle := a.palette.Accent
 		if paneSeamAxis(seam) {
 			p.Fill(shiftMark(ui.Rect{
-				X: float32(segment.Line.From.X) - thickness/2, Y: origin + float32(segment.Grip.Start),
+				X: float32(segment.Line.From.X) - thickness/2, Y: float32(segment.Grip.Start),
 				W: thickness, H: float32(segment.Grip.Len()),
 			}, at), handle, thickness/2)
 			continue
 		}
 		p.Fill(shiftMark(ui.Rect{
-			X: float32(segment.Grip.Start), Y: origin + float32(segment.Line.From.Y) - thickness/2,
+			X: float32(segment.Grip.Start), Y: float32(segment.Line.From.Y) - thickness/2,
 			W: float32(segment.Grip.Len()), H: thickness,
 		}, at), handle, thickness/2)
 	}

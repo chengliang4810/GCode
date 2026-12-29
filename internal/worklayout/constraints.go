@@ -19,8 +19,8 @@ const (
 	MiddleZonePoints = 160
 	// HandlePoints is the visual handle length and HandleHitPoints the
 	// perpendicular hit width of a seam.
-	HandlePoints    = 48
-	HandleHitPoints = 6
+	HandlePoints    = float64(design.WorkspaceHandleLength)
+	HandleHitPoints = float64(design.WorkspaceHandleHit)
 	// WorkspaceMinWidth reuses the existing workbench panel minimum; the height
 	// floor matches the leaves it sits next to.
 	WorkspaceMinWidth  = float64(design.FilesMin)

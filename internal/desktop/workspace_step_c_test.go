@@ -32,7 +32,7 @@ func paneSeamHandleAt(a *App, key string) (ui.Rect, bool) {
 		if seam.Key != key {
 			continue
 		}
-		if box, ok := seamHandleHit(a.shellViewport(), worklayout.HandleSegment(seam.Line, seam.Crossings)); ok {
+		if box, ok := seamHandleHit(worklayout.HandleSegment(seam.Line, seam.Crossings)); ok {
 			return box, true
 		}
 	}
@@ -495,21 +495,22 @@ func TestEveryLeafHeaderMarksTheActiveLeaf(t *testing.T) {
 			t.Fatalf("no active mark among %v", tt.Texts())
 		}
 		mark := box.Bounds
-		leaf := paneLeafBox(a, a.paneRegion().active)
-		if mark.W != design.WorkspacePaneMarkWidth || mark.H != design.WorkspacePaneMarkHeight ||
-			math.Abs(float64(mark.Center().X)-leaf.X-leaf.W/2) > 1 ||
+		leaf := paneHeaderBox(a, a.paneRegion().active)
+		grip, ok := tt.Find(paneGripName(a.sessionOfLeaf(a.paneRegion().active).Title))
+		if !ok || mark.W != design.WorkspacePaneMarkWidth || mark.H != design.WorkspacePaneMarkHeight ||
+			math.Abs(float64(mark.Center().X-grip.Center().X)) > 1 ||
 			math.Abs(float64(mark.Y+mark.H-design.WorkspacePaneHeaderHeight)-leaf.Y) > 1 {
-			t.Fatalf("active line %+v is not centered under the title in %+v", mark, leaf)
+			t.Fatalf("active line %+v is not centered under the status icon in %+v", mark, leaf)
 		}
 		return mark
 	}
 	active := a.paneRegion().active
 	mark := activeMark()
-	if !insideLeaf(mark, paneLeafBox(a, active)) {
-		t.Fatalf("active mark %+v is outside the active leaf %+v", mark, paneLeafBox(a, active))
+	if !insideLeaf(mark, paneHeaderBox(a, active)) {
+		t.Fatalf("active mark %+v is outside the active leaf %+v", mark, paneHeaderBox(a, active))
 	}
 	for _, leaf := range leaves {
-		if leaf.ID != active && insideLeaf(mark, paneLeafBox(a, leaf.ID)) {
+		if leaf.ID != active && insideLeaf(mark, paneHeaderBox(a, leaf.ID)) {
 			t.Fatalf("active mark %+v sits inside inactive leaf %q", mark, leaf.ID)
 		}
 	}
@@ -519,7 +520,7 @@ func TestEveryLeafHeaderMarksTheActiveLeaf(t *testing.T) {
 	}
 	a.activatePane(other)
 	tt.Frame()
-	if mark = activeMark(); !insideLeaf(mark, paneLeafBox(a, other)) {
-		t.Fatalf("active mark %+v did not follow the focus to leaf %q %+v", mark, other, paneLeafBox(a, other))
+	if mark = activeMark(); !insideLeaf(mark, paneHeaderBox(a, other)) {
+		t.Fatalf("active mark %+v did not follow the focus to leaf %q %+v", mark, other, paneHeaderBox(a, other))
 	}
 }

@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/worklayout"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -55,11 +56,6 @@ type shellSeamDrag struct {
 	moved  bool
 }
 
-// workspaceShellView draws the workspace's leaves and seams. Every leaf is
-// square and the shell clips it to its rounded corners; the seams and the
-// shell's outline share one width and one colour, so no divider reads as two
-// lines.
-//
 // A live drag changes the leaf geometry without rebuilding the view: the
 // leaves and the handles read their boxes from reactive attributes that
 // re-evaluate on the shell revision, so the pointer keeps the capture it
@@ -86,38 +82,59 @@ func (a *App) workspaceShellView() {
 	revision := a.shellRevisionSignal()
 	hover := a.seamHover()
 	shell := ui.Box().Key("workspace-shell").Style(
-		style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0),
-		style.Radius(design.WorkspaceShellRadius), style.Overflow(style.Clip),
+		style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0), style.Overflow(style.Clip),
 	)
-	shell.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		a.paintShellSeams(p, r, a.liveSeams(), hover.Peek())
-	})
 	panes := a.shellPanes
 	if a.shellOverride != nil {
 		panes = a.shellOverride.panes
 	}
+	card := a.usesWorkspaceCard()
+	if card && !a.shellPage {
+		shell.Style(style.Background(design.SidebarTone(a.palette)))
+	} else if card {
+		shell.Draw(func(p *ui.Painter, bounds ui.Rect) {
+			// A flat exterior fill leaves the window's glass untouched inside.
+			r := a.workspaceCard(bounds)
+			spread := 2 * max(r.X-bounds.X, a.shellBand)
+			p.Shadow(r, design.WorkspaceShellRadius, 0, 0, 0, spread, design.SidebarTone(a.palette))
+		})
+	} else {
+		shell.Style(style.Radius(design.WorkspaceShellRadius))
+	}
+	shell.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		a.paintShellSeams(p, r, a.liveSeams(), hover.Peek())
+	})
 	shell.Children(func() {
-		for _, pane := range panes {
-			a.shellPaneView(revision, pane)
+		if card {
+			if len(panes) > 0 && panes[0].ID == columnSidebar {
+				a.shellPaneView(revision, panes[0], false)
+				panes = panes[1:]
+			}
+			ui.Box().Key("workspace-titlebar").Style(
+				style.Position(style.Absolute), style.Top(0), style.Height(a.shellBand),
+				style.Left(func() float32 { return a.trackedWidths().Sidebar }), style.Right(0),
+			).Children(a.titlebar)
+			if !a.shellPage {
+				a.workspaceCards(revision, panes)
+			} else {
+				ui.Box().Key("workspace-card").Style(
+					style.Position(style.Absolute), style.Top(a.shellBand), style.Bottom(design.WorkspaceInset),
+					style.Left(func() float32 { revision.Get(); return a.cardLeft() }),
+					style.Right(design.WorkspaceInset), style.Radius(design.WorkspaceShellRadius),
+					style.Overflow(style.Clip),
+				).Children(func() {
+					for _, pane := range panes {
+						a.shellPaneView(revision, pane, true)
+					}
+				})
+			}
+		} else {
+			for _, pane := range panes {
+				a.shellPaneView(revision, pane, false)
+			}
 		}
 		for _, seam := range a.liveSeams() {
 			a.shellSeamHandle(revision, seam, hover)
-		}
-		if a.shellOverlay != nil {
-			// The title bar's overlay covers the conversation's side of the
-			// shell and follows the sidebar's live width, as it always has.
-			ui.Box().Key("workspace-overlay").Style(
-				style.Position(style.Absolute),
-				style.Left(func() float32 { revision.Get(); return a.liveWidths().Sidebar }),
-				style.Width(func() float32 {
-					revision.Get()
-					return float32(max(a.shellWidth-a.liveWidths().Sidebar, 0))
-				}),
-				// The overlay's row hangs below a zero-height frame: the
-				// container must not cover the panes it floats over, or the
-				// pointer would land on it instead of the content below it.
-				style.Top(0), style.Height(0), style.Overflow(style.Visible),
-			).Children(a.shellOverlay)
 		}
 		ui.Effect(func() {
 			hover.Get()
@@ -127,13 +144,46 @@ func (a *App) workspaceShellView() {
 	})
 }
 
-// shellPaneView places one leaf. Its box keeps the leaf's rectangle, so a pane
-// header or a test reads the same geometry the tree laid out; the shell's
-// rounded clip is what keeps content out of the arc.
-func (a *App) shellPaneView(revision *ui.Signal[uint64], pane shellPane) {
+func (a *App) workspaceCards(revision *ui.Signal[uint64], panes []shellPane) {
+	if len(panes) > 0 && panes[0].ID == columnChat {
+		a.shellPaneView(revision, panes[0], false)
+		panes = panes[1:]
+	}
+	if len(panes) == 0 {
+		return
+	}
+	// The file dock and the active tool share a card, including when either
+	// of them collapses. Only their inner divider stays inside the clip.
+	card := designsystem.WorkspaceCard("workspace-tools", a.palette, a.state.Settings.Appearance.Surface)
+	// Keep the panel at full height until its width tween finishes. Once
+	// the two borders meet there is no visible content left to paint.
+	card.Style(style.Position(style.Absolute), style.Right(design.WorkspaceInset),
+		style.When(func() bool { w := a.trackedWidths(); return w.Right+w.Files <= 2*design.WorkspaceShellBorder }, style.Opacity(0)),
+		style.Top(a.shellBand), style.Bottom(design.WorkspaceInset),
+		style.Width(func() float32 { w := a.trackedWidths(); return w.Right + w.Files }),
+	).Children(func() {
+		for _, pane := range panes {
+			a.shellPaneView(revision, pane, true)
+		}
+	})
+}
+
+func (a *App) shellPaneView(revision *ui.Signal[uint64], pane shellPane, inCard bool) {
 	rect := func() worklayout.Rect {
 		revision.Get()
-		return a.liveFrame().Rects[pane.ID]
+		r := a.liveFrame().Rects[pane.ID]
+		if inCard {
+			if a.shellPage {
+				r.X -= float64(a.cardLeft())
+			} else {
+				r.X = 0
+				if pane.ID == columnFiles {
+					r.X = float64(a.liveWidths().Right)
+				}
+			}
+			r.Y -= float64(a.shellBand)
+		}
+		return r
 	}
 	leaf := ui.Box().Key("pane:"+string(pane.ID)).Style(
 		style.Position(style.Absolute),
@@ -141,8 +191,13 @@ func (a *App) shellPaneView(revision *ui.Signal[uint64], pane shellPane) {
 		style.Top(func() float32 { return float32(rect().Y) }),
 		style.Width(func() float32 { return float32(rect().W) }),
 		style.Height(func() float32 { return float32(rect().H) }),
-		style.Overflow(style.Clip), style.MinWidth(0), style.MinHeight(0),
+		style.MinWidth(0), style.MinHeight(0),
 	)
+	if pane.ID != columnChat || a.shellPage || a.shellOverride != nil {
+		leaf.Style(style.Overflow(style.Clip))
+	} else {
+		leaf.Style(style.When(func() bool { return a.cardGestureSignal().Get() != nil }, style.ZIndex(1)))
+	}
 	if pane.Label != "" {
 		leaf.Label(pane.Label)
 	}
@@ -164,7 +219,7 @@ func (a *App) shellSeamHandle(revision *ui.Signal[uint64], seam shellSeam, hover
 		if !ok {
 			return ui.Rect{}, false
 		}
-		return seamHandleHit(a.shellViewport(), segment)
+		return seamHandleHit(segment)
 	}
 	cursor := style.CursorResizeEW
 	if !vertical {
@@ -302,7 +357,20 @@ func (a *App) liveFrame() panelFrame {
 		fit.Right, fit.Files = false, false
 		widths = panelWidths{Sidebar: widths.Sidebar, Chat: widths.Chat + widths.Right + widths.Files}
 	}
-	return panelFrameOfWidths(widths, fit, float64(max(a.shellWidth, 0)), float64(max(a.shellHeight, 0)))
+	frame := panelFrameIn(widths, fit, a.panelArea(widths.Sidebar))
+	if chat, ok := frame.Rects[columnChat]; ok && !a.shellPage {
+		chat.W = max(0, chat.W-float64(workspaceToolGap(widths)))
+		frame.Rects[columnChat] = chat
+	}
+	if sidebar, ok := frame.Rects[columnSidebar]; ok {
+		sidebar.X, sidebar.Y, sidebar.H = 0, 0, float64(a.shellHeight)
+		frame.Rects[columnSidebar] = sidebar
+	}
+	return frame
+}
+
+func workspaceToolGap(w panelWidths) float32 {
+	return min(design.WorkspaceGap, w.Right+w.Files, max(0, w.Chat-design.ChatMin))
 }
 
 func (a *App) trackedWidths() panelWidths {
@@ -314,7 +382,7 @@ func (a *App) trackedWidths() panelWidths {
 // the pointer's preview while a seam drag is held.
 func (a *App) liveWidths() panelWidths {
 	if a.seamDrag.active && a.seamDrag.moved {
-		return settledWidths(a.shellWidth, a.sidebarWidth, a.filesWidth, a.rightWidth, a.fit, a.rightExpanded)
+		return settledWidths(float32(a.panelArea(a.frameColumns.Sidebar).W), a.sidebarWidth, a.filesWidth, a.rightWidth, a.fit, a.rightExpanded)
 	}
 	return a.frameColumns
 }
@@ -324,6 +392,37 @@ func (a *App) shellViewport() worklayout.Rect {
 	return worklayout.Rect{W: float64(max(a.shellWidth, 0)), H: float64(max(a.shellHeight, 0))}
 }
 
+func (a *App) usesWorkspaceCard() bool {
+	return a.shellOverride == nil && a.route != "settings"
+}
+
+func (a *App) cardLeft() float32 {
+	return max(design.WorkspaceInset, a.liveWidths().Sidebar)
+}
+
+func (a *App) workspaceCard(bounds ui.Rect) ui.Rect {
+	left := a.cardLeft()
+	return ui.Rect{
+		X: bounds.X + left, Y: bounds.Y + a.shellBand,
+		W: max(0, bounds.W-left-design.WorkspaceInset),
+		H: max(0, bounds.H-a.shellBand-design.WorkspaceInset),
+	}
+}
+
+// panelArea places the column tree in window coordinates. The sidebar
+// shares the columns' X axis but extends through the title bar and footer.
+func (a *App) panelArea(sidebar float32) worklayout.Rect {
+	if !a.usesWorkspaceCard() {
+		return a.shellViewport()
+	}
+	left := max(0, design.WorkspaceInset-sidebar)
+	return worklayout.Rect{
+		X: float64(left), Y: float64(a.shellBand),
+		W: float64(max(0, a.shellWidth-design.WorkspaceInset-left)),
+		H: float64(max(0, a.shellHeight-design.WorkspaceInset-a.shellBand)),
+	}
+}
+
 // liveSeams is the dividers of this frame: their lines come from the live
 // layout, their callbacks read the live widths, so a drag never captures a
 // stale column set.
@@ -331,7 +430,7 @@ func (a *App) liveSeams() []shellSeam {
 	if a.shellOverride != nil {
 		return a.shellOverride.seams()
 	}
-	return a.workspaceSeams(a.liveFrame(), a.shellViewport())
+	return a.workspaceSeams(a.liveFrame(), a.panelArea(a.liveWidths().Sidebar))
 }
 
 // liveSegment is the live handle of the seam named key.
@@ -363,19 +462,36 @@ func (a *App) markShellLayout() {
 // the leaves, then the shell's own outline: one colour and one width for the
 // outline and for every seam.
 func (a *App) paintShellSeams(p *ui.Painter, origin ui.Rect, seams []shellSeam, hovered string) {
-	area := a.shellViewport()
 	seamColor := design.WorkspaceSeam(a.palette)
-	at := func(v float64) float32 { return origin.X + float32(v) - float32(area.X) }
-	down := func(v float64) float32 { return origin.Y + float32(v) - float32(area.Y) }
+	at := func(v float64) float32 { return origin.X + float32(v) }
+	down := func(v float64) float32 { return origin.Y + float32(v) }
+	card := a.usesWorkspaceCard()
+	outline := origin
+	if card {
+		outline = a.workspaceCard(origin)
+	}
+	cards := card && !a.shellPage
 	width := design.WorkspaceShellBorder
 	anchor := design.WorkspaceAnchorLength / 2
 	for _, seam := range seams {
 		line := seam.Line
 		vertical := line.From.X == line.To.X
-		if vertical {
+		if card && seam.Width == paneSidebar {
+			// The card border already draws this edge. Keep the grip centered on it.
+			line.From.X = float64(outline.X - origin.X)
+			line.To.X = line.From.X
+		} else if vertical && (!cards || seam.Width == paneFiles && a.liveWidths().Right > 0) {
+			clip := outline
+			if cards {
+				widths := a.liveWidths()
+				clip.W = widths.Right + widths.Files
+				clip.X = origin.X + origin.W - design.WorkspaceInset - clip.W
+			}
 			y0, y1 := down(line.From.Y), down(line.To.Y)
-			p.Fill(ui.Rect{X: at(line.From.X) - width/2, Y: y0, W: width, H: y1 - y0}, seamColor, 0)
-		} else {
+			p.Clip(clip, design.WorkspaceShellRadius, func() {
+				p.Fill(ui.Rect{X: at(line.From.X) - width/2, Y: y0, W: width, H: y1 - y0}, seamColor, 0)
+			})
+		} else if !vertical {
 			x0, x1 := at(line.From.X), at(line.To.X)
 			p.Fill(ui.Rect{X: x0, Y: down(line.From.Y) - width/2, W: x1 - x0, H: width}, seamColor, 0)
 		}
@@ -397,6 +513,8 @@ func (a *App) paintShellSeams(p *ui.Painter, origin ui.Rect, seams []shellSeam, 
 		handle := seamColor
 		if hovered == seam.Key || a.seamDrag.active && a.seamDrag.key == seam.Key {
 			handle = a.palette.Accent
+		} else if cards {
+			continue
 		}
 		thickness := design.WorkspaceHandleWidth
 		if vertical {
@@ -405,24 +523,25 @@ func (a *App) paintShellSeams(p *ui.Painter, origin ui.Rect, seams []shellSeam, 
 			p.Fill(ui.Rect{X: at(segment.Grip.Start), Y: down(line.From.Y) - thickness/2, W: float32(segment.Grip.Len()), H: thickness}, handle, thickness/2)
 		}
 	}
-	p.Border(origin, seamColor, design.WorkspaceShellBorder, design.WorkspaceShellRadius)
+	if !cards {
+		p.Border(outline, seamColor, width, design.WorkspaceShellRadius)
+	}
 }
 
 // seamHandleHit is the pointer target of one seam handle, in the shell's own
 // coordinates: the usable span along the seam, the hit width across it.
-func seamHandleHit(area worklayout.Rect, segment worklayout.Segment) (ui.Rect, bool) {
+func seamHandleHit(segment worklayout.Segment) (ui.Rect, bool) {
 	if !segment.OK {
 		return ui.Rect{}, false
 	}
 	vertical := segment.Line.From.X == segment.Line.To.X
-	local := func(v float64, base float64) float32 { return float32(v - base) }
 	thickness := design.WorkspaceHandleHit
 	span := segment.DragSpan()
 	length := float32(span.Len())
 	if vertical {
-		return ui.Rect{X: local(segment.Line.From.X, area.X) - thickness/2, Y: local(span.Start, area.Y), W: thickness, H: length}, true
+		return ui.Rect{X: float32(segment.Line.From.X) - thickness/2, Y: float32(span.Start), W: thickness, H: length}, true
 	}
-	return ui.Rect{X: local(span.Start, area.X), Y: local(segment.Line.From.Y, area.Y) - thickness/2, W: length, H: thickness}, true
+	return ui.Rect{X: float32(span.Start), Y: float32(segment.Line.From.Y) - thickness/2, W: length, H: thickness}, true
 }
 
 // seamPayloadActive reports whether a drag payload is in flight: a pane drag

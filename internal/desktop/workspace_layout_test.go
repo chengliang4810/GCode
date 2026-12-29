@@ -3,10 +3,12 @@ package desktop
 import (
 	"fmt"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/design"
 	"gcode/internal/worklayout"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -543,7 +545,7 @@ func TestArchivedConversationKeepsItsLeaf(t *testing.T) {
 	}
 	// The rest of the layout stays where it was: the archived conversation
 	// does not make the other leaf grow.
-	if box := paneLeafBox(app, leaves[0].ID); math.Abs(box.W-float64(app.conversationArea().W)/2) > 1 {
+	if box := paneLeafBox(app, leaves[0].ID); math.Abs(box.W-(app.liveFrame().Rects[columnChat].W-float64(design.WorkspaceGap))/2) > 1 {
 		t.Fatalf("the live leaf moved to %g", box.W)
 	}
 	if err := tt.Click(paneCloseName(danglingTitle)); err != nil {
@@ -617,17 +619,17 @@ func TestRightSeamReflowsBothConversationsWhileHeld(t *testing.T) {
 				workspace, found := tt.Find("Workspace surface")
 				table, shown := tt.Find("Table frame")
 				main := a.composerSurface
-				t.Logf("%s divider=%g viewport=%+v table=%+v composer=%+v workspace=%+v side=%+v", phase, chat.W, a.conversationViewport, table, main, workspace, tools)
+				t.Logf("%s divider=%g viewport=%+v table=%+v composer=%+v workspace=%+v side=%+v", phase, workspace.X, a.conversationViewport, table, main, workspace, tools)
 				writeTranscriptTableEvidence(t, tt, "seam-"+mode+"-"+phase)
-				if !found || !shown || chat.W != wantX || a.conversationViewport.W != chat.W ||
-					workspace.X != wantX || workspace.W != 1400-wantX ||
+				if !found || !shown || chat.X != design.WorkspaceInset || chat.X+chat.W != wantX-design.WorkspaceGap/2 || a.conversationViewport.W != chat.W ||
+					workspace.X != wantX+design.WorkspaceGap/2 || workspace.W != 1400-design.WorkspaceInset-wantX-design.WorkspaceGap/2 ||
 					main.Center().X != chat.Center().X || main.W != min(chat.W-32, 736) ||
 					table.Center().X != chat.Center().X || table.W != min(chat.W, 736)-48 ||
 					tools.Center().X != workspace.Center().X || tools.W != min(workspace.W-32, 736) {
 					t.Errorf("%s: content did not follow divider at %g", phase, wantX)
 				}
 			}
-			at := ui.Point{X: 840, Y: 440}
+			at := ui.Point{X: 1400 - design.WorkspaceInset - a.rightWidth - design.WorkspaceGap/2, Y: 440}
 			check("start", at.X)
 			tt.Press(at, 0)
 			for _, x := range []float32{680, 580, 900} {
@@ -640,8 +642,8 @@ func TestRightSeamReflowsBothConversationsWhileHeld(t *testing.T) {
 			if a.composerSurface != main || a.sideComposer(child.ID).Surface != side {
 				t.Fatal("releasing the divider moved a composer")
 			}
-			if a.state.Settings.RightPaneWidth != 500 {
-				t.Fatalf("stored right pane width = %g, want 500", a.state.Settings.RightPaneWidth)
+			if want := float64(1400 - design.WorkspaceInset - 900 - design.WorkspaceGap/2); a.state.Settings.RightPaneWidth != want {
+				t.Fatalf("stored right pane width = %g, want %g", a.state.Settings.RightPaneWidth, want)
 			}
 		})
 	}
@@ -995,8 +997,7 @@ func TestCanvasReturnRestoresTheProjectLayout(t *testing.T) {
 	if _, layout, ok := decodePaneLayout(left.Root); !ok || layout.sessions[leaves[0].ID] != firstID || layout.sessions[leaves[1].ID] != secondID {
 		t.Fatalf("leaving fieldnotes saved conversations %v, want chat-0 and chat-1", layout.sessions)
 	}
-	// The canvas is in fieldnotes: returning to it switches projects, draws
-	// fieldnotes' own two leaves, and puts the canvas in the active leaf.
+	// Returning to the canvas leaves both project conversations intact.
 	a.selectSession("")
 	tt.Frame()
 	if a.projectID != projectID {
@@ -1012,8 +1013,8 @@ func TestCanvasReturnRestoresTheProjectLayout(t *testing.T) {
 	if got := a.paneSession(back[0].ID); got != firstID {
 		t.Fatalf("the canvas replaced leaf %s's conversation with %q, want chat-0", back[0].ID, got)
 	}
-	if got := a.paneSession(back[1].ID); got != "" {
-		t.Fatalf("the active leaf %s shows %q, want the canvas", back[1].ID, got)
+	if got := a.paneSession(back[1].ID); got != secondID || a.splitPanesVisible() {
+		t.Fatalf("canvas changed or exposed the saved split: %q", got)
 	}
 	// gcode keeps the single leaf it showed, and going back to the canvas
 	// did not rewrite fieldnotes' stored conversations.
@@ -1031,16 +1032,20 @@ func TestCanvasReturnRestoresTheProjectLayout(t *testing.T) {
 	if _, layout, ok := decodePaneLayout(kept.Root); !ok || layout.sessions[leaves[0].ID] != firstID || layout.sessions[leaves[1].ID] != secondID {
 		t.Fatalf("returning to the canvas rewrote fieldnotes' saved conversations: %v", layout.sessions)
 	}
-	// The picker then switches to gcode: the window draws gcode's single
-	// conversation, and fieldnotes still stores its own two-leaf tree.
+	// Picking a project for a new draft loads its layout without showing it.
 	a.selectComposerProject(projectBy(t, a, secondProjectID))
 	tt.Frame()
-	if a.projectID != secondProjectID {
-		t.Fatalf("the picker landed on %q, want gcode", a.projectID)
+	if a.projectID != secondProjectID || a.sessionID != "" || a.splitPanesVisible() {
+		t.Fatalf("picker left the canvas: project=%q session=%q", a.projectID, a.sessionID)
 	}
 	opened := worklayout.Leaves(a.paneRegion().tree)
 	if len(opened) != 1 || a.paneSession(opened[0].ID) != otherID {
 		t.Fatalf("gcode opened %v, want its single chat-6 leaf", opened)
+	}
+	a.selectComposerProject(projectBy(t, a, projectID))
+	tt.Frame()
+	if a.sessionID != "" || a.splitPanesVisible() || len(worklayout.Leaves(a.paneShownTree(a.panes.tree))) != 1 {
+		t.Fatal("selecting a project with a split left the canvas")
 	}
 	final, ok := a.state.Settings.WorkspaceLayouts[projectID]
 	if !ok {
@@ -1226,69 +1231,70 @@ func TestSaveSettingsCommandOwnsWorkspaceLayouts(t *testing.T) {
 	}
 }
 
-// Returning to the canvas switches to the target project's layout with the
-// canvas in its active leaf; the conversation still selected in the project
-// being left never lands in that leaf or evicts its transcript projection.
-func TestCanvasReturnDoesNotParkTheOldProjectsSessionInTheTargetLeaf(t *testing.T) {
-	a := testApp(t)
-	projectID := a.projectID
-	firstID := a.state.Sessions[0].ID
-	secondID := a.state.Sessions[1].ID
-	secondProjectID := addDesktopProject(t, a)
-	otherID := addDesktopSession(t, a, secondProjectID, "Other conversation")
-	tt := ui.NewTester(a.View, 1600, 880)
-	a.sidebar = false
-	tt.Frame()
-	// fieldnotes keeps two leaves, its active leaf showing the canvas.
-	a.selectSession(firstID)
-	tt.Frame()
-	if _, ok := a.splitPane(a.paneRegion().active, worklayout.SideRight, secondID); !ok {
-		t.Fatal("fieldnotes did not split into two leaves")
+func TestCanvasKeepsSplitDraftsAndRejectsLayoutCommands(t *testing.T) {
+	a, tt, leaves := splitTestApp(t)
+	t.Cleanup(tt.Close)
+	first, second := a.sessionOfLeaf(leaves[0].ID), a.sessionOfLeaf(leaves[1].ID)
+	if err := tt.Focus("Message"); err != nil {
+		t.Fatal(err)
 	}
-	a.selectSession("")
+	tt.Type("keep second draft")
 	tt.Frame()
+	undo := len(a.paneUndo)
+	a.newProjectConversation(a.projectID)
+	tt.Frame()
+	for _, width := range []float32{1600, 600, 1600} {
+		tt.Resize(width, 880)
+		tt.Frame()
+		if _, ok := tt.Find("Message"); !ok || a.sessionID != "" || a.splitPanesVisible() {
+			t.Fatalf("missing standalone new conversation at width %v", width)
+		}
+		for _, session := range []contracts.Session{first, second} {
+			if _, ok := tt.Find(paneCloseName(session.Title)); ok {
+				t.Fatalf("canvas exposes %q", session.Title)
+			}
+		}
+	}
+	for _, query := range []string{"", "open on the right", "move", "undo"} {
+		var rows []paletteRow
+		a.palettePaneRows(&rows, "Layout", query)
+		for _, row := range rows {
+			if !strings.HasPrefix(row.command, "pane:reference:") {
+				t.Fatalf("canvas offered %q", row.command)
+			}
+		}
+	}
+	a.openSessionBeside(first.ID)
+	a.focusPaneBy(1)
+	if a.undoPaneLayout(nil) || a.runPaneCommand(nil, "pane:workspace") || a.sessionID != "" || len(a.paneUndo) != undo {
+		t.Fatal("layout command changed the canvas")
+	}
+	if !a.runPaneCommand(nil, "pane:reference:"+first.ID) || !promptHasReference(a.draft, contracts.PromptReference{Kind: "session", ID: first.ID}) {
+		t.Fatal("canvas did not receive the reference")
+	}
+	a.selectSession(second.ID)
+	tt.Frame()
+	if a.draft != "keep second draft" || !a.splitPanesVisible() || a.paneSession(leaves[0].ID) != first.ID {
+		t.Fatalf("returning from canvas changed split or draft %q", a.draft)
+	}
+	if _, ok := a.splitPane(leaves[0].ID, worklayout.SideRight, ""); ok {
+		t.Fatal("an empty conversation opened as a split")
+	}
+}
+
+func TestCanvasCannotBeRestoredBesideAConversation(t *testing.T) {
+	a, tt, leaves := splitTestApp(t)
+	t.Cleanup(tt.Close)
 	a.savePaneLayout()
-	// Leaving fieldnotes' canvas for gcode's conversation remembers the
-	// canvas target; gcode then gets two leaves with the same pane IDs and its
-	// second leaf showing the canvas, so returning keeps that leaf's cache.
-	a.selectSession(otherID)
+	entry := a.state.Settings.WorkspaceLayouts[a.projectID]
+	first := a.paneSession(leaves[0].ID)
+	entry.Root.Second.Session = ""
+	entry.Active = entry.Root.Second.Pane
+	a.state.Settings.WorkspaceLayouts[a.projectID] = entry
+	a.loadPaneLayout(a.projectID, true)
 	tt.Frame()
-	if a.projectID != secondProjectID || a.sessionID != otherID {
-		t.Fatalf("fixture is on project %q session %q, want gcode/chat-6", a.projectID, a.sessionID)
-	}
-	if _, ok := a.splitPane(a.paneRegion().active, worklayout.SideRight, ""); !ok {
-		t.Fatal("gcode did not split off a canvas leaf")
-	}
-	tt.Frame()
-	sentinel := a.paneTranscript("conversation-2")
-	if a.paneSession("conversation-2") != "" {
-		t.Fatalf("the gcode canvas leaf shows %q, want the canvas", a.paneSession("conversation-2"))
-	}
-	if a.canvasTarget == nil || a.canvasTarget.ProjectID != projectID {
-		t.Fatalf("fixture lost the fieldnotes canvas target: %+v", a.canvasTarget)
-	}
-	// The canvas return switches back to fieldnotes while gcode's chat-6 is
-	// still the selected conversation.
-	a.restoreCanvasTarget()
-	tt.Frame()
-	if a.projectID != projectID {
-		t.Fatalf("the canvas return landed on %q, want fieldnotes", a.projectID)
-	}
-	if a.sessionID != "" {
-		t.Fatalf("the canvas return kept session %q selected, want the canvas", a.sessionID)
-	}
-	active := a.paneRegion().active
-	if active != "conversation-2" {
-		t.Fatalf("fieldnotes opened active leaf %q, want the saved canvas leaf conversation-2", active)
-	}
-	if got := a.paneSession(active); got != "" {
-		t.Fatalf("the canvas return wrote %q into the target leaf, want the canvas", got)
-	}
-	if a.paneTranscripts[active] != sentinel {
-		t.Fatal("the canvas return evicted the target leaf's transcript projection for the old project's conversation")
-	}
-	if got := a.paneSession("conversation-1"); got != firstID {
-		t.Fatalf("the canvas return changed fieldnotes' other leaf to %q, want chat-0", got)
+	if a.sessionID != first || a.panes.active != leaves[0].ID || len(worklayout.Leaves(a.panes.tree)) != 1 {
+		t.Fatal("an empty pane displaced the saved conversation")
 	}
 }
 

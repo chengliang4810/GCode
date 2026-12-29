@@ -21,17 +21,12 @@ const (
 	transcriptListTopPadding = float32(28)
 )
 
-func (a *App) selectedChatView(view paneFrame) {
-	if a.selectedSession == nil {
-		a.selectedSession = ui.NewSignal(a.sessionID)
-	}
-	ui.DynamicOn(a.selectedSession.Get, func(string) { a.chatView(view) })
-}
-
 func (a *App) chatView(view paneFrame) {
-	c := ui.Current()
+	active := func() bool {
+		return view.split == nil || a.paneIsActive(view.split.ID) && a.activeSessionSignal().Get() == view.session
+	}
 	find := a.findVisibility()
-	ui.Show(func() bool { return !find.Get() }, func() {
+	ui.Show(func() bool { return active() && !find.Get() }, func() {
 		// Escape cancels a live pane drag before it is a request to stop the
 		// run: a drag that crossed a limit must be undoable without asking the
 		// engine to end a turn the user never meant to touch.
@@ -56,6 +51,116 @@ func (a *App) chatView(view paneFrame) {
 	projection := a.transcriptProjectionFor(view.cache, sessionID)
 	reserve := func() float32 { return a.paneReserve(view.width()) }
 
+	dockTarget := func() bool { return true }
+	frame := func() composerDockFrame { return a.composerFrame }
+	if view.split == nil {
+		dockTarget, frame = a.chatDock()
+	}
+	prefix := ""
+	if view.split != nil {
+		prefix = "pane:" + view.session + ":"
+	}
+	root := ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.Align(s.Stretch), s.Overflow(s.Clip))
+	if view.split == nil {
+		a.acknowledgeConversationPress(root)
+		a.paintConversationBackground(root, func() float32 { return 1 - frame().Dissolve })
+	} else {
+		root.OnClick(func() { a.focusConversation(view.split.ID) })
+	}
+	// The scroll and the projected rows belong to the leaf (section 10): two
+	// conversations never move, follow or evict each other's position.
+	scroll := view.scroll
+	root.DrawOver(func(_ *ui.Painter, bounds ui.Rect) {
+		if active() {
+			a.conversationViewport = bounds
+		}
+	})
+	root.Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Padding(0, reserve(), 0, 0) })).Children(func() {
+			ui.Show(func() bool { return active() && find.Get() }, func() { a.conversationFindBar(projection.Get) })
+		})
+		showRail := ui.NewSignal(false).OwnedWrite()
+		transcript := ui.Column().Key(prefix+"chat-transcript").Style(s.Grow(1), s.Basis(0), s.Width(s.Fill), s.MinHeight(0))
+		if view.split != nil {
+			a.observePaneClick(transcript, *view.split)
+		}
+		transcript.Children(func() {
+			space := transcript.Size()
+			ui.Show(func() bool {
+				return !dockTarget() && space.Get().Height >= 100 && space.Get().Width-reserve() >= 240
+			}, func() {
+				controlConversationMark(reserve)
+			})
+			ui.Show(dockTarget, func() {
+				if view.split == nil && len(projection.Peek().messages) == 0 {
+					transcript.Style(ui.LiveOpacity(func() float32 { return frame().Transcript }))
+				}
+				defer a.sessionStorageNotice(sessionID)
+				a.renderSessionDetails(sessionID, func(opacity func() float32) {
+					showRail.Set(false)
+					ui.Spacer().Style(s.Grow(1))
+					ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Opacity(opacity)).Children(func() {
+						ui.Spinner().Key(prefix + "conversation-loading").Label(tr("Loading conversation…")).Style(s.TextColor(a.palette.Muted))
+					})
+					ui.Spacer().Style(s.Grow(1))
+				}, func() {
+					rows := func() []conversationRow { return projection.Get().rows }
+					ui.Watch(func() bool { return len(rows()) > 0 }, func(hasRows, _ bool) { showRail.Set(hasRows) })
+					a.chatTranscriptList(view, projection, reserve, prefix+"chat-transcript-list")
+				})
+			})
+		})
+		ui.Show(showRail.Get, func() {
+			ui.DynamicOn(func() *messageRailTick {
+				projection.Get()
+				if len(view.cache.rail) == 0 {
+					return nil
+				}
+				return &view.cache.rail[0]
+			}, func(*messageRailTick) {
+				a.messageRail(view.cache, scroll, root.Size(), prefix)
+			})
+		})
+		// The return button floats over the conversation's tail, above the
+		// composer. The zero-height row sits between the transcript column
+		// and the composer, so a fold inside the transcript moves nothing
+		// here.
+		ui.Box().Style(s.Width(s.Fill), s.Height(0), s.NoShrink(true)).Children(func() {
+			ui.Show(func() bool {
+				return showRail.Get() && !scroll.viewport().atEnd
+			}, func() {
+				ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(reserve), s.Bottom(design.SpaceMD), s.Justify(s.Center)).Children(func() {
+					floatingIconButton("arrow-down", tr("Back to latest")).Key(prefix + "transcript-latest").OnClick(func() {
+						if view.split != nil {
+							a.focusConversation(view.split.ID)
+						}
+						scroll.jump(0, 0, true)
+					})
+				})
+			})
+		})
+		if view.split != nil {
+			ui.Show(active, func() {
+				a.composerFrame = a.composerDock.snap(true, ui.Current().Now())
+				a.composerHandoff = composerHandoff{}
+				a.composerView(view, func() bool { return false }, frame)
+				ui.Box().Style(s.Height(composerBottomInset))
+			}, func() { a.inactivePaneComposer(view) })
+			return
+		}
+		a.composerView(view, func() bool { return !dockTarget() }, frame)
+		ui.Spacer().Style(s.Grow(func() float32 {
+			// The disappearing header also moves the input during the first few frames.
+			// Ease the remaining space so the two movements do not add up to a jump.
+			progress := frame().Amount
+			return 1 - progress*progress
+		}), s.MinHeight(0))
+		ui.Box().Style(s.Height(composerBottomInset))
+	})
+}
+
+func (a *App) chatDock() (func() bool, func() composerDockFrame) {
+	c := ui.Current()
 	// The blank canvas is the route with no selected session. A send starts
 	// the handoff immediately (launchingNewSession) instead of waiting for
 	// the host to mint the session, so the composer answers the key at once.
@@ -114,77 +219,7 @@ func (a *App) chatView(view paneFrame) {
 		}
 	})
 
-	root := ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.Align(s.Stretch), s.Overflow(s.Clip))
-	a.acknowledgeConversationPress(root)
-	a.paintConversationBackground(root, func() float32 { return 1 - frame.Get().Dissolve })
-	// The scroll and the projected rows belong to the leaf (section 10): two
-	// conversations never move, follow or evict each other's position.
-	scroll := view.scroll
-	root.DrawOver(func(_ *ui.Painter, bounds ui.Rect) { a.conversationViewport = bounds })
-	root.Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Padding(0, reserve(), 0, 0) })).Children(func() {
-			ui.Show(a.findVisibility().Get, func() { a.conversationFindBar(projection.Get) })
-		})
-		showRail := ui.NewSignal(false).OwnedWrite()
-		transcript := ui.Column().Key("chat-transcript").Style(s.Grow(1), s.Basis(0), s.Width(s.Fill), s.MinHeight(0))
-		transcript.Children(func() {
-			space := transcript.Size()
-			ui.Show(func() bool {
-				return !dockTarget() && space.Get().Height >= 100 && space.Get().Width-reserve() >= 240
-			}, func() {
-				controlConversationMark(reserve)
-			})
-			ui.Show(dockTarget, func() {
-				if len(projection.Peek().messages) == 0 {
-					transcript.Style(ui.LiveOpacity(func() float32 { return frame.Get().Transcript }))
-				}
-				defer a.sessionStorageNotice(sessionID)
-				a.renderSessionDetails(sessionID, func(opacity func() float32) {
-					showRail.Set(false)
-					ui.Spacer().Style(s.Grow(1))
-					ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Opacity(opacity)).Children(func() {
-						ui.Spinner().Key("conversation-loading").Label(tr("Loading conversation…")).Style(s.TextColor(a.palette.Muted))
-					})
-					ui.Spacer().Style(s.Grow(1))
-				}, func() {
-					rows := func() []conversationRow { return projection.Get().rows }
-					ui.Watch(func() bool { return len(rows()) > 0 }, func(hasRows, _ bool) { showRail.Set(hasRows) })
-					a.chatTranscriptList(view, projection, reserve, "chat-transcript-list")
-				})
-			})
-		})
-		ui.Show(showRail.Get, func() {
-			ui.DynamicOn(func() *messageRailTick {
-				projection.Get()
-				if len(view.cache.rail) == 0 {
-					return nil
-				}
-				return &view.cache.rail[0]
-			}, func(*messageRailTick) {
-				a.messageRail(view.cache, scroll, root.Size())
-			})
-		})
-		// The return button floats over the conversation's tail, above the
-		// composer. The zero-height row sits between the transcript column
-		// and the composer, so a fold inside the transcript moves nothing
-		// here.
-		ui.Box().Style(s.Width(s.Fill), s.Height(0), s.NoShrink(true)).Children(func() {
-			ui.Show(func() bool {
-				return showRail.Get() && !scroll.viewport().atEnd
-			}, func() {
-				iconButton("arrow-down", tr("Back to latest")).Key("transcript-latest").
-					Style(s.Position(s.Absolute), s.Bottom(design.SpaceMD), s.Right(func() float32 { return reserve() + design.SpaceMD })).OnClick(func() { scroll.jump(0, 0, true) })
-			})
-		})
-		a.composerView(view, func() bool { return !dockTarget() }, frame.Get)
-		ui.Spacer().Style(s.Grow(func() float32 {
-			// The disappearing header also moves the input during the first few frames.
-			// Ease the remaining space so the two movements do not add up to a jump.
-			progress := frame.Get().Amount
-			return 1 - progress*progress
-		}), s.MinHeight(0))
-		ui.Box().Style(s.Height(composerBottomInset))
-	})
+	return dockTarget, frame.Get
 }
 
 func (a *App) chatTranscriptList(view paneFrame, projection *ui.Memo[conversationProjection], reserve func() float32, key string) {
@@ -473,7 +508,6 @@ func (a *App) composerView(view paneFrame, hero func() bool, frame func() compos
 					onResume: func() { a.resumeTurn(sessionID) }, onSend: a.send, onStop: func() { a.dispatch(contracts.StopMessage{SessionID: sessionID}) },
 					onChooseAttach: controls.chooseAttachments, onPaste: controls.pasteAttachments,
 					onFilesDrop: controls.dropAttachments,
-					fileDrop:    a.composerFileDrop(a.paneRegion().active),
 				})
 				// The blocked send says why under the pill and above the footer.
 				blocked := a.prompt.blockedReason

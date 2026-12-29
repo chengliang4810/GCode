@@ -622,12 +622,12 @@ func (a *App) terminalLeafStateOf(pane worklayout.PaneID) terminalLeafState {
 // surface its own workbench renders. The leaf shows its terminal whether or not
 // it holds the focus; a terminal that ended leaves a placeholder with the close
 // control that takes the leaf out (section 9).
-func (a *App) terminalPaneLeaf(leaf worklayout.Leaf, rects, dropRects func() map[worklayout.PaneID]worklayout.Rect, origin float32) {
+func (a *App) terminalPaneLeaf(leaf worklayout.Leaf, rects, dropRects func() map[worklayout.PaneID]worklayout.Rect) {
 	id := leaf.ID
-	content := a.paneLeafBox("pane-leaf:", leaf, rects, dropRects, origin)
+	content := a.paneLeafBox("pane-leaf:", leaf, rects, dropRects, true)
 	content.Children(func() {
 		ui.DynamicOn(func() terminalLeafState {
-			a.paneSessionUpdates().Get()
+			a.trackCardMetadata(id)
 			return a.terminalLeafStateOf(id)
 		}, func(state terminalLeafState) {
 			title := state.title
@@ -636,8 +636,8 @@ func (a *App) terminalPaneLeaf(leaf worklayout.Leaf, rects, dropRects func() map
 			} else if title == "" {
 				title = tr("Terminal")
 			}
-			a.terminalPaneHeader(leaf, title, state.status, state.present)
-			ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.MinWidth(0), s.MinHeight(0)).Children(func() {
+			a.terminalPaneHeader(leaf, title, state.status, state.present, dropRects)
+			a.paneCard(id).Children(func() {
 				if !state.present {
 					a.terminalPaneGone(leaf, title)
 					return
@@ -652,24 +652,20 @@ func (a *App) terminalPaneLeaf(leaf worklayout.Leaf, rects, dropRects func() map
 
 // terminalPaneHeader draws a terminal leaf's header (section 5): its activity
 // glyph, the terminal's name, its close control and its drag grip.
-func (a *App) terminalPaneHeader(leaf worklayout.Leaf, title string, status contracts.SessionStatus, present bool) {
-	a.paneHeader(leaf, title, func() {
-		if present {
-			a.sidebarStatusGlyph(contracts.Session{ID: string(leaf.ID), Title: title, Status: status})
-		}
-		a.paneLeafTitleButton(leaf, title)
-		a.paneActiveMark(leaf)
+func (a *App) terminalPaneHeader(leaf worklayout.Leaf, title string, status contracts.SessionStatus, present bool, rects paneRects) {
+	a.paneHeader(leaf, title, present, rects, func() {
+		a.sidebarStatusGlyph(contracts.Session{ID: string(leaf.ID), Title: title, Status: status})
 	})
 }
 
 // workspacePaneLeaf places one workspace leaf: its header, then the workbench
 // the leaf owns (its tab strip and the active surface).
-func (a *App) workspacePaneLeaf(leaf worklayout.Leaf, rects, dropRects func() map[worklayout.PaneID]worklayout.Rect, origin float32) {
+func (a *App) workspacePaneLeaf(leaf worklayout.Leaf, rects, dropRects func() map[worklayout.PaneID]worklayout.Rect) {
 	id := leaf.ID
-	content := a.paneLeafBox("pane-leaf:", leaf, rects, dropRects, origin)
+	content := a.paneLeafBox("pane-leaf:", leaf, rects, dropRects, true)
 	content.Children(func() {
-		a.workspacePaneHeader(leaf)
-		ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.MinWidth(0), s.MinHeight(0)).Children(func() {
+		a.workspacePaneHeader(leaf, dropRects)
+		a.paneCard(id).Children(func() {
 			if state := a.leafWorkspaces[id]; state != nil {
 				state.View()
 			}
@@ -680,7 +676,7 @@ func (a *App) workspacePaneLeaf(leaf worklayout.Leaf, rects, dropRects func() ma
 // workspacePaneHeader draws a workspace leaf's header (section 5): the surface
 // its workbench shows, its close control and its drag grip. The title follows
 // the leaf's own tab strip.
-func (a *App) workspacePaneHeader(leaf worklayout.Leaf) {
+func (a *App) workspacePaneHeader(leaf worklayout.Leaf, rects paneRects) {
 	ui.DynamicOn(func() string {
 		a.paneSessionUpdates().Get()
 		state := a.leafWorkspaces[leaf.ID]
@@ -691,19 +687,8 @@ func (a *App) workspacePaneHeader(leaf worklayout.Leaf) {
 		state.ActiveTabSignal().Get()
 		return state.ActiveTitle()
 	}, func(title string) {
-		a.paneHeader(leaf, title, func() {
-			a.paneLeafTitleButton(leaf, title)
-			a.paneActiveMark(leaf)
-		})
+		a.paneHeader(leaf, title, true, rects, nil)
 	})
-}
-
-// paneLeafTitleButton names a terminal or workspace leaf in its header;
-// pressing it makes the leaf the active one.
-func (a *App) paneLeafTitleButton(leaf worklayout.Leaf, title string) {
-	button := ui.Box().Key("pane-title:"+string(leaf.ID)).Label(title).Role(ui.RoleButton).Focusable().
-		Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center)).OnClick(func() { a.activatePane(leaf.ID) })
-	button.Children(func() { a.paneTitleText(leaf, title) })
 }
 
 func (a *App) paneIsActive(id worklayout.PaneID) bool {
@@ -720,7 +705,7 @@ func (a *App) paneTitleText(leaf worklayout.Leaf, title string) {
 
 func (a *App) paneActiveMark(leaf worklayout.Leaf) {
 	ui.Show(func() bool { return a.paneIsActive(leaf.ID) }, func() {
-		ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Justify(s.Center)).Children(func() {
+		ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Justify(s.Start)).Children(func() {
 			ui.Box().Key("pane-active:"+string(leaf.ID)).Label(tr("Active pane")).Style(
 				s.Width(design.WorkspacePaneMarkWidth), s.Height(design.WorkspacePaneMarkHeight),
 				s.Radius(design.WorkspacePaneMarkHeight/2), s.Background(a.palette.Accent),
