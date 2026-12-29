@@ -26,7 +26,7 @@ func TestEventStreamCancelsSilentRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	body, err := client.openEventStream(ctx, "/v1/events", "", 50*time.Millisecond)
+	body, err := client.openEventStream(ctx, "/v1/events", eventCursor{}, 50*time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
 	}

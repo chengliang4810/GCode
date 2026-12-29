@@ -37,9 +37,10 @@ type Client struct {
 	// snapshot plus every patch applied since. The host still owns the truth;
 	// the mirror exists so a subscriber reads typed state instead of replaying
 	// frames itself.
-	localMu sync.Mutex
-	local   contracts.Snapshot
-	epoch   string
+	localMu  sync.Mutex
+	local    contracts.Snapshot
+	localTag string
+	epoch    string
 	// wake ends a reconnect wait early. It is armed by a caller that has just
 	// seen the network come back or the app return to the screen; the wait it
 	// interrupts was sized for a host that stays down.
@@ -452,6 +453,7 @@ func (c *Client) storeSnapshot(snapshot contracts.Snapshot, start string, revisi
 		return errSupersededHost
 	}
 	c.epoch, c.local = epoch, owned
+	c.localTag = ""
 	return nil
 }
 
@@ -484,6 +486,9 @@ func (c *Client) adoptFrame(stream *clientEventStream, event contracts.Event) er
 		return err
 	}
 	stream.start, c.epoch, c.local = stream.epoch, stream.epoch, next
+	if event.Snapshot != nil || event.Update != nil {
+		c.localTag = stream.tag
+	}
 	return nil
 }
 func (c *Client) submit(ctx context.Context, operation contracts.Operation) error {
@@ -620,7 +625,7 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 		case <-streamCtx.Done():
 		}
 	}()
-	body, err := c.openEventStream(streamCtx, path, "", eventReadTimeout)
+	body, err := c.openEventStream(streamCtx, path, eventCursor{}, eventReadTimeout)
 	if err != nil {
 		cancel()
 		return nil, err
@@ -638,7 +643,7 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 			}
 		}
 		var reconnect reconnectBackoff
-		var lastID string
+		var last eventCursor
 		disconnected := false
 		for {
 			scanner := bufio.NewScanner(body)
@@ -649,8 +654,22 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 					break
 				}
 				var reload bool
-				if err := c.adoptFrame(body, event); errors.Is(err, errSupersededHost) {
-					lastID = ""
+				if body.tag != "" && event.Snapshot == nil {
+					c.localMu.Lock()
+					if c.localTag != body.tag || c.epoch != body.epoch || c.local.Revision != event.Revision {
+						c.localMu.Unlock()
+						last.tag = ""
+						break
+					}
+					held := c.local
+					if event.MessagesUnchanged {
+						held.Messages = nil
+					}
+					snapshot := contracts.CloneSnapshot(held)
+					c.localMu.Unlock()
+					event.Snapshot = &snapshot
+				} else if err := c.adoptFrame(body, event); errors.Is(err, errSupersededHost) {
+					last = eventCursor{}
 					break
 				} else if err != nil {
 					_, reload = event.Update.(*projectionPatch)
@@ -677,7 +696,7 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 				select {
 				case events <- event:
 					if !reload && pendingID != "" {
-						lastID = pendingID
+						last = eventCursor{id: pendingID, tag: body.tag}
 					}
 				case <-streamCtx.Done():
 					_ = body.Close()
@@ -702,7 +721,7 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 					return
 				}
 				var err error
-				body, err = c.openEventStream(streamCtx, path, lastID, eventReadTimeout)
+				body, err = c.openEventStream(streamCtx, path, last, eventReadTimeout)
 				if err != nil {
 					continue
 				}
@@ -718,14 +737,25 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 // waiting for four made a dead link look alive for a whole minute.
 const eventReadTimeout = 30 * time.Second
 
+type eventCursor struct {
+	id, tag string
+}
+
 type clientEventStream struct {
+	offered eventCursor
+	tag     string
 	io.ReadCloser
 	start, epoch string
 	cached       []contracts.File
 }
 
-func (c *Client) openEventStream(ctx context.Context, path, cursor string, idle time.Duration) (*clientEventStream, error) {
-	start, _ := c.mirrorPosition()
+func (c *Client) openEventStream(ctx context.Context, path string, cursor eventCursor, idle time.Duration) (*clientEventStream, error) {
+	c.localMu.Lock()
+	start := c.epoch
+	if cursor.tag != c.localTag {
+		cursor.tag = ""
+	}
+	c.localMu.Unlock()
 	var response *http.Response
 	var cached []contracts.File
 	var cancel context.CancelFunc
@@ -750,7 +780,7 @@ func (c *Client) openEventStream(ctx context.Context, path, cursor string, idle 
 		}
 	}
 	body := eventReadBody{ReadCloser: response.Body, cancel: cancel, idle: idle}
-	return &clientEventStream{ReadCloser: body, start: start, epoch: response.Header.Get(streamEpochHeader), cached: cached}, nil
+	return &clientEventStream{ReadCloser: body, offered: cursor, start: start, epoch: response.Header.Get(streamEpochHeader), cached: cached}, nil
 }
 
 type eventReadBody struct {

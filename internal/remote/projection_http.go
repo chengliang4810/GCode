@@ -21,7 +21,7 @@ const fileVersionsHeader = "X-GCode-File-Versions"
 func (c *Client) openProjection(ctx context.Context, path string) (*http.Response, []contracts.File, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	timer := time.AfterFunc(eventReadTimeout, cancel)
-	response, cached, err := c.requestProjection(ctx, path, "")
+	response, cached, err := c.requestProjection(ctx, path, eventCursor{})
 	timer.Stop()
 	if err != nil {
 		cancel()
@@ -33,13 +33,20 @@ func (c *Client) openProjection(ctx context.Context, path string) (*http.Respons
 
 // Pin the advertised strings for this read. Another stream may replace the
 // mirror before the reply arrives. Unadvertised files travel in full.
-func (c *Client) requestProjection(ctx context.Context, path, cursor string) (*http.Response, []contracts.File, error) {
+func (c *Client) requestProjection(ctx context.Context, path string, cursor eventCursor) (*http.Response, []contracts.File, error) {
 	req, err := c.newRequest(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return nil, nil, err
 	}
-	if cursor != "" {
-		req.Header.Set("Last-Event-ID", cursor)
+	if cursor.id != "" {
+		req.Header.Set("Last-Event-ID", cursor.id)
+	}
+	if req.URL.Path == "/v1/events" {
+		tag := cursor.tag
+		if tag == "" {
+			tag = "want"
+		}
+		req.Header.Set(snapshotTagHeader, tag)
 	}
 	var cached []contracts.File
 	if req.URL.Path != "/v1/events" && req.URL.Path != "/v1/snapshot" && req.URL.Path != "/v1/state/files" {
