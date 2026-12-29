@@ -23,13 +23,9 @@ func checkDesktopBrowserPeer(t *testing.T, binary, artifacts, endpoint, token, s
 		t.Fatal(err)
 	}
 	peer := startApp(t, binary, artifacts, "desktop-peer-"+appearance, data,
-		"--connect", endpoint, "--token-file", credential, "--appearance", appearance, "--language", "zh-CN", "--width", "1200", "--height", "820")
+		"--connect", endpoint, "--token-file", credential, "--appearance=", "--language=", "--width", "1200", "--height", "820")
 	defer peer.stop()
-	peer.act("back-to-conversations", "press", "")
-	peer.act("sidebar-session:"+session, "press", "")
-	peer.waitKey("titlebar-session-info")
-	peer.act("titlebar-right-pane", "press", "")
-	peer.act("host-browser", "press", "")
+	peer.openSessionBrowser(session, "host-browser")
 	peer.act("host-browser-address", "setValue", site+"/")
 	peer.capture("remote-address")
 	peer.await("the remote address is ready", func() error {
