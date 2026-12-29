@@ -22,6 +22,7 @@ import (
 	"gcode/internal/i18n"
 	"gcode/internal/linkui"
 	"gcode/internal/pairinvite"
+	"gcode/internal/projection"
 	"gcode/internal/streamtext"
 	"gcode/internal/workbench"
 	"gcode/internal/worklayout"
@@ -879,7 +880,7 @@ func (a *App) applyEventState(event contracts.Event) bool {
 	if a.pendingSettings != nil || a.pendingWidths.changed != 0 {
 		current.Settings = a.authoritativeSettings
 	}
-	next, changed, err := contracts.FoldEvent(current, event)
+	next, changed, err := projection.FoldEvent(current, event)
 	if err != nil {
 		// The frame names a domain this build cannot merge, so the two sides
 		// disagree about the schema. Reporting beats projecting a wrong state.

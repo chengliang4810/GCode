@@ -5,6 +5,13 @@ import (
 	"slices"
 )
 
+func (s Session) Clone() Session {
+	s.Goal = s.Goal.Clone()
+	s.ModelRetry = copyPointer(s.ModelRetry)
+	s.SourceContext = copyPointer(s.SourceContext)
+	return s
+}
+
 // CloneSnapshot deliberately shares only immutable strings and time values.
 // This avoids serializing thousands of historical messages on each UI update.
 func CloneSnapshot(v Snapshot) Snapshot {
@@ -40,10 +47,7 @@ func CloneSnapshot(v Snapshot) Snapshot {
 	v.Sessions = slices.Clone(v.Sessions)
 	v.SessionGroups = slices.Clone(v.SessionGroups)
 	for i := range v.Sessions {
-		session := &v.Sessions[i]
-		session.Goal = session.Goal.Clone()
-		session.ModelRetry = copyPointer(session.ModelRetry)
-		session.SourceContext = copyPointer(session.SourceContext)
+		v.Sessions[i] = v.Sessions[i].Clone()
 	}
 	cloneComposerFooterGitSnapshots(&v)
 	if v.Messages != nil {

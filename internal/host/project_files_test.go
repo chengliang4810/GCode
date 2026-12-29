@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/projection"
 	"gcode/internal/storage"
 )
 
@@ -91,7 +92,7 @@ func TestProjectCreationCommitsBeforeBackgroundFileLoading(t *testing.T) {
 	cancel() // An accepted scan belongs to the host, not the request.
 	select {
 	case event := <-events:
-		state, _, err = contracts.FoldEvent(state, event)
+		state, _, err = projection.FoldEvent(state, event)
 	case <-time.After(5 * time.Second):
 		t.Fatal("missing registration event")
 	}

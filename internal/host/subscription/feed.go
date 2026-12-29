@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"gcode/internal/contracts"
+	"gcode/internal/projection"
 )
 
 const (
@@ -102,7 +103,7 @@ func snapshotEvent(snapshot contracts.Snapshot, ids []string, sequence uint64) c
 }
 
 type Snapshot func(...string) contracts.Snapshot
-type Update func([]contracts.Domain, []string) *contracts.Sections
+type Update func([]contracts.Domain, []string) *projection.Sections
 
 func (f *Feed) Publish(event contracts.Event, domains []contracts.Domain, snapshot Snapshot, update Update) {
 	f.sequence++

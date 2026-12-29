@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/projection"
 	"gcode/internal/remote/wire"
 )
 
@@ -196,7 +197,7 @@ func (s Server) writeEvents(w http.ResponseWriter, r *http.Request, streamID str
 					offer = "want"
 				}
 				cached = nil
-			} else if update, ok := event.Update.(*contracts.Sections); ok {
+			} else if update, ok := event.Update.(*projection.Sections); ok {
 				remote := *update
 				remoteSnapshot(r, &remote.State)
 				if parts.sections(&remote.State, update.Replaces, versions) != nil {

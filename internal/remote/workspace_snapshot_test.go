@@ -19,6 +19,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/hostauth"
+	"gcode/internal/projection"
 	"gcode/internal/remote/wire"
 )
 
@@ -68,7 +69,7 @@ func TestWorkspaceSnapshotAcrossFileBudget(t *testing.T) {
 			if ev.Kind == contracts.EventError {
 				t.Fatalf("subscription: %s", ev.Error)
 			}
-			view, _, err = contracts.FoldEvent(view, ev)
+			view, _, err = projection.FoldEvent(view, ev)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -182,7 +183,7 @@ func TestWorkspaceProjectionDeltaAndRejection(t *testing.T) {
 	events := make(chan contracts.Event, 2)
 	events <- contracts.Event{Kind: contracts.EventSnapshot, Snapshot: &before, Sequence: 5}
 	events <- contracts.Event{Kind: contracts.EventFileRead, Sequence: 6,
-		Update: contracts.SelectSections(after, []contracts.Domain{contracts.DomainFiles}, nil)}
+		Update: projection.SelectSections(after, []contracts.Domain{contracts.DomainFiles}, nil)}
 	close(events)
 	response := httptest.NewRecorder()
 	Server{}.writeEvents(response, httptest.NewRequest(http.MethodGet, "/v1/events", nil), "stream", nil, events, nil)
@@ -221,7 +222,7 @@ func TestWorkspaceProjectionDeltaAndRejection(t *testing.T) {
 			}
 		})
 	}
-	updated, applied, err := contracts.FoldEvent(*first.Snapshot, change)
+	updated, applied, err := projection.FoldEvent(*first.Snapshot, change)
 	if err != nil || !applied || !slices.Equal(updated.Files, after.Files) || !slices.Equal(first.Snapshot.Files, files) {
 		t.Fatalf("delta lost a prior file or modified the old snapshot: %v", err)
 	}
@@ -232,7 +233,7 @@ func TestWorkspaceProjectionLongMessagePatch(t *testing.T) {
 	state.Messages["session00001"][1].Blocks[0].Text = strings.Repeat("会话", partBytes)
 	events := make(chan contracts.Event, 1)
 	events <- contracts.Event{Kind: contracts.EventRunFinished, SessionID: "session00000", Sequence: 7,
-		Update: contracts.SelectSections(state, []contracts.Domain{contracts.DomainMessages}, []string{"session00000", "session00001"})}
+		Update: projection.SelectSections(state, []contracts.Domain{contracts.DomainMessages}, []string{"session00000", "session00001"})}
 	close(events)
 	response := httptest.NewRecorder()
 	Server{}.writeEvents(response, httptest.NewRequest(http.MethodGet, "/v1/events", nil), "stream", nil, events, nil)
@@ -244,7 +245,7 @@ func TestWorkspaceProjectionLongMessagePatch(t *testing.T) {
 	}
 	for range 2 {
 		view := contracts.Snapshot{Messages: map[string][]contracts.Message{"other": {{ID: "retained"}}}}
-		view, applied, err := contracts.FoldEvent(view, event)
+		view, applied, err := projection.FoldEvent(view, event)
 		if err != nil || !applied || len(view.Messages["other"]) != 1 {
 			t.Fatalf("patch dropped unrelated session: %v", err)
 		}

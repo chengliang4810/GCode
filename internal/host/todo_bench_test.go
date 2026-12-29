@@ -16,9 +16,9 @@ func BenchmarkTranscriptSnapshot(b *testing.B) {
 		}
 	}
 	e := &Host{state: contracts.Snapshot{Messages: map[string][]contracts.Message{"s": list}}}
-	b.Run("projection", func(b *testing.B) {
+	b.Run("summary", func(b *testing.B) {
 		for b.Loop() {
-			e.snapshotProjectionLocked("s")
+			e.snapshotLocked()
 		}
 	})
 	b.Run("subscriber", func(b *testing.B) {

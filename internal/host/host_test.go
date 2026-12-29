@@ -320,7 +320,7 @@ func waitIdle(t *testing.T, core *Host, sessionIDs ...string) contracts.Snapshot
 		t.Fatal(err)
 	}
 	// The subscription opens with a full snapshot; metadata events then carry
-	// typed deltas, so this wait keeps a client view through contracts.FoldEvent
+	// typed deltas, so this wait keeps a client view through projection.FoldEvent
 	// exactly like a real consumer instead of expecting a snapshot per event.
 	var last contracts.Snapshot
 	for {

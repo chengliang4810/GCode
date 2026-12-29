@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
+	"gcode/internal/projection"
 	"gcode/internal/remote/wire"
 	"gcode/internal/storage"
 )
@@ -23,7 +24,7 @@ func TestPatchBytesReplaceWholeSnapshotOnMetadataEvents(t *testing.T) {
 	})
 	expectDomains(t, event, []contracts.Domain{contracts.DomainProjects})
 	checkPatchSiteBudget(t, string(event.Kind), bytes, whole)
-	rebuilt, changed, err := contracts.FoldEvent(state, event.Native())
+	rebuilt, changed, err := projection.FoldEvent(state, event.Native())
 	if err != nil || !changed || event.ResourceID != id || rebuilt.Projects[0].Name != "Renamed" || len(rebuilt.Sessions) != 12 {
 		t.Fatalf("rename patch: id=%s changed=%t err=%v project=%q sessions=%d", event.ResourceID, changed, err, rebuilt.Projects[0].Name, len(rebuilt.Sessions))
 	}

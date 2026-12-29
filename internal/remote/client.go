@@ -22,6 +22,7 @@ import (
 	"gcode/internal/appinfo"
 	"gcode/internal/contracts"
 	"gcode/internal/hostauth"
+	"gcode/internal/projection"
 	"gcode/internal/remote/wire"
 )
 
@@ -463,7 +464,7 @@ func (c *Client) storeSnapshot(snapshot contracts.Snapshot, start string, revisi
 }
 
 // adoptFrame folds one decoded frame into the local mirror through the same
-// contracts.FoldEvent the desktop shell uses. A whole snapshot replaces the
+// projection.FoldEvent the desktop shell uses. A whole snapshot replaces the
 // mirror and aligns its revision, keeping the collections the host declared
 // unchanged for this subscriber; a patch merges into it. A stale patch is
 // normal: a reconnect replays frames the mirror already holds, and the patch
@@ -486,7 +487,7 @@ func (c *Client) adoptFrame(stream *clientEventStream, event contracts.Event) er
 		// Never inherit collections or a patch baseline from a prior listener.
 		base = contracts.Snapshot{}
 	}
-	next, _, err := contracts.FoldEvent(base, event)
+	next, _, err := projection.FoldEvent(base, event)
 	if err != nil {
 		return err
 	}

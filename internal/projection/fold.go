@@ -1,13 +1,15 @@
-package contracts
+package projection
 
 import (
 	"errors"
 	"maps"
+
+	"gcode/internal/contracts"
 )
 
 var ErrConflictingEventShapes = errors.New("event carries both snapshot and update")
 
-func FoldEvent(held Snapshot, event Event) (Snapshot, bool, error) {
+func FoldEvent(held contracts.Snapshot, event contracts.Event) (contracts.Snapshot, bool, error) {
 	if event.Snapshot != nil && event.Update != nil {
 		return held, false, ErrConflictingEventShapes
 	}
@@ -29,7 +31,7 @@ func FoldEvent(held Snapshot, event Event) (Snapshot, bool, error) {
 	return held, false, nil
 }
 
-func PruneMessages(messages map[string][]Message, before, after []Session) map[string][]Message {
+func PruneMessages(messages map[string][]contracts.Message, before, after []contracts.Session) map[string][]contracts.Message {
 	if len(messages) == 0 || len(before) == 0 {
 		return messages
 	}

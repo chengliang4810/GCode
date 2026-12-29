@@ -14,6 +14,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/projection"
 )
 
 func queueCore(t *testing.T) (*Host, string) {
@@ -234,7 +235,7 @@ func TestQueueSteeringJoinsTurnAndFollowUpsRunSeparately(t *testing.T) {
 	var subscribed contracts.Snapshot
 	for len(events) > 0 {
 		event := <-events
-		subscribed, _, err = contracts.FoldEvent(subscribed, event)
+		subscribed, _, err = projection.FoldEvent(subscribed, event)
 		if err != nil {
 			t.Fatalf("fold %s: %v", event.Kind, err)
 		}

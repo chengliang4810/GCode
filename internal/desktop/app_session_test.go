@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
+	"gcode/internal/projection"
 	"gcode/internal/remote/wire"
 	"github.com/egoist/mygo/ui"
 )
@@ -440,7 +441,7 @@ func TestAppRetainsFilesUntilExplicitReplacement(t *testing.T) {
 			next := a.state
 			next.Revision++
 			next.Files = nil
-			event := contracts.Event{Kind: contracts.EventSessionUpdated, Revision: next.Revision, Update: contracts.SelectSections(next, []contracts.Domain{contracts.DomainSessions}, nil)}
+			event := contracts.Event{Kind: contracts.EventSessionUpdated, Revision: next.Revision, Update: projection.SelectSections(next, []contracts.Domain{contracts.DomainSessions}, nil)}
 			if remote {
 				var encoder wire.Encoder
 				frame, err := encoder.Encode(event)

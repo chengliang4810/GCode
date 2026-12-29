@@ -19,6 +19,7 @@ import (
 	gcodehost "gcode/internal/host"
 	"gcode/internal/hostauth"
 	"gcode/internal/model"
+	"gcode/internal/projection"
 	"gcode/internal/storage"
 )
 
@@ -207,7 +208,7 @@ func TestProjectModelChangesReachRemotePickerWithoutCredentials(t *testing.T) {
 				if !ok {
 					t.Fatal("closed project subscription")
 				}
-				view, _, err = contracts.FoldEvent(view, event)
+				view, _, err = projection.FoldEvent(view, event)
 				if err != nil {
 					t.Fatal(err)
 				}

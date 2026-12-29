@@ -20,17 +20,17 @@
 
 ## 帧折叠
 
-桌面和移动端统一通过 `contracts.FoldEvent` 应用 `contracts.Event`。事件提供快照和局部更新两种互斥的状态表示。发生冲突时保留原状态并报错。
+宿主按订阅范围通过 `projection.ForSessions` 生成独立快照，未订阅的会话只保留摘要。桌面和移动端统一通过 `projection.FoldEvent` 应用 `contracts.Event`。事件提供快照和局部更新两种互斥的状态表示。发生冲突时保留原状态并报错。
 
 - `Snapshot` 用于首次订阅、重连和慢消费者恢复，始终包含完整文件列表。未订阅会话正文时 `MessagesUnchanged` 为真，客户端按仍存在的会话裁剪正文缓存。
-- `Update` 只修改点名的状态域。宿主直接投递 `contracts.Sections`，远程连接由 `wire.Encoder` 构造补丁，再由 `wire.Frame.Native` 转为相同的更新接口。清空一个集合必须显式表示。
+- `Update` 只修改点名的状态域。宿主直接投递 `projection.Sections`，远程连接由 `wire.Encoder` 构造补丁，再由 `wire.Frame.Native` 转为相同的更新接口。清空一个集合必须显式表示。
 - 仅包含事件内容的帧可以更新流式输出、回执和提示。正文提交后由宿主记录替换临时显示。加载失败、删除和切换会话时同步清理该会话的加载与流式状态。
 
 ## 验证
 
 ```sh
 go test -count=1 ./scripts/architecture
-go test -timeout 30m ./internal/contracts ./internal/host/... ./internal/session/... ./internal/remote/... ./mobile
+go test -timeout 30m ./internal/contracts ./internal/host/... ./internal/session/... ./internal/remote/... ./internal/projection ./hostkit
 ```
 
 变更操作时同时检查类型化调用、参数复制、宿主事务、设备权限和序列化。变更事件时在本机、远程和移动端核对相同序列的最终状态，并覆盖重连、空集合与删除会话。

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
+	"gcode/internal/projection"
 )
 
 func TestLocalAndRemoteSectionUpdatesMatch(t *testing.T) {
@@ -38,7 +39,7 @@ func TestLocalAndRemoteSectionUpdatesMatch(t *testing.T) {
 	}
 	for _, domain := range contracts.AllDomains {
 		t.Run(string(domain), func(t *testing.T) {
-			event := contracts.Event{Kind: contracts.EventCommandApplied, Revision: source.Revision, Sequence: 23, Update: contracts.SelectSections(source, []contracts.Domain{domain}, []string{"a"})}
+			event := contracts.Event{Kind: contracts.EventCommandApplied, Revision: source.Revision, Sequence: 23, Update: projection.SelectSections(source, []contracts.Domain{domain}, []string{"a"})}
 			var encoder Encoder
 			frame, err := encoder.Encode(event)
 			if err != nil {
@@ -60,7 +61,7 @@ func TestLocalAndRemoteSectionUpdatesMatch(t *testing.T) {
 				if !ev.Replaces(domain) {
 					t.Fatalf("missing update for %s", domain)
 				}
-				got, changed, err := contracts.FoldEvent(contracts.Snapshot{Revision: 11}, ev)
+				got, changed, err := projection.FoldEvent(contracts.Snapshot{Revision: 11}, ev)
 				if err != nil || !changed || got.Revision != source.Revision {
 					t.Fatalf("event not applied: %v %t %d", err, changed, got.Revision)
 				}
@@ -68,7 +69,7 @@ func TestLocalAndRemoteSectionUpdatesMatch(t *testing.T) {
 				if !bytes.Equal(value, want) {
 					t.Fatalf("section %s got %s want %s", domain, value, want)
 				}
-				if _, changed, err := contracts.FoldEvent(got, ev); changed || err != nil {
+				if _, changed, err := projection.FoldEvent(got, ev); changed || err != nil {
 					t.Fatalf("duplicate event: %t %v", changed, err)
 				}
 			}

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"gcode/internal/contracts"
+	"gcode/internal/projection"
 )
 
 type DomainPatch struct {
@@ -137,7 +138,7 @@ func ApplyPatchReport(snapshot *contracts.Snapshot, patch PatchSet) (bool, Patch
 			if err := json.Unmarshal(domain.Value, &carried); err != nil {
 				return false, report, fmt.Errorf("patch domain %s: %w", domain.Domain, err)
 			}
-			staged.Messages = contracts.MergeMessages(staged.Messages, carried)
+			staged.Messages = projection.MergeMessages(staged.Messages, carried)
 			continue
 		}
 		if domain.Domain == contracts.DomainSessions {
@@ -156,7 +157,7 @@ func ApplyPatchReport(snapshot *contracts.Snapshot, patch PatchSet) (bool, Patch
 	if sessionsDomainReplaced || slices.ContainsFunc(patch.Ops, func(op PatchOp) bool {
 		return op.Domain == contracts.DomainSessions && op.Op == PatchOpRemove
 	}) {
-		staged.Messages = contracts.PruneMessages(staged.Messages, snapshot.Sessions, staged.Sessions)
+		staged.Messages = projection.PruneMessages(staged.Messages, snapshot.Sessions, staged.Sessions)
 	}
 	staged.Revision = patch.Revision
 	*snapshot = staged
@@ -641,7 +642,7 @@ func applyMessageOps(snapshot *contracts.Snapshot, ops []PatchOp) (upserts, remo
 			removes++
 		}
 	}
-	return upserts, removes, noops, contracts.MergeMessages(snapshot.Messages, messages), nil
+	return upserts, removes, noops, projection.MergeMessages(snapshot.Messages, messages), nil
 }
 
 func itemDomainEntries(snapshot *contracts.Snapshot, domain contracts.Domain) ([]json.RawMessage, error) {

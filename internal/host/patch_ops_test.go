@@ -47,15 +47,15 @@ func patchEntryOpsPatch(t *testing.T, core *Host, kind contracts.EventKind, sess
 	t.Helper()
 	core.mu.Lock()
 	defer core.mu.Unlock()
-	before := core.snapshotProjectionLocked(scope...)
+	before := core.snapshotLocked(scope...)
 	change()
 	core.state.Revision++
 
-	patch, ok := wire.EncodePatch(kind, sessionID, changedDomains(kind), core.snapshotProjectionLocked(scope...), core.events.Sequence()+1, nil)
+	patch, ok := wire.EncodePatch(kind, sessionID, changedDomains(kind), core.snapshotLocked(scope...), core.events.Sequence()+1, nil)
 	if !ok {
 		t.Fatalf("%s has no typed delta", kind)
 	}
-	after := core.snapshotProjectionLocked(scope...)
+	after := core.snapshotLocked(scope...)
 	return patch, before, after
 }
 
@@ -944,7 +944,7 @@ func TestPatchEntryOpsKeepTheFourRequestedKindsUnderR1(t *testing.T) {
 
 	core.mu.Lock()
 	core.state.Sessions[core.state.SessionIndex(base.Sessions[0].ID)].Title = "Renamed conversation"
-	updated, ok := wire.EncodePatch("session.updated", base.Sessions[0].ID, changedDomains("session.updated"), core.snapshotProjectionLocked(), core.events.Sequence()+1, nil)
+	updated, ok := wire.EncodePatch("session.updated", base.Sessions[0].ID, changedDomains("session.updated"), core.snapshotLocked(), core.events.Sequence()+1, nil)
 	core.mu.Unlock()
 	if !ok {
 		t.Fatal("session.updated has no typed delta")

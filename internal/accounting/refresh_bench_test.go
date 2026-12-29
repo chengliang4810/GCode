@@ -7,6 +7,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/projection"
 )
 
 func BenchmarkRefreshLongConversation(b *testing.B) {
@@ -54,7 +55,7 @@ func BenchmarkRefreshOneOfManySessions(b *testing.B) {
 	b.Run("projection", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			contracts.CloneSnapshot(contracts.SessionProjection(s, selected))
+			projection.ForSessions(s, selected)
 		}
 	})
 }

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"gcode/internal/contracts"
+	"gcode/internal/projection"
 )
 
 func foldFixture() contracts.Snapshot {
@@ -19,7 +20,7 @@ func foldFixture() contracts.Snapshot {
 func TestFoldEventPatchMergesAndAdvancesRevision(t *testing.T) {
 	held := foldFixture()
 	sessions, _ := json.Marshal([]contracts.Session{{ID: "s9", Title: "Patched"}})
-	next, changed, err := contracts.FoldEvent(held, contracts.Event{Update: &PatchSet{
+	next, changed, err := projection.FoldEvent(held, contracts.Event{Update: &PatchSet{
 		Revision: 11,
 		Domains:  []DomainPatch{{Domain: contracts.DomainSessions, Value: sessions}},
 	}})
@@ -39,7 +40,7 @@ func TestFoldEventPatchMergesAndAdvancesRevision(t *testing.T) {
 
 func TestFoldEventStalePatchIsNoChange(t *testing.T) {
 	held := foldFixture()
-	next, changed, err := contracts.FoldEvent(held, contracts.Event{Update: &PatchSet{Revision: 10}})
+	next, changed, err := projection.FoldEvent(held, contracts.Event{Update: &PatchSet{Revision: 10}})
 	if err != nil || changed {
 		t.Fatalf("stale fold = %v, %v", changed, err)
 	}
@@ -51,7 +52,7 @@ func TestFoldEventStalePatchIsNoChange(t *testing.T) {
 func TestFoldEventUnknownDomainKeepsHeldState(t *testing.T) {
 	held := foldFixture()
 	sessions, _ := json.Marshal([]contracts.Session{{ID: "s9"}})
-	next, changed, err := contracts.FoldEvent(held, contracts.Event{Update: &PatchSet{
+	next, changed, err := projection.FoldEvent(held, contracts.Event{Update: &PatchSet{
 		Revision: 11,
 		Domains: []DomainPatch{
 			{Domain: contracts.DomainSessions, Value: sessions},

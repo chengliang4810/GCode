@@ -1,108 +1,105 @@
-package contracts
+package projection
 
 import (
 	"maps"
 	"slices"
+
+	"gcode/internal/contracts"
 )
 
-type StateUpdate interface {
-	ApplyTo(*Snapshot) (bool, error)
-	Replaces(Domain) bool
-}
-
 type Sections struct {
-	State   Snapshot
-	Domains []Domain
+	State   contracts.Snapshot
+	Domains []contracts.Domain
 }
 
-func SelectSections(state Snapshot, domains []Domain, sessionIDs []string) *Sections {
+func SelectSections(state contracts.Snapshot, domains []contracts.Domain, sessionIDs []string) *Sections {
 	selected := Sections{Domains: slices.Clone(domains)}
 	selected.State.Revision = state.Revision
 	copySections(&selected.State, &state, domains)
-	selected.State = CloneSnapshot(SessionProjection(selected.State, sessionIDs))
+	selected.State = ForSessions(selected.State, sessionIDs)
 	return &selected
 }
 
-func (s *Sections) Replaces(d Domain) bool { return slices.Contains(s.Domains, d) }
+func (s *Sections) Replaces(d contracts.Domain) bool { return slices.Contains(s.Domains, d) }
 
-func (s *Sections) ApplyTo(dst *Snapshot) (bool, error) {
+func (s *Sections) ApplyTo(dst *contracts.Snapshot) (bool, error) {
 	if s.State.Revision <= dst.Revision {
 		return false, nil
 	}
 	before, held := dst.Sessions, dst.Messages
 	copySections(dst, &s.State, s.Domains)
-	if s.Replaces(DomainMessages) && len(held) > 0 {
+	if s.Replaces(contracts.DomainMessages) && len(held) > 0 {
 		dst.Messages = MergeMessages(held, maps.Clone(dst.Messages))
 	}
-	if s.Replaces(DomainSessions) {
+	if s.Replaces(contracts.DomainSessions) {
 		dst.Messages = PruneMessages(dst.Messages, before, dst.Sessions)
 	}
 	dst.Revision = s.State.Revision
 	return true, nil
 }
 
-func copySections(to, from *Snapshot, domains []Domain) {
+func copySections(to, from *contracts.Snapshot, domains []contracts.Domain) {
 	for _, domain := range domains {
 		switch domain {
-		case DomainSessions:
+		case contracts.DomainSessions:
 			to.Sessions = from.Sessions
-		case DomainSessionGroups:
+		case contracts.DomainSessionGroups:
 			to.SessionGroups = from.SessionGroups
-		case DomainMessages:
+		case contracts.DomainMessages:
 			to.Messages = from.Messages
-		case DomainRuns:
+		case contracts.DomainRuns:
 			to.Runs = from.Runs
-		case DomainQueue:
+		case contracts.DomainQueue:
 			to.Queue = from.Queue
-		case DomainAutomations:
+		case contracts.DomainAutomations:
 			to.Automations = from.Automations
-		case DomainBoards:
+		case contracts.DomainBoards:
 			to.Boards = from.Boards
-		case DomainLegion:
+		case contracts.DomainLegion:
 			to.Legion = from.Legion
-		case DomainMemory:
+		case contracts.DomainMemory:
 			to.Memory = from.Memory
-		case DomainContextUsage:
+		case contracts.DomainContextUsage:
 			to.ContextUsage = from.ContextUsage
-		case DomainBackgroundTasks:
+		case contracts.DomainBackgroundTasks:
 			to.BackgroundTasks = from.BackgroundTasks
-		case DomainTerminals:
+		case contracts.DomainTerminals:
 			to.Terminals = from.Terminals
-		case DomainProjects:
+		case contracts.DomainProjects:
 			to.Projects = from.Projects
-		case DomainFiles:
+		case contracts.DomainFiles:
 			to.Files = from.Files
-		case DomainChanges:
+		case contracts.DomainChanges:
 			to.Changes = from.Changes
-		case DomainCommits:
+		case contracts.DomainCommits:
 			to.Commits = from.Commits
-		case DomainRepoRefs:
+		case contracts.DomainRepoRefs:
 			to.RepoRefs = from.RepoRefs
-		case DomainModels:
+		case contracts.DomainModels:
 			to.Models = from.Models
-		case DomainProviders:
+		case contracts.DomainProviders:
 			to.Providers = from.Providers
-		case DomainSettings:
+		case contracts.DomainSettings:
 			to.Settings = from.Settings
-		case DomainMetrics:
+		case contracts.DomainMetrics:
 			to.Metrics = from.Metrics
-		case DomainAttachments:
+		case contracts.DomainAttachments:
 			to.Attachments = from.Attachments
-		case DomainModelCatalog:
+		case contracts.DomainModelCatalog:
 			to.ModelCatalog = from.ModelCatalog
-		case DomainDevices:
+		case contracts.DomainDevices:
 			to.Devices = from.Devices
-		case DomainCustomProviders:
+		case contracts.DomainCustomProviders:
 			to.CustomProviders = from.CustomProviders
-		case DomainUserResources:
+		case contracts.DomainUserResources:
 			to.UserResources = from.UserResources
-		case DomainRuntime:
+		case contracts.DomainRuntime:
 			to.Runtime = from.Runtime
 		}
 	}
 }
 
-func MergeMessages(held, carried map[string][]Message) map[string][]Message {
+func MergeMessages(held, carried map[string][]contracts.Message) map[string][]contracts.Message {
 	if carried == nil {
 		return held
 	}

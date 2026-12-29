@@ -16,6 +16,7 @@ import (
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/projection"
 	sessions "gcode/internal/session"
 	"gcode/internal/session/delegation"
 	"gcode/internal/session/hooks"
@@ -107,7 +108,7 @@ func TestConversationSubscribersOwnIndependentScopesAndReleaseBodies(t *testing.
 	if event.Kind != contracts.EventSessionStorageRestored || event.SessionID != second || event.Snapshot != nil || !event.Replaces(contracts.DomainMessages) {
 		t.Fatalf("expected scoped storage restoration, got %s", event.Kind)
 	}
-	updated, changed, err := contracts.FoldEvent(contracts.Snapshot{}, event)
+	updated, changed, err := projection.FoldEvent(contracts.Snapshot{}, event)
 	if err != nil || !changed || len(updated.Messages) != 1 || len(updated.Messages[second]) != 1 {
 		t.Fatalf("unexpected view after storage restoration: changed=%t err=%v conversations=%d", changed, err, len(updated.Messages))
 	}

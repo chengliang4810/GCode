@@ -1,24 +1,26 @@
-package contracts
+package projection
 
 import (
 	"errors"
 	"testing"
+
+	"gcode/internal/contracts"
 )
 
-func foldFixture() Snapshot {
-	return Snapshot{
+func foldFixture() contracts.Snapshot {
+	return contracts.Snapshot{
 		Revision: 10,
-		Files:    []File{{ID: "f1", Path: "a.go"}},
-		Sessions: []Session{{ID: "s1", Title: "Held"}},
+		Files:    []contracts.File{{ID: "f1", Path: "a.go"}},
+		Sessions: []contracts.Session{{ID: "s1", Title: "Held"}},
 	}
 }
 
 // 完整快照整份替换：没有被省略标志点名的集合按帧里的值走。
 func TestFoldEventFullSnapshotReplacesEverything(t *testing.T) {
 	held := foldFixture()
-	next, changed, err := FoldEvent(held, Event{Snapshot: &Snapshot{
+	next, changed, err := FoldEvent(held, contracts.Event{Snapshot: &contracts.Snapshot{
 		Revision: 11,
-		Sessions: []Session{{ID: "s2", Title: "New"}},
+		Sessions: []contracts.Session{{ID: "s2", Title: "New"}},
 	}})
 	if err != nil || !changed {
 		t.Fatalf("fold = %v, %v", changed, err)
@@ -34,8 +36,8 @@ func TestFoldEventFullSnapshotReplacesEverything(t *testing.T) {
 // 部分投影：宿主声明没变的集合沿用订阅者手里的值，不能读成“清空”。
 func TestFoldEventSectionsReplaceOnlyNamedCollections(t *testing.T) {
 	held := foldFixture()
-	update := SelectSections(Snapshot{Revision: 11, Automations: []Automation{{ID: "new"}}}, []Domain{DomainSessions, DomainAutomations}, nil)
-	next, changed, err := FoldEvent(held, Event{Update: update})
+	update := SelectSections(contracts.Snapshot{Revision: 11, Automations: []contracts.Automation{{ID: "new"}}}, []contracts.Domain{contracts.DomainSessions, contracts.DomainAutomations}, nil)
+	next, changed, err := FoldEvent(held, contracts.Event{Update: update})
 	if err != nil || !changed {
 		t.Fatalf("fold=%v err=%v", changed, err)
 	}
@@ -49,7 +51,7 @@ func TestFoldEventSectionsReplaceOnlyNamedCollections(t *testing.T) {
 
 func TestFoldEventIgnoresFramesWithoutState(t *testing.T) {
 	held := foldFixture()
-	next, changed, err := FoldEvent(held, Event{Kind: "message.delta", Text: "hi"})
+	next, changed, err := FoldEvent(held, contracts.Event{Kind: "message.delta", Text: "hi"})
 	if err != nil || changed {
 		t.Fatalf("fold = %v, %v", changed, err)
 	}
@@ -62,14 +64,14 @@ func TestFoldEventIgnoresFramesWithoutState(t *testing.T) {
 // 手机上这两个形状必须分开——把"没带"读成"清空"，对话页就会在宿主发来整份
 // 快照的那一刻变成空白（docs/contracts.md，帧折叠）。
 func TestFoldEventSnapshotMessagesFollowTheDeclaredShape(t *testing.T) {
-	held := Snapshot{
+	held := contracts.Snapshot{
 		Revision: 10,
-		Sessions: []Session{{ID: "s1", Title: "Held"}},
-		Messages: map[string][]Message{"s1": {{ID: "m1", SessionID: "s1", Blocks: []Block{{ID: "m1-text", Kind: "text", Text: "kept"}}}}},
+		Sessions: []contracts.Session{{ID: "s1", Title: "Held"}},
+		Messages: map[string][]contracts.Message{"s1": {{ID: "m1", SessionID: "s1", Blocks: []contracts.Block{{ID: "m1-text", Kind: "text", Text: "kept"}}}}},
 	}
-	retained, _, err := FoldEvent(held, Event{
+	retained, _, err := FoldEvent(held, contracts.Event{
 		MessagesUnchanged: true,
-		Snapshot:          &Snapshot{Revision: 11, Sessions: []Session{{ID: "s1", Title: "Held"}}},
+		Snapshot:          &contracts.Snapshot{Revision: 11, Sessions: []contracts.Session{{ID: "s1", Title: "Held"}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +79,7 @@ func TestFoldEventSnapshotMessagesFollowTheDeclaredShape(t *testing.T) {
 	if len(retained.Messages["s1"]) != 1 || retained.Messages["s1"][0].ID != "m1" {
 		t.Fatalf("a frame that carried no bodies cleared them: %+v", retained.Messages)
 	}
-	cleared, _, err := FoldEvent(held, Event{Snapshot: &Snapshot{Revision: 11, Messages: map[string][]Message{}}})
+	cleared, _, err := FoldEvent(held, contracts.Event{Snapshot: &contracts.Snapshot{Revision: 11, Messages: map[string][]contracts.Message{}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,13 +89,13 @@ func TestFoldEventSnapshotMessagesFollowTheDeclaredShape(t *testing.T) {
 }
 
 func TestFoldEventRejectsConflictingStateShapes(t *testing.T) {
-	held := Snapshot{
+	held := contracts.Snapshot{
 		Revision: 10,
-		Sessions: []Session{{ID: "s1", Title: "Held"}},
+		Sessions: []contracts.Session{{ID: "s1", Title: "Held"}},
 	}
-	update := SelectSections(Snapshot{Revision: 11}, nil, nil)
-	next, changed, err := FoldEvent(held, Event{
-		Snapshot: &Snapshot{Revision: 11, Sessions: []Session{{ID: "s2", Title: "Snapshot"}}},
+	update := SelectSections(contracts.Snapshot{Revision: 11}, nil, nil)
+	next, changed, err := FoldEvent(held, contracts.Event{
+		Snapshot: &contracts.Snapshot{Revision: 11, Sessions: []contracts.Session{{ID: "s2", Title: "contracts.Snapshot"}}},
 		Update:   update,
 	})
 	if !errors.Is(err, ErrConflictingEventShapes) || changed {
@@ -105,19 +107,19 @@ func TestFoldEventRejectsConflictingStateShapes(t *testing.T) {
 }
 
 func TestFoldEventPrunesBodiesForSessionsMissingFromSnapshot(t *testing.T) {
-	held := Snapshot{
+	held := contracts.Snapshot{
 		Revision: 10,
-		Sessions: []Session{{ID: "kept"}, {ID: "deleted"}},
-		Messages: map[string][]Message{
+		Sessions: []contracts.Session{{ID: "kept"}, {ID: "deleted"}},
+		Messages: map[string][]contracts.Message{
 			"kept":    {{ID: "kept-message", SessionID: "kept"}},
 			"deleted": {{ID: "deleted-message", SessionID: "deleted"}},
 		},
 	}
-	next, changed, err := FoldEvent(held, Event{
+	next, changed, err := FoldEvent(held, contracts.Event{
 		MessagesUnchanged: true,
-		Snapshot: &Snapshot{
+		Snapshot: &contracts.Snapshot{
 			Revision: 11,
-			Sessions: []Session{{ID: "kept"}},
+			Sessions: []contracts.Session{{ID: "kept"}},
 		},
 	})
 	if err != nil || !changed {

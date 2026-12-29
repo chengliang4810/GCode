@@ -10,6 +10,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/hostauth"
+	"gcode/internal/projection"
 	"gcode/internal/remote/wire"
 )
 
@@ -162,7 +163,7 @@ func TestClientMirrorSessionUpdateRetainsFiles(t *testing.T) {
 	}
 	partial := contracts.Snapshot{Revision: 2, Sessions: []contracts.Session{{ID: "s1", Title: "Renamed"}}}
 	err := client.adoptFrame(&clientEventStream{}, contracts.Event{
-		Update: contracts.SelectSections(partial, []contracts.Domain{contracts.DomainSessions}, nil),
+		Update: projection.SelectSections(partial, []contracts.Domain{contracts.DomainSessions}, nil),
 	})
 	if err != nil {
 		t.Fatal(err)

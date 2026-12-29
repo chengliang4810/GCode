@@ -7,6 +7,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/projection"
 	"gcode/internal/remote/wire"
 	"github.com/egoist/mygo/ui"
 )
@@ -104,7 +105,7 @@ func TestSessionStorageWaitDuringStreamingAndAfterStop(t *testing.T) {
 					next.Revision++
 					next.Sessions[next.SessionIndex(id)].WaitingForStorage = waiting
 					event := contracts.Event{Kind: contracts.EventSessionUpdated, SessionID: id, Revision: next.Revision,
-						Update: contracts.SelectSections(next, []contracts.Domain{contracts.DomainSessions}, nil)}
+						Update: projection.SelectSections(next, []contracts.Domain{contracts.DomainSessions}, nil)}
 					if pane == "side" {
 						frame, err := encoder.Encode(event)
 						if err != nil {

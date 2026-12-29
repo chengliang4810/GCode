@@ -15,6 +15,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/projection"
 	"gcode/internal/storage"
 )
 
@@ -206,7 +207,7 @@ func TestSessionDeletesCommitWhileCleanupWorkerIsBlocked(t *testing.T) {
 				}
 				event = next
 				var err error
-				view, _, err = contracts.FoldEvent(view, event)
+				view, _, err = projection.FoldEvent(view, event)
 				if err != nil {
 					t.Fatalf("fold %s: %v", event.Kind, err)
 				}

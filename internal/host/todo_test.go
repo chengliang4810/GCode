@@ -155,7 +155,7 @@ func TestTodoEventsAndResynchronizationCarryLists(t *testing.T) {
 	assertLatest(view.Messages["session"])
 	// Full state publications and slow-consumer recovery use the same view:
 	// a metadata frame is either a typed delta or a whole projection, and the
-	// client reaches the same checklist through contracts.FoldEvent.
+	// client reaches the same checklist through projection.FoldEvent.
 	core.publishLocked(contracts.Event{Kind: "run.finished"})
 	applyTestFrame(t, view, <-events)
 	assertLatest(view.Messages["session"])

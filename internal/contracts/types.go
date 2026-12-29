@@ -474,6 +474,11 @@ type Shortcut struct {
 	Group string `json:"group"`
 }
 
+type StateUpdate interface {
+	ApplyTo(*Snapshot) (bool, error)
+	Replaces(Domain) bool
+}
+
 type Event struct {
 	ActivityGlyph string      `json:"activityGlyph,omitempty"`
 	DeltaAt       time.Time   `json:"deltaAt,omitzero"`

@@ -13,6 +13,7 @@ import (
 	"gcode/internal/contracts"
 	gcodehost "gcode/internal/host"
 	"gcode/internal/hostauth"
+	"gcode/internal/projection"
 	"gcode/internal/storage"
 )
 
@@ -188,7 +189,7 @@ func TestRemoteStorageChangePreservesConnectionScope(t *testing.T) {
 		if event.Kind != contracts.EventStorageChanged {
 			continue
 		}
-		next, changed, err := contracts.FoldEvent(*first.Snapshot, event)
+		next, changed, err := projection.FoldEvent(*first.Snapshot, event)
 		if err != nil || !changed || event.Snapshot != nil || event.Replaces(contracts.DomainSessions) || next.Runtime == nil || !next.Runtime.Remote || next.Runtime.PendingDirectory != target || before.PendingDirectory != "" {
 			t.Fatalf("storage update: changed=%t err=%v runtime=%+v", changed, err, next.Runtime)
 		}

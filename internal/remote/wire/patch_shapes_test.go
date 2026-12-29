@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/projection"
 )
 
 func settingsBeforeAfter() (contracts.Settings, contracts.Settings) {
@@ -329,7 +330,7 @@ func TestSessionOrderRequiresAnExactReplay(t *testing.T) {
 	after.Sessions[0].UpdatedAt = before.Sessions[0].UpdatedAt.Round(0)
 	order := func(s contracts.Snapshot) contracts.Event {
 		return contracts.Event{Kind: contracts.EventSessionsReordered, Sequence: s.Revision,
-			Update: &contracts.Sections{State: s, Domains: []contracts.Domain{contracts.DomainSessions}}}
+			Update: &projection.Sections{State: s, Domains: []contracts.Domain{contracts.DomainSessions}}}
 	}
 	var e Encoder
 	check := func(event contracts.Event, wantDomains, wantOps int) {

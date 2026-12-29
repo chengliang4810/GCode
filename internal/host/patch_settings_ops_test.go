@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/projection"
 	"gcode/internal/remote/wire"
 )
 
@@ -294,7 +295,7 @@ func TestDeleteSessionRemovesOnlyItsMetricsFromLocalAndRemoteViews(t *testing.T)
 			if !open {
 				t.Fatal("subscription closed")
 			}
-			local, _, err = contracts.FoldEvent(local, event)
+			local, _, err = projection.FoldEvent(local, event)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -309,7 +310,7 @@ func TestDeleteSessionRemovesOnlyItsMetricsFromLocalAndRemoteViews(t *testing.T)
 	var delta wire.Frame
 	for {
 		delta = events.next(t)
-		remote, _, err = contracts.FoldEvent(remote, delta.Native())
+		remote, _, err = projection.FoldEvent(remote, delta.Native())
 		if err != nil {
 			t.Fatal(err)
 		}

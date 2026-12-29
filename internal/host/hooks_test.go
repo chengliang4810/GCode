@@ -18,6 +18,7 @@ import (
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/projection"
 )
 
 func TestEngineHookProcessHelper(t *testing.T) {
@@ -264,7 +265,7 @@ func TestSteeringHookDenialDoesNotRequestAnotherReply(t *testing.T) {
 			if !ok {
 				t.Fatal("subscription closed")
 			}
-			view, _, err = contracts.FoldEvent(view, event)
+			view, _, err = projection.FoldEvent(view, event)
 			if err != nil {
 				t.Fatal(err)
 			}

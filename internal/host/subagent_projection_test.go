@@ -9,6 +9,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/projection"
 	"gcode/internal/resources"
 	"gcode/internal/session/delegation"
 )
@@ -271,7 +272,7 @@ func TestFileSubagentModelSettingsNotifyExistingSubscribers(t *testing.T) {
 			if event.Kind != contracts.EventSubagentSettingsChanged || event.Snapshot != nil || !event.Replaces(contracts.DomainSettings) || !event.Replaces(contracts.DomainUserResources) {
 				t.Fatalf("file-agent settings change published the wrong frame: %+v", event)
 			}
-			snapshot, changed, err := contracts.FoldEvent(contracts.Snapshot{}, event)
+			snapshot, changed, err := projection.FoldEvent(contracts.Snapshot{}, event)
 			if !changed || err != nil {
 				t.Fatalf("apply file-agent settings: changed=%t err=%v", changed, err)
 			}

@@ -19,6 +19,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/host/subscription"
 	"gcode/internal/model"
+	"gcode/internal/projection"
 	"gcode/internal/session"
 	"gcode/internal/workspace"
 )
@@ -132,7 +133,7 @@ func TestWorkspaceSnapshotLargeShellChanges(t *testing.T) {
 	if event.Kind != contracts.EventSessionDeleted || !event.Replaces(contracts.DomainChanges) {
 		t.Fatalf("expected changes update, got %s", event.Kind)
 	}
-	view, applied, err := contracts.FoldEvent(view, event)
+	view, applied, err := projection.FoldEvent(view, event)
 	if !applied || err != nil {
 		t.Fatalf("apply: %v", err)
 	}
@@ -233,7 +234,7 @@ func TestWorkspaceProjectionChangePages(t *testing.T) {
 		t.Fatal(err)
 	}
 	state := contracts.Snapshot{Revision: 12, Changes: before.Changes(s, model.Call{ID: "change", Name: "edit"})}
-	patch := contracts.SelectSections(state, []contracts.Domain{contracts.DomainChanges}, []string{s.ID})
+	patch := projection.SelectSections(state, []contracts.Domain{contracts.DomainChanges}, []string{s.ID})
 	events := make(chan contracts.Event, 1)
 	events <- contracts.Event{Kind: contracts.EventSessionNavigated, SessionID: s.ID, Sequence: 7, Update: patch}
 	close(events)
@@ -261,7 +262,7 @@ func TestWorkspaceProjectionChangePages(t *testing.T) {
 		t.Fatalf("complete transfer: %s, %v", cursor, err)
 	}
 	old := contracts.Snapshot{Revision: 11, Changes: []contracts.Change{{ID: "retained"}}}
-	next, applied, err := contracts.FoldEvent(old, event)
+	next, applied, err := projection.FoldEvent(old, event)
 	if !applied || err != nil || len(next.Changes) != 1 || len(next.Changes[0].Hunks) != 1 ||
 		!slices.Equal(next.Changes[0].Hunks[0].Lines, state.Changes[0].Hunks[0].Lines) {
 		t.Fatalf("incomplete diff after folding a valid patch: %v", err)

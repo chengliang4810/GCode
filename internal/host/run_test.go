@@ -13,6 +13,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/projection"
 )
 
 func TestFirstMessageTitlesAnExistingConversationInTheAcceptedRunFrame(t *testing.T) {
@@ -148,7 +149,7 @@ func waitTitleEvent(t *testing.T, ctx context.Context, events <-chan contracts.E
 				t.Fatalf("subscription closed while waiting for %s", kind)
 			}
 			if view != nil {
-				next, _, err := contracts.FoldEvent(*view, event)
+				next, _, err := projection.FoldEvent(*view, event)
 				if err != nil {
 					t.Fatalf("fold %s: %v", event.Kind, err)
 				}

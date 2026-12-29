@@ -16,6 +16,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/projection"
 )
 
 func TestWorktreeDataDirectoryRealGitAndRestart(t *testing.T) {
@@ -61,7 +62,7 @@ func TestWorktreeDataDirectoryRealGitAndRestart(t *testing.T) {
 	fromEvents := *initial.Snapshot
 	for {
 		frame := updates.next(t)
-		fromEvents, _, err = contracts.FoldEvent(fromEvents, frame.Native())
+		fromEvents, _, err = projection.FoldEvent(fromEvents, frame.Native())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -228,7 +229,7 @@ func TestGitRefsOnlyLocalBranches(t *testing.T) {
 		if frame.Native().Update.Replaces(contracts.DomainFiles) || frame.Native().Update.Replaces(contracts.DomainMessages) {
 			t.Fatal("branch updates included project files or conversations")
 		}
-		view, _, err = contracts.FoldEvent(view, frame.Native())
+		view, _, err = projection.FoldEvent(view, frame.Native())
 		if err != nil {
 			t.Fatal(err)
 		}

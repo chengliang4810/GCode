@@ -2,11 +2,12 @@ package host
 
 import (
 	"gcode/internal/contracts"
+	"gcode/internal/projection"
 	"gcode/internal/transcript"
 )
 
-func (e *Host) projectSectionsLocked(domains []contracts.Domain, sessionIDs []string) *contracts.Sections {
-	update := contracts.SelectSections(e.state, domains, sessionIDs)
+func (e *Host) projectSectionsLocked(domains []contracts.Domain, sessionIDs []string) *projection.Sections {
+	update := projection.SelectSections(e.state, domains, sessionIDs)
 	e.projectSessionActivityLocked(update.State.Sessions)
 	if update.Replaces(contracts.DomainSettings) {
 		update.State.Settings = update.State.Settings.ClientView()
@@ -21,11 +22,7 @@ func (e *Host) projectSectionsLocked(domains []contracts.Domain, sessionIDs []st
 }
 
 func (e *Host) snapshotLocked(sessionIDs ...string) contracts.Snapshot {
-	return contracts.CloneSnapshot(e.snapshotProjectionLocked(sessionIDs...))
-}
-
-func (e *Host) snapshotProjectionLocked(sessionIDs ...string) contracts.Snapshot {
-	snapshot := contracts.SessionProjection(e.state, sessionIDs)
+	snapshot := projection.ForSessions(e.state, sessionIDs)
 	e.projectSessionActivityLocked(snapshot.Sessions)
 	snapshot.Settings = snapshot.Settings.ClientView()
 	snapshot.UserResources.FileAgents = e.fileSubagentProjectionLocked()

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/projection"
 )
 
 func TestSettingsViewsOmitHookHeaders(t *testing.T) {
@@ -47,7 +48,7 @@ func TestSettingsViewsOmitHookHeaders(t *testing.T) {
 					t.Fatalf("%s closed", label)
 				}
 				var err error
-				s, _, err = contracts.FoldEvent(s, event)
+				s, _, err = projection.FoldEvent(s, event)
 				if err != nil {
 					t.Fatal(err)
 				}

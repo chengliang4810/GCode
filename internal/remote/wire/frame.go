@@ -5,6 +5,7 @@ import (
 	"maps"
 
 	"gcode/internal/contracts"
+	"gcode/internal/projection"
 )
 
 type Frame struct {
@@ -42,7 +43,7 @@ func (e *Encoder) Encode(event contracts.Event) (Frame, error) {
 		frame.Update = nil
 		return frame, nil
 	}
-	sections, ok := event.Update.(*contracts.Sections)
+	sections, ok := event.Update.(*projection.Sections)
 	if !ok {
 		return Frame{}, errors.New("invalid state update")
 	}
@@ -72,7 +73,7 @@ func (e *Encoder) Encode(event contracts.Event) (Frame, error) {
 	return frame, nil
 }
 
-func (e *Encoder) encodeSections(event contracts.Event, sections *contracts.Sections) (PatchSet, bool) {
+func (e *Encoder) encodeSections(event contracts.Event, sections *projection.Sections) (PatchSet, bool) {
 	next := &sections.State
 	var delta EntryDelta
 	if e.ready {

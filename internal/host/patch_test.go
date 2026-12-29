@@ -12,6 +12,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/projection"
 	"gcode/internal/remote/wire"
 )
 
@@ -260,7 +261,7 @@ func TestPublishSelectsOnlyChangedSections(t *testing.T) {
 		core.publishLocked(contracts.Event{Kind: "run.finished"})
 		core.mu.Unlock()
 		event := <-events
-		update, ok := event.Update.(*contracts.Sections)
+		update, ok := event.Update.(*projection.Sections)
 		if !ok || event.Snapshot != nil || !slices.Equal(update.Domains, changedDomains("run.finished")) || len(update.State.Projects) != 0 || len(update.State.Files) != 0 || len(update.State.Models) != 0 {
 			t.Fatalf("unexpected local update %T domains %+v", event.Update, update)
 		}

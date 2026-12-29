@@ -10,6 +10,7 @@ import (
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/projection"
 	"gcode/internal/session"
 )
 
@@ -28,7 +29,7 @@ func TestBrowserPreviewRemoteProjection(t *testing.T) {
 	for name, event := range map[string]contracts.Event{
 		"snapshot": {Snapshot: &state},
 		"message":  {Kind: contracts.EventMessageChanged, Message: &msg},
-		"patch":    {Kind: contracts.EventRunFinished, SessionID: "s", Update: contracts.SelectSections(state, []contracts.Domain{contracts.DomainMessages}, []string{"s"})},
+		"patch":    {Kind: contracts.EventRunFinished, SessionID: "s", Update: projection.SelectSections(state, []contracts.Domain{contracts.DomainMessages}, []string{"s"})},
 	} {
 		t.Run(name, func(t *testing.T) {
 			stream := make(chan contracts.Event, 1)
