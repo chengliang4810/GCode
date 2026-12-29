@@ -1,6 +1,7 @@
 package tree
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -19,13 +20,14 @@ type historyLink struct {
 	InputIDs  []string `json:"inputIds"`
 }
 
-func (j *Journal) View(preview func(json.RawMessage) (Node, error)) (View, map[string]Target, error) {
+func (j *Journal) View(ctx context.Context) (View, map[string]Target, error) {
 	view := View{SessionID: j.Header.ID}
 	anchors := make(map[string]Target)
 	positions := make(map[string]int)
 	latest := make(map[string]json.RawMessage)
 	recorded := make(map[string]string)
 	var active, pending []string
+	var tail previewTail
 	link := func(id, role string) {
 		if id == "" || recorded[id] != "" {
 			return
@@ -38,6 +40,9 @@ func (j *Journal) View(preview func(json.RawMessage) (Node, error)) (View, map[s
 		}
 	}
 	for _, e := range j.entries {
+		if err := ctx.Err(); err != nil {
+			return View{}, nil, err
+		}
 		switch e.Type {
 		case History:
 			if e.Cut {
@@ -76,18 +81,14 @@ func (j *Journal) View(preview func(json.RawMessage) (Node, error)) (View, map[s
 				active = active[:max(0, e.Index)]
 				continue
 			}
-			value := e.Value
+			var previousID string
 			if e.Prefix != 0 || e.Suffix != 0 {
 				if e.Index != len(active)-1 {
 					return View{}, nil, errors.New("invalid message delta position")
 				}
-				var err error
-				value, err = e.expand(latest[active[e.Index]])
-				if err != nil {
-					return View{}, nil, err
-				}
+				previousID = active[e.Index]
 			}
-			node, err := preview(value)
+			node, value, err := tail.preview(e, previousID, latest[previousID])
 			if err != nil {
 				return View{}, nil, err
 			}

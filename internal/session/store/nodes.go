@@ -2,10 +2,8 @@ package store
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"slices"
-	"strings"
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
@@ -13,47 +11,12 @@ import (
 	"gcode/internal/session/tree"
 )
 
-func previewSessionNode(value json.RawMessage) (tree.Node, error) {
-	var message contracts.Message
-	if err := json.Unmarshal(value, &message); err != nil {
-		return tree.Node{}, err
-	}
-	node := tree.Node{ID: message.ID, Role: message.Role, CreatedAt: message.CreatedAt}
-	for _, block := range message.Blocks {
-		if block.Kind == "text" && strings.TrimSpace(block.Text) != "" {
-			node.Text = strings.TrimSpace(block.Text)
-			break
-		}
-		if block.Tool != nil && node.Text == "" {
-			node.Text = block.Tool.Name
-		}
-		if block.Attachment != nil && node.Text == "" {
-			node.Text = block.Attachment.Name
-		}
-	}
-	n := 0
-	for i := range node.Text {
-		if n == 120 {
-			node.Text = node.Text[:i] + "…"
-			break
-		}
-		n++
-	}
-	node.Text = strings.Join(strings.Fields(node.Text), " ")
-	return node, nil
-}
-
 func (e *Repository) Tree(ctx context.Context, session contracts.Session, record string) (tree.View, error) {
 	journal, _, err := e.ReadJournal(session, record)
 	if err != nil {
 		return tree.View{}, err
 	}
-	view, _, err := journal.View(func(value json.RawMessage) (tree.Node, error) {
-		if err := ctx.Err(); err != nil {
-			return tree.Node{}, err
-		}
-		return previewSessionNode(value)
-	})
+	view, _, err := journal.View(ctx)
 	return view, err
 }
 
@@ -62,7 +25,7 @@ func (e *Repository) SelectNode(session contracts.Session, record, nodeID string
 	if err != nil {
 		return Record{}, tree.Revision{}, err
 	}
-	_, targets, err := journal.View(previewSessionNode)
+	_, targets, err := journal.View(context.Background())
 	if err != nil {
 		return Record{}, tree.Revision{}, err
 	}

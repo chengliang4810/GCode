@@ -15,6 +15,7 @@ type Files struct {
 	config          string
 	credentialPaths []string
 	projects        atomic.Pointer[[]string]
+	searchRange     atomic.Pointer[projectSearchRange]
 	publish         [256]sync.Mutex
 }
 

@@ -49,11 +49,13 @@ func BenchmarkTranscriptWheel(b *testing.B) {
 			app.state.Messages[app.sessionID] = messages
 			app.state.Revision++
 			accounting.Refresh(&app.state, nil, []string{app.sessionID})
-			var bounds ui.Rect
-			tt := ui.NewTester(func() { app.View(); bounds = app.activePaneScroll().viewport().bounds }, 1320, 880)
+			tt := ui.NewTester(app.View, 1320, 880)
+			defer tt.Close()
 			tt.Frame()
-			app.activePaneScroll().jump(len(app.activePaneTranscript().flat)/2, s.Start, false)
-			tt.Frame()
+			scroll := app.activePaneScroll()
+			scroll.jump(len(app.activePaneTranscript().flat)/2, s.Start, false)
+			point := transcriptWheelPoint(b, tt, scroll)
+			low, high := scroll.viewport().first, scroll.viewport().first
 			b.ReportAllocs()
 			n := 0
 			for b.Loop() {
@@ -61,11 +63,29 @@ func BenchmarkTranscriptWheel(b *testing.B) {
 				if n%40 >= 20 {
 					delta = 36
 				}
-				tt.Wheel(ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2}, 0, delta, true, 0)
+				tt.Wheel(point, 0, delta, true, 0)
+				first := scroll.viewport().first
+				low, high = min(low, first), max(high, first)
 				n++
 			}
+			if b.N >= 20 && low == high {
+				b.Fatal("wheel never changed the first visible row")
+			}
+			b.ReportMetric(float64(high-low), "scrolled-rows")
 		})
 	}
+}
+
+func transcriptWheelPoint(b *testing.B, tt *ui.Tester, scroll *transcriptScroll) ui.Point {
+	b.Helper()
+	// DrawOver publishes the laid-out viewport on the next frame.
+	tt.Frame()
+	tt.Frame()
+	bounds := scroll.viewport().bounds
+	if bounds.W <= 0 || bounds.H <= 0 {
+		b.Fatal("missing transcript viewport")
+	}
+	return ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2}
 }
 
 func benchmarkStoredSession(b *testing.B) sessionstore.Record {
@@ -127,8 +147,8 @@ func BenchmarkStoredTranscriptWheel(b *testing.B) {
 					}
 				}
 			}
-			var bounds ui.Rect
-			tt := ui.NewTester(func() { app.View(); bounds = app.activePaneScroll().viewport().bounds }, 1320, 880)
+			tt := ui.NewTester(app.View, 1320, 880)
+			defer tt.Close()
 			tt.SetScale(scene.scale)
 			tt.Frame()
 			row := 0
@@ -139,8 +159,7 @@ func BenchmarkStoredTranscriptWheel(b *testing.B) {
 				row = len(app.activePaneTranscript().flat) - 1
 			}
 			app.activePaneScroll().jump(row, s.Start, false)
-			tt.Frame()
-			b.ReportMetric(float64(len(app.activePaneTranscript().flat)), "rows")
+			point := transcriptWheelPoint(b, tt, app.activePaneScroll())
 			b.ReportAllocs()
 			n := 0
 			timings := make([]float64, 0, 4096)
@@ -164,7 +183,7 @@ func BenchmarkStoredTranscriptWheel(b *testing.B) {
 					delta = direction
 				}
 				started := time.Now()
-				tt.Wheel(ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2}, 0, delta, true, 0)
+				tt.Wheel(point, 0, delta, true, 0)
 				timings = append(timings, float64(time.Since(started))/float64(time.Millisecond))
 				n++
 			}
@@ -205,15 +224,24 @@ func BenchmarkTranscriptLongSession(b *testing.B) {
 
 			b.Run("cold-open", func(b *testing.B) {
 				app, tt := longTranscriptTester(b, messages)
+				want := len(app.activePaneTranscript().flat)
+				tt.Close()
 				b.ReportAllocs()
 				for b.Loop() {
 					*app.activePaneTranscript() = transcriptCache{}
 					app.paneScrolls[app.paneRegion().active] = newTranscriptScroll()
+					tt := ui.NewTester(app.View, 1320, 880)
 					tt.Frame()
+					tt.Close()
+					if got := len(app.activePaneTranscript().flat); got == 0 || got != want {
+						b.Fatalf("cold-open projected %d rows, want %d", got, want)
+					}
 				}
+				b.ReportMetric(float64(want), "rows")
 			})
 			b.Run("stream-while-reading-history", func(b *testing.B) {
 				app, tt := longTranscriptTester(b, messages)
+				defer tt.Close()
 				app.activePaneScroll().jump(len(app.activePaneTranscript().flat)/2, s.Start, false)
 				tt.Frame()
 				b.ReportAllocs()
@@ -246,4 +274,60 @@ func longTranscriptTester(tb testing.TB, messages []contracts.Message) (*App, *u
 	tt := ui.NewTester(app.View, 1320, 880)
 	tt.Frame()
 	return app, tt
+}
+
+// BenchmarkTranscriptMessageChanged includes event handling and a CPU frame
+// while the reader remains in the middle of the conversation.
+func BenchmarkTranscriptMessageChanged(b *testing.B) {
+	for _, turns := range []int{100, 1000, 5000} {
+		for _, kind := range []string{"text", "tool"} {
+			b.Run(fmt.Sprintf("turns=%d/%s", turns, kind), func(b *testing.B) {
+				messages := transcriptTurns("", turns)
+				last := &messages[len(messages)-1]
+				last.Streaming = true
+				last.Blocks = last.Blocks[:1]
+				if kind == "tool" {
+					last.Blocks[0] = contracts.Block{ID: "call", Kind: "tool", Tool: &contracts.ToolCall{
+						ID: "call", Kind: contracts.ToolExec, Name: "shell", Status: "running",
+					}}
+				}
+				app, tt := longTranscriptTester(b, messages)
+				defer tt.Close()
+				cache, scroll := app.activePaneTranscript(), app.activePaneScroll()
+				scroll.jump(len(cache.flat)/2, s.Start, false)
+				tt.Frame()
+				tt.Frame()
+				first := scroll.viewport().first
+				if first <= 0 || scroll.viewport().atEnd {
+					b.Fatal("expected to be reading history")
+				}
+				message := app.state.Messages[app.sessionID][len(messages)-1].Clone()
+				block := &message.Blocks[0]
+				revision := app.state.Revision
+				b.ReportAllocs()
+				for b.Loop() {
+					if kind == "tool" {
+						block.Tool.Command += " more"
+					} else {
+						block.Text += " more"
+					}
+					app.applyEvent(contracts.Event{Kind: contracts.EventMessageChanged, SessionID: app.sessionID,
+						Revision: app.state.Revision + 1, Message: &message})
+					tt.Frame()
+				}
+				if cache.revision != revision+uint64(b.N) || scroll.viewport().first != first {
+					b.Fatal("missing update or lost scroll position")
+				}
+				row := cache.tail.rows[0]
+				if kind == "tool" {
+					if row.Activity[0].Tool.Command != block.Tool.Command {
+						b.Fatal("stale tool activity")
+					}
+				} else if row.Block.Text != block.Text {
+					b.Fatal("stale reply text")
+				}
+				b.ReportMetric(float64(len(cache.flat)), "rows")
+			})
+		}
+	}
 }

@@ -9,7 +9,8 @@ import (
 
 type Frame struct {
 	contracts.Event
-	Patch *PatchSet `json:"patch,omitempty"`
+	SnapshotTag string    `json:"snapshotTag,omitempty"`
+	Patch       *PatchSet `json:"patch,omitempty"`
 }
 
 type Encoder struct {

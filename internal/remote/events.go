@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -15,6 +17,52 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/remote/wire"
 )
+
+const snapshotTagHeader = "X-GCode-Snapshot-Tag"
+
+// A matching cursor lets us check the content before writing. In the common
+// cold case hash the same sections as they are sent, without a second pass.
+func (w *projectionWriter) snapshot(r *http.Request, epoch, offer string, event contracts.Event, cached map[string]bool) (string, bool, error) {
+	if offer == "" || event.Kind != contracts.EventSnapshot {
+		return "", false, w.sections(event.Snapshot, event.Replaces, cached)
+	}
+	check := len(offer) == sha256.Size*2 && r.Header.Get("Last-Event-ID") == fmt.Sprintf("%s:%d", epoch, event.Sequence)
+	h := sha256.New()
+	device := requestDevice(r)
+	enc := json.NewEncoder(h)
+	if err := enc.Encode([]string{epoch, device.ID, string(device.Scope), r.URL.RawQuery}); err != nil {
+		return "", false, err
+	}
+	snapshot := *event.Snapshot
+	parts := w
+	if check {
+		parts = &projectionWriter{}
+	}
+	parts.observe = func(key projectionKey, data []byte) error {
+		if err := enc.Encode(key); err != nil {
+			return err
+		}
+		fmt.Fprintf(h, "%d:", len(data))
+		h.Write(data)
+		return r.Context().Err()
+	}
+	if err := parts.sections(&snapshot, event.Replaces, cached); err != nil {
+		return "", false, err
+	}
+	parts.observe = nil
+	original := event.Snapshot
+	event.Snapshot = &snapshot
+	if err := enc.Encode(event); err != nil {
+		return "", false, err
+	}
+	tag := hex.EncodeToString(h.Sum(nil))
+	if check && tag != offer {
+		return tag, false, w.sections(original, event.Replaces, cached)
+	}
+	// Seed the wire encoder with the same metadata even on a cache hit.
+	*original = snapshot
+	return tag, check, nil
+}
 
 func (s Server) eventHandler(streamID string, receipts *receiptHub) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -82,6 +130,7 @@ func (s Server) writeEvents(w http.ResponseWriter, r *http.Request, streamID str
 	var encoder wire.Encoder
 	var versions map[string]bool
 	cached := advertisedFiles(r)
+	offer := r.Header.Get(snapshotTagHeader)
 	heartbeat := time.NewTicker(15 * time.Second)
 	defer heartbeat.Stop()
 	for {
@@ -104,6 +153,8 @@ func (s Server) writeEvents(w http.ResponseWriter, r *http.Request, streamID str
 			if event.Message != nil {
 				event.Message = remoteBrowserMessage(event.Message)
 			}
+			var tag string
+			var reuse bool
 			var parts projectionWriter
 			parts.write = func(line []byte, final bool) error {
 				if r.Context().Err() != nil || streamRevoked(revoked) {
@@ -129,11 +180,16 @@ func (s Server) writeEvents(w http.ResponseWriter, r *http.Request, streamID str
 				remoteSnapshot(r, &snapshot)
 				s.terminalProjection(r, &snapshot)
 				versions = fileVersions(snapshot.Files)
-				if parts.sections(&snapshot, event.Replaces, cached) != nil {
+				event.Snapshot = &snapshot
+				var err error
+				tag, reuse, err = parts.snapshot(r, streamID, offer, event, cached)
+				if err != nil {
 					return
 				}
+				if offer != "" {
+					offer = "want"
+				}
 				cached = nil
-				event.Snapshot = &snapshot
 			} else if update, ok := event.Update.(*contracts.Sections); ok {
 				remote := *update
 				remoteSnapshot(r, &remote.State)
@@ -155,6 +211,10 @@ func (s Server) writeEvents(w http.ResponseWriter, r *http.Request, streamID str
 			frame, err := encoder.Encode(event)
 			if err != nil {
 				return
+			}
+			frame.SnapshotTag = tag
+			if reuse {
+				frame.Snapshot = nil
 			}
 			s.terminalEvent(r, &frame)
 			if err := parts.finish(frame); err != nil {
@@ -214,8 +274,15 @@ func (b *clientEventStream) readEvent(scanner *bufio.Scanner) (contracts.Event, 
 		if err := json.Unmarshal(data, &frame); err != nil {
 			return contracts.Event{}, "", err
 		}
+		b.tag = frame.SnapshotTag
+		if b.tag != "" && (len(b.tag) != sha256.Size*2 || frame.Kind != contracts.EventSnapshot || frame.Patch != nil ||
+			cursor != fmt.Sprintf("%s:%d", b.epoch, frame.Sequence) || b.epoch == "" ||
+			frame.Snapshot == nil && (parts.number != 0 || b.tag != b.offered.tag || cursor != b.offered.id)) {
+			return contracts.Event{}, "", errInvalidProjection
+		}
 		event, err := parts.bodies.event(frame, b.cached)
-		if event.Snapshot != nil {
+		if event.Snapshot != nil || b.tag != "" {
+			b.offered = eventCursor{}
 			b.cached = nil
 		}
 		return event, cursor, err

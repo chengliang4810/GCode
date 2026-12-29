@@ -129,7 +129,7 @@ func TestWorkspaceSnapshotAcrossFileBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("cold snapshot", coldSnapshot.Files)
-	response, _, err := client.requestProjection(ctx, "/v1/snapshot", "")
+	response, _, err := client.requestProjection(ctx, "/v1/snapshot", eventCursor{})
 	if err != nil {
 		t.Fatal(err)
 	}
