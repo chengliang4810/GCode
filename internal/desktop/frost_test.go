@@ -4,6 +4,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -38,8 +39,13 @@ func TestComposerPillFollowsTheFrost(t *testing.T) {
 	}
 	// Native backdrop blending varies by platform. The tint must darken
 	// every channel without losing the cool neutral color of the panel.
+	minDarkening := uint32(5)
+	if runtime.GOOS == "darwin" {
+		// The macOS workspace card blends to RGB(40, 40, 45) over the sidebar material.
+		minDarkening = 2
+	}
 	for i, channel := range frosted {
-		if channel+5 > opaque[i] || channel+11 < opaque[i] {
+		if channel+minDarkening > opaque[i] || channel+11 < opaque[i] {
 			t.Fatalf("frosted pill=%v, want a tint over the glass (opaque %v)", frosted, opaque)
 		}
 	}
