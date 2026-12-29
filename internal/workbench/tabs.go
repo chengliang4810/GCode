@@ -133,6 +133,7 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 		viewport.Children(func() {
 			scroller := ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Width(style.Fill), style.Height(style.Fill), style.Gap(4), style.Align(style.Center)).Label(tr("Scroll workspace tabs")).TrackScroll(scroll).Scrollbars(false)
 			scroller.Children(func() {
+				var activeChip ui.Element
 				parts := ui.TabsBase(s.tabSelection)
 				parts.List.Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 					for i, tab := range s.tabs {
@@ -169,8 +170,11 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 							firstSelection := true
 							ui.Watch(selected, func(on, _ bool) {
 								chip.Repaint()
-								if on && (!firstSelection || reveal) {
-									chip.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
+								if on {
+									activeChip = chip
+									if !firstSelection || reveal {
+										chip.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
+									}
 								}
 								firstSelection = false
 							})
@@ -294,6 +298,18 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 					})
 				}
 				parts.List.OnChange(func() { s.selectTab(s.tabSelection.Peek()) })
+				// A shell resize can remount the strip. Preserve the last measured
+				// width across mounts, leaving manual scrolling alone at equal width.
+				size := scroller.Size()
+				ui.Watch(func() float32 { return size.Get().Width }, func(width, _ float32) {
+					if width <= 0 {
+						return
+					}
+					if width < s.tabViewportWidth {
+						activeChip.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
+					}
+					s.tabViewportWidth = width
+				})
 			})
 		})
 		if s.OnToggleExpand != nil {

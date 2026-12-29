@@ -4,7 +4,6 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
-	"gcode/internal/workbench"
 	"gcode/internal/worklayout"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -43,14 +42,6 @@ func (s *composerInputState) requestFocus() {
 	s.focusRequests().Update(func(request uint64) uint64 { return request + 1 })
 }
 
-// composerFileDrop carries what a FileDrag over the composer does: where the
-// preview follows it, leaving clears it, and the drop inserts the result.
-type composerFileDrop struct {
-	move func(file workbench.FileDrag, at ui.Point)
-	over func(file workbench.FileDrag, in bool)
-	drop func(file workbench.FileDrag, at ui.Point)
-}
-
 type composerSurfaceProps struct {
 	keyPrefix                                     string
 	draft                                         *string
@@ -77,7 +68,6 @@ type composerSurfaceProps struct {
 	onStop, onChooseAttach, onResume func()
 	onPaste                          func(ui.Clipboard) bool
 	onFilesDrop                      func([]string)
-	fileDrop                         *composerFileDrop
 	// sending is a message the app already accepted and is still delivering:
 	// the button spins instead of only turning grey.
 	sending      bool
@@ -447,8 +437,12 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			return s.Of()
 		}))
 	}
-	if p.fileDrop != nil && p.controls.side == nil {
-		if leaf, ok := leafOf(a.paneRegion().tree, a.paneSessionLeafID(p.controls.sessionID)); ok {
+	if !p.editing && p.controls.side == nil {
+		pane := a.paneSessionLeafID(p.controls.sessionID)
+		if p.controls.sessionID == "" {
+			pane = canvasPane
+		}
+		if leaf, ok := leafOf(a.paneShownTree(a.paneRegion().tree), pane); ok {
 			a.bindConversationDrop(composer, leaf, func(ui.Point) worklayout.Zone { return worklayout.ZoneCenter })
 			composer.Style(s.When(func() bool {
 				drop := a.paneDropSignal().Get()
@@ -456,16 +450,6 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			}, s.BorderColor(a.palette.Accent)))
 		}
 	}
-	if p.fileDrop != nil {
-		composer.OnDrop(func(file workbench.FileDrag, at ui.Point) { p.fileDrop.drop(file, at) })
-		if p.fileDrop.move != nil {
-			composer.OnDragMove(func(file workbench.FileDrag, at ui.Point) { p.fileDrop.move(file, at) })
-		}
-		if p.fileDrop.over != nil {
-			composer.OnDragOver(func(file workbench.FileDrag, in bool) { p.fileDrop.over(file, in) })
-		}
-	}
-
 }
 
 type composerSurfaceMetrics struct {

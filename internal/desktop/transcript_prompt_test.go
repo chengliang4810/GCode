@@ -154,7 +154,7 @@ func TestPromptMarkdownPreservesEscapedNamesAndSurroundingText(t *testing.T) {
 	}
 	document := parser.Parse(raw)
 	for index := range document.Children(0) {
-		for _, run := range mathInlineRuns(document.Inlines(index), ui.Span{}, a.userMD.Theme) {
+		for _, run := range promptInlineRuns(document.Inlines(index), ui.Span{}, a.userMD.Theme) {
 			if run.link == "gcode://skill/docs" && run.span.Text != name {
 				t.Fatalf("escaped label split into inconsistent tokens: %+v", run)
 			}

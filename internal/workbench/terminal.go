@@ -3,6 +3,7 @@ package workbench
 import (
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 
 	"gcode/internal/contracts"
@@ -21,6 +22,7 @@ type terminalView struct {
 	appearance string
 	resource   closeSlot
 	focusBody  bool
+	selected   ui.Signal[bool]
 }
 
 // closeSlot owns a resource even before its asynchronous UI delivery runs.
@@ -103,6 +105,10 @@ func (s *State) openTerminal(meta contracts.Terminal) {
 			return
 		}
 		options := terminal.Options{Conn: conn, Font: terminal.Font{Family: font, Size: fontSize}, NoBlink: true, NoClipboardWrite: true, Scrollback: 4 * 1024 * 1024}
+		options.CopyVisibleOnly = true
+		options.OnSelectionChange = func(state terminal.SelectionState) {
+			v.selected.Set(state.Selected && !state.Selecting && v.native != nil && strings.TrimSpace(v.native.Selection().Text) != "")
+		}
 		options.OnClear = func(terminal.Clear) bool {
 			win.Update(func() {
 				if !s.closed.Load() && s.terminals[meta.ID] == v {
@@ -187,6 +193,17 @@ func (s *State) terminalView(id string) {
 			return
 		}
 		if v.native != nil {
+			ui.Show(v.selected.Get, func() {
+				ui.Box().Style(style.Position(style.Absolute), style.Top(4), style.Right(12), style.ZIndex(1)).Children(func() {
+					s.quoteHandle("terminal-quote:"+id, "Drag selected output to chat", func() any {
+						selection := v.native.Selection()
+						if strings.TrimSpace(selection.Text) == "" || selection.Selecting {
+							return nil
+						}
+						return QuoteDrag{Text: quoteBlock(tr("Terminal")+" — "+v.meta.Title, selection.Text)}
+					})
+				})
+			})
 			body := terminal.View(v.native).Key("terminal-body:"+id).Style(style.Grow(1), style.Width(style.Fill))
 			if v.focusBody {
 				body.AutoFocus()

@@ -10,6 +10,7 @@ import (
 	"gcode/internal/linkui"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
@@ -58,7 +59,7 @@ func (a *App) promptMarkdownBlock(document *parser.Document, index int) bool {
 	if block.Kind == parser.Heading {
 		size *= theme.Headings[block.Level-1].Size
 	}
-	runs := mathInlineRuns(inlines, ui.Span{Style: s.Of(s.Font(theme.Font), s.FontSize(size))}, theme)
+	runs := promptInlineRuns(inlines, ui.Span{Style: s.Of(s.Font(theme.Font), s.FontSize(size))}, theme)
 	promptRuns := make([]promptInlineRun, 0, len(runs)+1)
 	for _, run := range runs {
 		if strings.HasPrefix(run.link, "gcode://") {
@@ -131,4 +132,50 @@ func (a *App) promptMarkdownBlock(document *parser.Document, index int) bool {
 	})
 
 	return true
+}
+
+func promptInlineRuns(inlines []parser.Inline, base ui.Span, theme *markdown.Theme) []promptInlineRun {
+	var runs []promptInlineRun
+	var walk func(int, int, ui.Span, string)
+	walk = func(start, end int, style ui.Span, link string) {
+		for i := start; i < end; {
+			value := inlines[i]
+			next := max(i+1, value.Next)
+			switch value.Kind {
+			case parser.Strong:
+				strong := style
+				strong.Style = s.Of(strong.Style, s.FontWeight(600), s.TextColor(theme.Strong))
+				walk(i+1, next, strong, link)
+			case parser.Emphasis:
+				italic := style
+				italic.Style = s.Of(italic.Style, s.Italic(true))
+				walk(i+1, next, italic, link)
+			case parser.Strikethrough:
+				strike := style
+				strike.Style = s.Of(strike.Style, s.Strikethrough(true))
+				walk(i+1, next, strike, link)
+			case parser.Link:
+				walk(i+1, next, style, value.Dest)
+			default:
+				run := promptInlineRun{span: style, link: link}
+				run.span.Text = value.Text
+				switch value.Kind {
+				case parser.Code:
+					size := s.Resolve(base.Style).FontSize() * theme.InlineCodeSize
+					run.span.Style = s.Of(run.span.Style, s.Font(theme.CodeFont), s.FontSize(size), s.Background(theme.CodeBackground))
+					if link == "" && theme.Code.IsSet() {
+						run.span.Style = s.Of(run.span.Style, s.TextColor(theme.Code))
+					}
+				case parser.SoftBreak:
+					run.span.Text = " "
+				case parser.LineBreak:
+					run.span.Text = "\n"
+				}
+				runs = append(runs, run)
+			}
+			i = next
+		}
+	}
+	walk(0, len(inlines), base, "")
+	return runs
 }

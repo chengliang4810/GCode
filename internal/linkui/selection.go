@@ -10,6 +10,7 @@ import (
 	i18nview "gcode/internal/i18n/view"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
+	mdview "github.com/egoist/mygo/ui/markdown"
 )
 
 // Selection records source strings and rune ranges within one selectable scope.
@@ -99,6 +100,15 @@ func (s *Selection) CopyData(parts []ui.SelectedText) transfer.Data {
 			source = selected
 			if part.Start == 0 && part.End >= utf8.RuneCountInString(p.display) {
 				source = strings.TrimRight(p.source, "\r\n")
+			}
+		} else if strings.ContainsRune(selected, '\ufffc') {
+			// Native Markdown maps inline objects back to their exact source.
+			data := mdview.CopyData([]ui.SelectedText{part})
+			if plain, err := data.Read(transfer.Text); err == nil {
+				selected, source = string(plain), string(plain)
+			}
+			if md, err := data.Read(transfer.Markdown); err == nil {
+				source = strings.TrimRight(string(md), "\r\n")
 			}
 		}
 		text = append(text, selected)

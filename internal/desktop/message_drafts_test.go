@@ -44,7 +44,7 @@ func TestMessageDraftsRestoreAndClearAfterSend(t *testing.T) {
 
 	reopened := open(true)
 	defer reopened.Close()
-	reopened.restoreSessionView("")
+	reopened.restoreSessionView("", false)
 	if reopened.draft != "  本机新对话\n第二行  " {
 		t.Fatalf("canvas draft = %q", reopened.draft)
 	}

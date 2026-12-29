@@ -150,7 +150,7 @@ func (s *State) imageDialog() {
 	c := ui.Current()
 	p := s.palette()
 	size := c.Size()
-	designsystem.ImagePreview(s.imageOpen, p, func(panel ui.Element) {
+	designsystem.MediaPreview(s.imageOpen, p, func(panel ui.Element) {
 		panel.Style(style.Width(func() float32 { return max(300, size.Get().Width-64) }),
 			style.Height(func() float32 { return max(200, size.Get().Height-64) }))
 		d := s.documents[s.imageID]

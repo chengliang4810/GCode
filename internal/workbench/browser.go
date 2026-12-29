@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"gcode/internal/assets"
+	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
 	"gcode/internal/linktarget"
@@ -33,6 +34,7 @@ type browserTab struct {
 
 type browser struct {
 	mounted       int
+	picked        ui.Signal[*contracts.Annotation]
 	parked        int
 	hidePIPUntil  time.Time
 	previewAnchor *ui.Signal[ui.Point]
@@ -332,6 +334,7 @@ func (s *State) createBrowserView(b *browser) {
 }
 
 func (s *State) browserLoaded(b *browser) {
+	b.picked.Set(nil)
 	page, previous := b.view.Page(), b.pageURL
 	b.syncPageURL(page.URL())
 	s.saveBrowserOwner(b)
@@ -356,6 +359,7 @@ func (b *browser) syncPageURL(address string) {
 		b.stopTranslation()
 		b.document++
 	}
+	b.picked.Set(nil)
 	b.pageURL = address
 	if b.address.Peek() == b.data.URL {
 		b.address.Set(address)
@@ -553,6 +557,18 @@ func (s *State) browserContent(pane ui.Element, b *browser) {
 				}
 			})
 
+			ui.Show(func() bool {
+				b.revision.Get()
+				pick := b.picked.Get()
+				return pick != nil && pick.URL == b.data.URL && !b.data.Loading
+			}, func() {
+				s.quoteHandle("browser-quote:"+id, "Drag selected element to chat", func() any {
+					if pick := b.picked.Peek(); pick != nil && pick.URL == b.data.URL {
+						return ElementQuote(*pick)
+					}
+					return nil
+				})
+			})
 			ui.DynamicOn(func() bool { b.revision.Get(); return b.annotation != nil }, func(active bool) {
 				label := "Annotate an element"
 				if active {
@@ -702,6 +718,7 @@ func (s *State) navigateBrowser(b *browser) {
 func (s *State) loadAddress(b *browser, address string, focus bool) {
 	s.touchBrowser(b)
 	b.stopAnnotation()
+	b.picked.Set(nil)
 	b.address.Set(address)
 	b.addressError.Set("")
 	b.data.URL = address

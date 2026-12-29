@@ -38,6 +38,12 @@ func (s *State) LinkRoot(sessionID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return s.ConversationRoot(session)
+}
+
+// ConversationRoot resolves display paths for a visible conversation without
+// changing the workspace that owns file operations.
+func (s *State) ConversationRoot(session contracts.Session) (string, error) {
 	if session.CWD != "" {
 		return session.CWD, nil
 	}

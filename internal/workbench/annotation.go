@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	"gcode/internal/contracts"
@@ -146,6 +147,7 @@ func (s *State) pollAnnotations(ctx context.Context, b *browser, session *annota
 				s.nextAnnotation++
 				annotation := pick.Annotation
 				annotation.Index = s.nextAnnotation
+				b.picked.Set(&annotation)
 				if s.OnAnnotation != nil {
 					s.OnAnnotation(annotation)
 				}
@@ -193,6 +195,9 @@ func (s *State) keepAnnotations(indices []uint32, coalesce string) {
 	}
 	data, _ := json.Marshal(indices)
 	for _, b := range s.browsers {
+		if pick := b.picked.Peek(); pick != nil && !slices.Contains(indices, pick.Index) {
+			b.picked.Set(nil)
+		}
 		if b.scripts != nil {
 			_ = b.scripts.post("window.__gcodeAnnotator?.keep("+string(data)+")", coalesce)
 		}

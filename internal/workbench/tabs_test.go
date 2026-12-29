@@ -207,6 +207,23 @@ func TestTabStripMenuRevealSurvivesRebuild(t *testing.T) {
 	}
 }
 
+func TestTabStripResizeKeepsSelectionInView(t *testing.T) {
+	s, _, _ := testWorkspace(t)
+	s.ProjectID = s.snapshot.Projects[0].ID
+	s.OnToggleExpand = func() {}
+	s.OpenSurface("changes")
+	s.OpenChange("change-layout")
+	s.OpenChange("change-readme")
+	s.OpenSurface("history")
+	tt := tabStripTester(s, 900, false)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	tt.Resize(360, 80)
+	tt.Frame()
+	assertTabStripRevealed(t, tt, "History")
+	assertTabStripManualScrollStays(t, s, tt)
+}
+
 func TestTabStripDirectAndKeyboardRevealRemainOneShot(t *testing.T) {
 	for _, scale := range []float32{1, 2} {
 		for _, route := range []string{"direct-new", "direct-existing", "keyboard-End"} {

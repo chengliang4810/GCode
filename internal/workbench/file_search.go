@@ -278,11 +278,18 @@ func (s *State) fileSearchResults(host string, controls *fileExplorerControls) {
 		controls.scroll = ui.NewScrollState()
 	}
 	selected := q.selection()
+	chosen := ui.NewSet[string]()
 	list := ui.List(q.rows, func(file contracts.File) string { return file.ID }, func(file contracts.File, row ui.ListRow) {
 		depth := strings.Count(strings.Trim(file.Path, "/"), "/")
-		button := ui.ButtonBase().Label(file.Name).Style(style.Height(fileSearchRowHeight), style.Width(style.Fill), style.Padding(0, 8, 0, 8+14*float32(depth)), style.Gap(4), style.Align(style.Center)).Drag(FileDrag{ID: file.ID, ProjectID: file.ProjectID, Path: file.Path, Directory: file.Kind == "directory"}).DragLook(designsystem.DragLift()).OnDragging(s.fileDragHeld).OnClick(func() { selected.Set(row.Index()); s.activateFileSearch() }).ContextMenu(func(menu *ui.Menu) { s.fileContext(file, menu, host) })
+		button := row.Element().Label(file.Name).Style(style.Direction(style.Horizontal), style.Height(fileSearchRowHeight), style.Width(style.Fill), style.Padding(0, 8, 0, 8+14*float32(depth)), style.Gap(4), style.Align(style.Center)).DragLook(designsystem.DragLift()).OnDragging(s.fileDragHeld).OnClick(func() {
+			if ui.Current().Modifiers()&(ui.Cmd|ui.Shift) != 0 {
+				return
+			}
+			selected.Set(row.Index())
+			s.activateFileSearch()
+		}).ContextMenu(func(menu *ui.Menu) { s.fileContext(file, menu, host) })
 		button.Style(style.Background(func() style.Color {
-			if row.Index() == selected.Get() {
+			if chosen.Has(file.ID) || chosen.Len() == 0 && row.Index() == selected.Get() {
 				return sourceInk(p.Dark, .1)
 			}
 			return style.Color{}
@@ -301,6 +308,12 @@ func (s *State) fileSearchResults(host string, controls *fileExplorerControls) {
 			ui.Text(file.Name).Style(style.SingleLine(true), style.MinWidth(0), style.FontSize(design.TextSize(design.TextBase)), style.TextColor(p.Muted))
 		})
 	})
-	list.RowHeight(fileSearchRowHeight).RowLabel(func(file contracts.File) string { return file.Name })
+	list.SelectMany(chosen).DragRows(func(rows []int) any {
+		files := make([]contracts.File, 0, len(rows))
+		for _, i := range rows {
+			files = append(files, q.rows[i])
+		}
+		return selectedFiles(files)
+	}).RowHeight(fileSearchRowHeight).RowLabel(func(file contracts.File) string { return file.Name })
 	list.Label(tr("Fuzzy workspace file results")).Style(style.Grow(1), style.Width(style.Fill)).TrackScroll(controls.scroll)
 }

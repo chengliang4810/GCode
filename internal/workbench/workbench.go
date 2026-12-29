@@ -34,6 +34,7 @@ type surface struct{ kind, id, title string }
 type FileDrag struct {
 	ID, ProjectID, Path string
 	Directory           bool
+	Others              []string
 }
 
 type document struct {
@@ -155,6 +156,7 @@ type State struct {
 	explorerRevision    *ui.Signal[uint64]
 	tabTooltip          tabTooltipState
 	revealTab           bool
+	tabViewportWidth    float32
 	systemDark          bool
 	paletteCache        design.Tokens
 	paletteID           string
@@ -833,19 +835,15 @@ func (s *State) removeTab(index int) {
 	s.refreshTabs()
 }
 
-func (s *State) View() { s.view(true, 0) }
+func (s *State) View() { s.view(true) }
 
 // Body draws a workspace whose TabStrip is hosted by the shell titlebar.
-func (s *State) Body() { s.view(false, 0) }
+func (s *State) Body() { s.view(false) }
 
-// BodyBelow draws Body under a shell titlebar band: the surface still fills
-// the window height behind the band, while its own content starts below it.
-func (s *State) BodyBelow(top float32) { s.view(false, top) }
-
-func (s *State) view(ownTabs bool, top float32) {
+func (s *State) view(ownTabs bool) {
 	s.syncAppearance()
 	p := s.palette()
-	container := ui.Column().Key(s.viewKey("workspace:")).Label(tr("Workspace surface")).Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.Padding(top, 0, 0, 0), style.Background(design.PanelBackground(p, s.snapshot.Settings.Appearance.Surface)), style.TextColor(p.Text), style.Font(design.Font(s.snapshot.Settings.Appearance.Font)))
+	container := ui.Column().Key(s.viewKey("workspace:")).Label(tr("Workspace surface")).Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.Background(design.PanelBackground(p, s.snapshot.Settings.Appearance.Surface)), style.TextColor(p.Text), style.Font(design.Font(s.snapshot.Settings.Appearance.Font)))
 	container.OnShortcut(ui.Cmd|ui.Shift, ui.KeyT, func() { s.ReopenClosedBrowser() })
 	dragOver := ui.NewSignal(false)
 	container.OnDrop(func(value FileDrag, _ ui.Point) { s.OpenFile(value.ID) }).
@@ -999,19 +997,13 @@ func sourceInk(dark bool, alpha float32) style.Color {
 }
 
 func (s *State) FilesView() {
-	s.filesView("workspace", 0)
+	s.filesView("workspace")
 }
 
 // FilesDockView shares conversation data with the workspace explorer, while
 // keeping each displayed control's identity, focus and scroll state separate.
 func (s *State) FilesDockView() {
-	s.filesView("dock", 0)
-}
-
-// FilesDockBelow draws the dock under the shell titlebar band, its surface
-// reaching the window's top edge.
-func (s *State) FilesDockBelow(top float32) {
-	s.filesView("dock", top)
+	s.filesView("dock")
 }
 
 func (s *State) explorerUpdates() *ui.Signal[uint64] {
@@ -1027,7 +1019,7 @@ func (s *State) refreshExplorer() {
 	}
 }
 
-func (s *State) filesView(host string, top float32) {
+func (s *State) filesView(host string) {
 	ui.DynamicOn(func() string {
 		s.tabUpdates().Get()
 		return s.scopeID
@@ -1036,16 +1028,16 @@ func (s *State) filesView(host string, top float32) {
 		if host == "dock" {
 			controls = &s.search.dock
 		}
-		s.fileExplorer(host, controls, top)
+		s.fileExplorer(host, controls)
 	})
 }
 
-func (s *State) fileExplorer(host string, controls *fileExplorerControls, top float32) {
+func (s *State) fileExplorer(host string, controls *fileExplorerControls) {
 	s.syncAppearance()
 	p := s.palette()
 	query := s.fileSearchQuery()
 	focusTree := false
-	ui.Column().Key(s.viewKey("files-explorer:")+":"+host).Label(tr("Files explorer")).Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.Padding(top, 0, 0, 0), style.Background(design.PanelBackground(p, s.snapshot.Settings.Appearance.Surface)), style.TextColor(p.Text)).Children(func() {
+	ui.Column().Key(s.viewKey("files-explorer:")+":"+host).Label(tr("Files explorer")).Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.Background(design.PanelBackground(p, s.snapshot.Settings.Appearance.Surface)), style.TextColor(p.Text)).Children(func() {
 		ui.Row().Style(style.Height(38), style.Padding(0, 8), style.Gap(4), style.Align(style.Center), style.BorderColor(p.Border), style.Background(p.Shell), style.BorderWidth(1, 0, 1, 0)).Children(func() {
 			ui.Row().Style(style.Grow(1), style.Height(24), style.Padding(0, 8), style.Gap(6), style.Align(style.Center), style.Radius(6), style.Background(sourceInk(p.Dark, .035))).Children(func() {
 				ui.Icon(assets.Icon("magnifer")).Style(style.Width(12), style.Height(12), style.TextColor(p.Faint))
@@ -1108,7 +1100,11 @@ func (s *State) fileExplorer(host string, controls *fileExplorerControls, top fl
 
 func (s *State) fileTree(host string, p design.Tokens) ui.Element {
 	folders := s.folders
-	chosen := ui.NewSignal(s.activeFile())
+	var initial []string
+	if id := s.activeFile(); id != "" {
+		initial = []string{id}
+	}
+	chosen := ui.NewSet(initial...)
 	tree := ui.TreeBase(s.filesIn(""), func(file contracts.File) string { return file.ID }, func(file contracts.File) []contracts.File {
 		if file.Kind != "directory" {
 			return nil
@@ -1124,12 +1120,12 @@ func (s *State) fileTree(host string, p design.Tokens) ui.Element {
 			style.Direction(style.Horizontal), style.Height(fileSearchRowHeight), style.Width(style.Fill), style.Align(style.Center),
 			style.Padding(0, 8, 0, 6+14*float32(depth)), style.FontSize(design.TextSize(design.TextBase)),
 			style.TextColor(p.Muted), style.Dynamic(func() style.Attr {
-				if chosen.Get() == file.ID {
+				if chosen.Has(file.ID) {
 					return style.Of(style.Background(sourceInk(p.Dark, .08)), style.TextColor(p.Text))
 				}
 				return style.Hover(style.Background(sourceInk(p.Dark, .055)))
 			}),
-		).Drag(FileDrag{ID: file.ID, ProjectID: file.ProjectID, Path: file.Path, Directory: directory}).DragLook(designsystem.DragLift()).
+		).DragLook(designsystem.DragLift()).
 			OnDragging(s.fileDragHeld).
 			ContextMenu(func(menu *ui.Menu) { s.fileContext(file, menu, host) })
 		row.Draw(func(painter *ui.Painter, rect ui.Rect) {
@@ -1139,7 +1135,9 @@ func (s *State) fileTree(host string, p design.Tokens) ui.Element {
 			}
 		})
 		row.OnClick(func() {
-			chosen.Set(file.ID)
+			if ui.Current().Modifiers()&(ui.Cmd|ui.Shift) != 0 {
+				return
+			}
 			if directory {
 				item.Toggle()
 			} else {
@@ -1165,7 +1163,7 @@ func (s *State) fileTree(host string, p design.Tokens) ui.Element {
 			text.Style(style.TextColor(p.Readable(p.Warning)))
 		}
 	})
-	tree.Expanded(folders).Select(chosen).RowLabel(func(file contracts.File) string { return file.Name }).
+	tree.Expanded(folders).SelectMany(chosen).RowLabel(func(file contracts.File) string { return file.Name }).
 		OnActivate(func(file contracts.File) {
 			if file.Kind == "directory" {
 				folders.Toggle(file.ID)
@@ -1173,6 +1171,27 @@ func (s *State) fileTree(host string, p design.Tokens) ui.Element {
 				s.openExplorerFile(file)
 			}
 		})
+	tree.DragRows(func(rows []int) any {
+		var files []contracts.File
+		var walk func(string)
+		index := 0
+		walk = func(parent string) {
+			for _, f := range s.filesIn(parent) {
+				if len(files) == len(rows) {
+					return
+				}
+				if index == rows[len(files)] {
+					files = append(files, f)
+				}
+				index++
+				if f.Kind == "directory" && folders.PeekHas(f.ID) {
+					walk(f.ID)
+				}
+			}
+		}
+		walk("")
+		return selectedFiles(files)
+	})
 	tree.RowHeight(fileSearchRowHeight)
 	tree.Label(tr("Workspace files")).Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0))
 	return tree.Element
@@ -1205,6 +1224,7 @@ func (s *State) fileView(id string) {
 			return
 		}
 		ui.DynamicOn(d.previewMode().Get, func(preview bool) {
+			s.quoteHandle("file-quote:"+id, "Drag selection or file to chat", d.dragContent)
 			findLabel := "Find in file"
 			if preview {
 				findLabel = "Find in source"
@@ -1503,10 +1523,18 @@ func (s *State) diffView(tab surface) {
 		ui.Text(tr("Diff unavailable")).Style(style.TextColor(s.palette().Muted), style.Margin(16))
 		return
 	}
+	d.LineSelection = true
+	path := tab.title
+	if tab.kind == "diff" {
+		path = s.fileChange(tab.id).Path
+	} else if _, p, ok := strings.Cut(strings.TrimPrefix(tab.id, "reply:"), ":"); ok {
+		path = p
+	}
 	layout := ui.NewSignal(d.Layout)
 	ui.Row().Style(style.Height(34), style.Padding(4, 12), style.Align(style.Center), style.Gap(8)).Children(func() {
 		ui.Text(tr("Changes")).Style(style.TextColor(s.palette().Muted))
 		ui.Spacer()
+		s.quoteHandle("diff-quote:"+tab.id, "Drag selected lines or diff to chat", func() any { return diffQuote(path, d) })
 		designsystem.TextButton(tr("Unified"), designsystem.ButtonPlain).OnClick(func() { layout.Set(editor.DiffUnified) })
 		designsystem.TextButton(tr("Split"), designsystem.ButtonPlain).OnClick(func() { layout.Set(editor.DiffSplit) })
 	})
@@ -1547,7 +1575,8 @@ func (s *State) changeRow(ch *fileChange, status string) {
 		c := design.Controls()
 		row = ui.Row().Style(style.Align(style.Center), style.MinHeight(c.ButtonHeight), style.Padding(c.ButtonPaddingY, c.ButtonPaddingX))
 	} else {
-		row = designsystem.RowButton().OnClick(func() { s.OpenChange(ch.ID) })
+		row = designsystem.RowButton().OnClick(func() { s.OpenChange(ch.ID) }).
+			DragFrom(func() any { return diffQuote(ch.Path, ch.diff()) }).DragLook(designsystem.DragLift()).OnDragging(s.fileDragHeld)
 	}
 	row.Key(ch.ID).Label(ch.Path).Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
 		ui.Icon(assets.Icon("file-code")).Style(style.Width(16), style.Height(16))

@@ -218,7 +218,8 @@ func (s *State) historyView() {
 						continue
 					}
 					row := ui.ButtonBase().Key(commit.SHA).Label(commit.Subject).Style(style.Width(style.Fill), style.Height(36)).
-						OnClick(func() { s.commitID.Set(commit.SHA) })
+						OnClick(func() { s.commitID.Set(commit.SHA) }).
+						DragFrom(func() any { return s.commitQuote(commit) }).DragLook(designsystem.DragLift()).OnDragging(s.fileDragHeld)
 					row.Children(func() {
 						historyGraph(rows[i], columns, commitIsHead(commit), p)
 						ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(5), style.Align(style.Center)).Children(func() {

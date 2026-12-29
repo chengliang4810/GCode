@@ -38,6 +38,7 @@ func (s *State) changeDiff(ch *fileChange) *editor.DiffState {
 		return d
 	}
 	d := ch.diff()
+	ch.synced = d
 	s.diffs[ch.ID] = d
 	return d
 }
@@ -47,15 +48,14 @@ func (ch *fileChange) diff() *editor.DiffState {
 	language := editor.LanguageFor(ch.Path)
 	old.SetLanguage(language)
 	next.SetLanguage(language)
-	d := &editor.DiffState{Old: old, New: next, Layout: editor.DiffUnified}
-	ch.synced = d
-	return d
+	return &editor.DiffState{Old: old, New: next, Layout: editor.DiffUnified}
 }
 
 func (ch *fileChange) refreshDiff(d *editor.DiffState) {
 	if ch.synced == d {
 		return
 	}
+	d.SetSelectedLines(editor.DiffLineRange{}, false)
 	if d.Old.String() != ch.OldContent {
 		d.Old.Reset(ch.OldContent)
 	}

@@ -6,6 +6,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
+	"gcode/internal/workbench"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
@@ -55,7 +56,8 @@ func (a *App) annotationChips() {
 		return a.annotations
 	}, func(item contracts.Annotation) uint32 { return item.Index }, func(item contracts.Annotation) {
 		chip := ui.Row().Style(designsystem.RowExit(), s.Padding(4, 7), s.Gap(5), s.Radius(7), s.BorderWidth(1), s.BorderColor(a.palette.Border)).
-			Tooltip(item.Title + ", " + item.Element)
+			Tooltip(item.Title + ", " + item.Element).
+			DragFrom(func() any { return workbench.ElementQuote(item) }).DragLook(designsystem.DragLift()).OnDragging(a.setFileDragActive)
 		leave := func() {
 			if a.hoveredAnnotation == item.Index {
 				a.workspace.FocusAnnotation(0)

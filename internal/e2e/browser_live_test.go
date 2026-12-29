@@ -94,7 +94,11 @@ func TestDesktopBrowserLive(t *testing.T) {
 	defer endpoint.Close()
 	defer router.Hub().Close()
 	relayURL := "ws" + strings.TrimPrefix(endpoint.URL, "http")
-	if err := store.Save("local-sharing.json", contracts.LocalSharing{Enabled: true, Relay: relayURL, DirectAddress: origin, ScreenDevices: device.ID}); err != nil {
+	settings := struct {
+		contracts.LocalSharing
+		ScreenDevices string `json:"screenDevices"`
+	}{contracts.LocalSharing{Enabled: true, Relay: relayURL, DirectAddress: origin}, device.ID}
+	if err := store.Save("local-sharing.json", settings); err != nil {
 		t.Fatal(err)
 	}
 	if err := core.Close(); err != nil {
