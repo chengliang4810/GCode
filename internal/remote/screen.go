@@ -9,6 +9,13 @@ import (
 	"time"
 )
 
+var (
+	ErrScreenDisabled    = errors.New("screen-disabled")
+	ErrScreenBusy        = errors.New("screen-busy")
+	ErrScreenEnded       = errors.New("screen-ended")
+	ErrScreenUnavailable = errors.New("screen-unavailable")
+)
+
 // Screen requests always traverse the existing protocol, device and scope gate.
 // A desktop host supplies an additional per-device authorization gate.
 type ScreenAction struct {
@@ -24,7 +31,7 @@ type ScreenService interface {
 
 func (s Server) screenAction(w http.ResponseWriter, r *http.Request) {
 	if s.Screen == nil {
-		http.Error(w, "此宿主没有启用远程桌面", http.StatusNotImplemented)
+		writeProtocolError(w, http.StatusNotImplemented, ProtocolError{Error: ErrScreenUnavailable.Error()})
 		return
 	}
 	var action ScreenAction
@@ -41,7 +48,16 @@ func (s Server) screenAction(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	data, err := s.Screen.HandleScreen(ctx, requestDevice(r), action)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusConflict)
+		status, code := http.StatusInternalServerError, "screen-action-failed"
+		switch {
+		case errors.Is(err, ErrScreenDisabled):
+			status, code = http.StatusForbidden, ErrScreenDisabled.Error()
+		case errors.Is(err, ErrScreenBusy):
+			status, code = http.StatusConflict, ErrScreenBusy.Error()
+		case errors.Is(err, ErrScreenEnded):
+			status, code = http.StatusGone, ErrScreenEnded.Error()
+		}
+		writeProtocolError(w, status, ProtocolError{Error: code})
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")

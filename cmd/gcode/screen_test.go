@@ -53,3 +53,33 @@ func TestScreenTrustedDeviceAndExclusiveSession(t *testing.T) {
 		t.Fatal("unauthorized action reached native desktop")
 	}
 }
+
+func TestScreenRevokeReleasesDragAndInvalidatesGrant(t *testing.T) {
+	var actions []string
+	screen := sharedScreen{allowed: map[string]bool{"phone": true}, apply: func(a remote.ScreenAction) ([]byte, error) {
+		actions = append(actions, a.Action)
+		return nil, nil
+	}}
+	device := remote.Device{ID: "phone"}
+	open, err := screen.HandleScreen(t.Context(), device, remote.ScreenAction{Action: "open"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := func(action, value string) error {
+		_, err := screen.HandleScreen(t.Context(), device, remote.ScreenAction{Action: action, Text: value, Session: string(open)})
+		return err
+	}
+	for _, invalid := range []string{"-9", "9", "0", "not a number"} {
+		if send("wheel", invalid) == nil {
+			t.Fatalf("invalid wheel %s", invalid)
+		}
+	}
+	if send("wheel", "-1") != nil || send("down", "") != nil || send("move", "") != nil {
+		t.Fatal("input rejected")
+	}
+	screen.setAllowed(nil)
+	screen.setAllowed(map[string]bool{"phone": true})
+	if send("move", "") == nil || len(actions) != 4 || actions[3] != "up" || screen.dragTimer != nil {
+		t.Fatal(actions)
+	}
+}

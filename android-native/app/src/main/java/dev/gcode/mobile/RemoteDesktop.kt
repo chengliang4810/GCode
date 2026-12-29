@@ -2,138 +2,236 @@ package dev.gcode.mobile
 
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.unit.*
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import hostkit.Client
+import hostkit.ScreenPad
 import kotlinx.coroutines.*
-import kotlin.math.roundToInt
 
 @Composable
 fun ColumnScope.RemoteDesktop(host: Client, exit: () -> Unit) {
-    BackHandler { exit() }
     val owner = LocalLifecycleOwner.current
-    DisposableEffect(owner) {
+    val activity = LocalActivity.current
+    DisposableEffect(owner, activity) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) exit()
+            if (event == Lifecycle.Event.ON_STOP && activity?.isChangingConfigurations != true) exit()
         }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    val scope = rememberCoroutineScope()
-    var session by remember { mutableStateOf("") }
+    var attempt by remember { mutableIntStateOf(0) }
     var frame by remember { mutableStateOf<ImageBitmap?>(null) }
     var error by remember { mutableStateOf("") }
-    var text by remember { mutableStateOf("") }
-    var mode by remember { mutableStateOf(ScreenScaleMode.Fit) }
-    var room by remember { mutableStateOf(Size.Zero) }
-    var pan by remember { mutableStateOf(Offset.Zero) }
-    val density=LocalDensity.current.density
-    var zoom by remember{mutableFloatStateOf(1f)}
-    var marks by remember { mutableStateOf(emptyList<ScreenTapMark>()) }
-    LaunchedEffect(marks){if(marks.isNotEmpty()){delay(ScreenTapMark.LIFE_MS);marks=emptyList()}}
-    var right by remember { mutableStateOf(false) }
+    var grant by remember { mutableStateOf("") }
+    val pad = remember(host, attempt) { ScreenPad() }
+    val scope = rememberCoroutineScope()
+    val feedback = remember { SnackbarHostState() }
 
-    LaunchedEffect(host) {
-        var grant = ""
+    LaunchedEffect(host, attempt) {
+        var token = ""
+        error = ""
         try {
-            withContext(Dispatchers.IO) { grant = host.openScreen() }
-            session = grant
+            withContext(Dispatchers.IO) { token = host.openScreen() }
+            grant = token
             while (isActive) {
+                val started = android.os.SystemClock.elapsedRealtime()
                 frame = withContext(Dispatchers.IO) {
-                    val data = host.frame(grant)
+                    val data = host.frame(token)
                     requireNotNull(BitmapFactory.decodeByteArray(data, 0, data.size)).asImageBitmap()
                 }
-                delay(160)
+                delay((80 - (android.os.SystemClock.elapsedRealtime() - started)).coerceAtLeast(16))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             error = e.message ?: "连接已结束"
         } finally {
-            session = ""
+            grant = ""
             frame = null
-            if (grant.isNotEmpty()) withContext(NonCancellable + Dispatchers.IO) {
-                runCatching { host.input(grant, "close", 0.0, 0.0, "") }
+            if (token.isNotEmpty()) withContext(NonCancellable + Dispatchers.IO) {
+                runCatching { host.input(token, "close", 0.0, 0.0, "") }
             }
         }
     }
-    fun input(action: String, x: Double = 0.0, y: Double = 0.0, value: String = "") {
-        val token = session
-        if (token.isEmpty() || frame == null) return
+
+    fun flush() {
+        val token = grant
+        if (token.isEmpty() || !pad.beginFlush()) return
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { host.input(token, action, x, y, value) }
-                error = ""
-                if (action == "text" && text == value) text = ""
-            } catch (e: Exception) { error = e.message.orEmpty() }
-        }
-    }
-    Row(Modifier.horizontalScroll(rememberScrollState())) {
-        TextButton(onClick = exit) { Text("结束") }
-        TextButton(onClick = { mode = mode.next(); pan = Offset.Zero;zoom=1f }) { Text(when(mode){ScreenScaleMode.Fit->"适应";ScreenScaleMode.Fill->"填充";else->"1:1"}) }
-        TextButton(onClick = { right = !right }) { Text(if (right) "右键" else "左键") }
-        TextButton(onClick = { input("backspace") }) { Text("退格") }
-        TextButton(onClick = { input("enter") }) { Text("回车") }
-    }
-    if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
-    else if (frame == null) Text("正在连接远程桌面…")
-    val image = frame
-    val base = if (image == null) Size.Zero else mode.contentSize(
-        image.width.toFloat() / image.height, room, Size(image.width.toFloat(), image.height.toFloat()))
-    val size=base*zoom
-    val origin = Offset((room.width - size.width) / 2, (room.height - size.height) / 2) + pan
-    fun tap(point:Offset,secondary:Boolean) {
-        if(size.isEmpty())return
-        val x=(point.x-origin.x)/size.width
-        val y=(point.y-origin.y)/size.height
-        if(x in 0f..1f && y in 0f..1f){
-            marks=marks.takeLast(4)+ScreenTapMark(Offset(x,y),secondary)
-            input(if(secondary)"right" else "click",x.toDouble(),y.toDouble())
-        }
-    }
-    Box(Modifier.fillMaxWidth().weight(1f).clipToBounds().background(Color.Black)
-        .onSizeChanged{room=Size(it.width.toFloat(),it.height.toFloat());pan=Offset.Zero;zoom=1f}
-        .pointerInput(origin,size,right,session){detectTapGestures(onLongPress={tap(it,true)},onTap={tap(it,right)})}
-        .pointerInput(base,room){
-            detectTransformGestures { center,delta,factor,_ ->
-                val next=(zoom*factor).coerceIn(1f,5f)
-                val shift=center-room.center
-                val target=pan+delta+(shift-pan)*(1f-next/zoom)
-                val dx=maxOf(0f,(base.width*next-room.width)/2)
-                val dy=maxOf(0f,(base.height*next-room.height)/2)
-                zoom=next
-                pan=Offset(target.x.coerceIn(-dx,dx),target.y.coerceIn(-dy,dy))
+                withContext(Dispatchers.IO) { host.flushScreen(token, pad) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (token != grant) return@launch
+                feedback.currentSnackbarData?.dismiss()
+                feedback.showSnackbar(e.message ?: "输入失败")
             }
-        }){
-        Canvas(Modifier.fillMaxSize()){
-            if(image!=null && !base.isEmpty())drawImage(image,
-                dstOffset=IntOffset(origin.x.roundToInt(),origin.y.roundToInt()),
-                dstSize=IntSize((base.width*zoom).roundToInt(),(base.height*zoom).roundToInt()))
         }
-        if(marks.isNotEmpty())ScreenTapMarks(marks,size.width/density,origin/density,perPointDown=size.height/density)
     }
-    Row {
-        OutlinedTextField(text, { text = it }, Modifier.weight(1f), label = { Text("向电脑输入文字") })
-        TextButton(onClick = { input("text", value = text) }, enabled = text.isNotEmpty() && image != null) { Text("输入") }
+    Box(Modifier.fillMaxWidth().weight(1f)) {
+        val picture = frame
+        if (picture == null) {
+            BackHandler { exit() }
+            Column(Modifier.align(Alignment.Center).verticalScroll(rememberScrollState()).padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (error.isEmpty()) {
+                    CircularProgressIndicator()
+                    Text("正在连接远程桌面…")
+                } else {
+                    Sym("desktopcomputer", 36.dp, Theme.accent)
+                    Text("未连接到远程桌面", style = MaterialTheme.typography.titleLarge)
+                    Text(error)
+                    Button(onClick = { attempt++ }) { Text("重新连接") }
+                }
+                TextButton(onClick = exit) { Text("返回") }
+            }
+        } else {
+            DesktopViewer(picture, pad, ::flush, exit)
+        }
+        SnackbarHost(feedback, Modifier.align(Alignment.TopCenter))
+    }
+}
+
+@Composable
+internal fun DesktopViewer(
+    picture: ImageBitmap, pad: ScreenPad, flush: () -> Unit, exit: () -> Unit,
+) {
+    var pointer by rememberSaveable { mutableStateOf(true) }
+    var mode by rememberSaveable { mutableStateOf(ScreenScaleMode.Fit) }
+    var reset by remember { mutableIntStateOf(0) }
+    var settings by remember { mutableStateOf(false) }
+    var keyboard by remember { mutableStateOf(false) }
+    var collapsed by remember { mutableStateOf(false) }
+    BackHandler {
+        when {
+            keyboard -> keyboard = false
+            collapsed -> collapsed = false
+            else -> exit()
+        }
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                val extra = maxHeight - maxWidth * (picture.height.toFloat() / picture.width)
+                val padHeight = if (pointer && !collapsed && !keyboard && mode == ScreenScaleMode.Fit && extra >= 200.dp)
+                    minOf(extra - 24.dp, maxHeight * 0.48f) else 0.dp
+                DesktopCanvas(picture, pad, mode, pointer, reset, padHeight, flush, Modifier.fillMaxSize())
+                if (padHeight > 0.dp) {
+                    Column(Modifier.align(Alignment.BottomCenter).height(padHeight).widthIn(max = 560.dp)
+                        .fillMaxWidth().padding(horizontal = 12.dp)) {
+                        val ink = Theme.Palette.mutedForeground
+                        Canvas(Modifier.fillMaxWidth().weight(1f)) {
+                            val grid = 16.dp.toPx()
+                            for (i in 1 until (size.width / grid).toInt()) {
+                                for (j in 1 until (size.height / grid).toInt()) {
+                                    drawCircle(ink, 0.9.dp.toPx(), Offset(i * grid, j * grid))
+                                }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("左键" to "click", "右键" to "right").forEach { (title, action) ->
+                                FilledTonalButton(onClick = { pad.key(action, ""); flush() }, modifier = Modifier.weight(1f)) {
+                                    Text(title, color = Theme.Text.primary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (keyboard) {
+                DesktopKeyboard({ keyboard = false }) { action, value ->
+                    pad.key(action, value)
+                    flush()
+                }
+            } else if (!collapsed) {
+                Surface(Modifier.padding(vertical = 8.dp), shape = CircleShape, color = Theme.Surface.cell) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = exit) { Sym("xmark", 18.dp, Theme.Text.primary, contentDescription = "退出远程桌面") }
+                        FilledTonalButton(onClick = { pointer = !pointer }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                            Sym(if (pointer) "cursorarrow" else "hand.point.up.left", 18.dp, Theme.Text.primary)
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (pointer) "指针" else "触控", color = Theme.Text.primary)
+                        }
+                        IconButton(onClick = { keyboard = true }) { Sym("keyboard", 22.dp, Theme.Text.primary, contentDescription = "键盘") }
+                        IconButton(onClick = { settings = true }) { Sym("gearshape", 20.dp, Theme.Text.primary, contentDescription = "画面与手势") }
+                        IconButton(onClick = { collapsed = true }) { Sym("chevron.down", 18.dp, Theme.Text.primary, contentDescription = "收起工具栏") }
+                    }
+                }
+            }
+        }
+        if (collapsed) {
+            FilledTonalIconButton(onClick = { collapsed = false }, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
+                Sym("ellipsis", 20.dp, Theme.Text.primary, contentDescription = "展开工具栏")
+            }
+        }
+    }
+    if (settings) IosSheet(onDismiss = { settings = false }) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("画面与手势", style = MaterialTheme.typography.titleLarge)
+            SegmentedPicker(ScreenScaleMode.entries, mode, { it.title }, { mode = it; reset++; settings = false })
+            TextButton(onClick = { mode = ScreenScaleMode.Fit; reset++; settings = false }) { Text("恢复完整画面") }
+            Text(if (pointer) "指针模式" else "触控模式", style = MaterialTheme.typography.titleMedium)
+            Text(if (pointer) "单指滑动移动指针，轻点任意位置点击指针所在处。" else "轻点画面直接点击，单指滑动平移放大的画面。")
+            Text("双指轻点或单指长按松开可点右键，按住再滑动可拖拽。")
+            Text("双指上下滑动滚动页面，捏合或张开放大缩小。")
+        }
+    }
+}
+
+private val desktopKeys = listOf(
+    Triple("delete.left", "退格", "backspace"), Triple("return", "回车", "enter"),
+    Triple("arrow.left", "向左", "arrow_left"), Triple("arrow.up", "向上", "arrow_up"),
+    Triple("arrow.down", "向下", "arrow_down"), Triple("arrow.right", "向右", "arrow_right")
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DesktopKeyboard(close: () -> Unit, send: (String, String) -> Unit) {
+    val visible = WindowInsets.isImeVisible
+    var opened by remember { mutableStateOf(false) }
+    LaunchedEffect(visible) {
+        if (visible) opened = true else if (opened) close()
+    }
+    Surface(color = Theme.Surface.cell) {
+        Box {
+            AndroidView(factory = ::DesktopKeyReceiver, update = { it.send = send }, modifier = Modifier.size(1.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = close) {
+                    Sym("keyboard.chevron.compact.down", 20.dp, Theme.Text.primary, contentDescription = "收起键盘")
+                }
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { send("escape", "") }) { Text("Esc") }
+                    TextButton(onClick = { send("tab", "") }) { Text("Tab") }
+                    desktopKeys.forEach { (symbol, title, action) ->
+                        IconButton(onClick = { send(action, "") }) {
+                            Sym(symbol, 18.dp, Theme.Text.primary, contentDescription = title)
+                        }
+                    }
+                }
+            }
+        }
     }
 }

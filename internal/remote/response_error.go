@@ -51,6 +51,9 @@ func responseCause(path string, status int, code string) error {
 			return ErrPairingCode
 		}
 	case http.StatusForbidden:
+		if path == "/v1/screen" && code == ErrScreenDisabled.Error() {
+			return ErrScreenDisabled
+		}
 		if code == forbiddenCode {
 			return ErrScope
 		}
@@ -63,6 +66,17 @@ func responseCause(path string, status int, code string) error {
 			return ErrRateLimited
 		}
 	case http.StatusConflict:
+		if path == "/v1/screen" && code == ErrScreenBusy.Error() {
+			return ErrScreenBusy
+		}
+	case http.StatusGone:
+		if path == "/v1/screen" && code == ErrScreenEnded.Error() {
+			return ErrScreenEnded
+		}
+	case http.StatusNotImplemented:
+		if path == "/v1/screen" && code == ErrScreenUnavailable.Error() {
+			return ErrScreenUnavailable
+		}
 	case http.StatusInternalServerError:
 		if path == "/v1/snapshot" && code == shellOverBudgetCode {
 			return wire.ErrShellOverBudget

@@ -2,6 +2,4 @@
 
 package main
 
-import "gcode/internal/remote"
-
-func newSharedScreen(map[string]bool) remote.ScreenService { return nil }
+func newSharedScreen(allowed map[string]bool) *sharedScreen { return &sharedScreen{allowed: allowed} }

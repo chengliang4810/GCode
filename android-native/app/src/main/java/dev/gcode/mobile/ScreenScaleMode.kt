@@ -10,36 +10,8 @@ private fun screenStageFit(aspect: Float, room: Size): Size {
 }
 
 /** How the remote desktop picture is scaled inside the stage's room. */
-enum class ScreenScaleMode(
-    val key: String,
-    val title: String,
-    val hint: String,
-    val symbol: String?,
-) {
-    Fit(
-        key = "fit",
-        title = "Fit",
-        hint = "Show the entire screen without cropping.",
-        symbol = "aspectratio",
-    ),
-    Fill(
-        key = "fill",
-        title = "Fill",
-        hint = "Fill the screen edge to edge; drag to pan cropped edges.",
-        symbol = "arrow.up.left.and.arrow.down.right",
-    ),
-    Original(
-        key = "original",
-        title = "1:1",
-        hint = "Show desktop pixels at native 1:1 scale; drag to pan.",
-        symbol = null,
-    );
-
-    fun next(): ScreenScaleMode = when (this) {
-        Fit -> Fill
-        Fill -> Original
-        Original -> Fit
-    }
+enum class ScreenScaleMode(val title: String) {
+    Fit("适应"), Fill("填充"), Original("1:1");
 
     /** Base picture size at `zoom.scale == 1f` inside [room] (dp). Always
      *  preserves [aspect] so both JPEG stills and WebRTC video fill the

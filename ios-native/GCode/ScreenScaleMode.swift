@@ -5,43 +5,15 @@ enum ScreenScaleMode: String, CaseIterable, Identifiable, Sendable {
     case fill
     case original
 
-    static let key = "screen.scaleMode"
-
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .fit: String(localized: "Fit")
-        case .fill: String(localized: "Fill")
-        case .original: String(localized: "1:1")
+        case .fit: "适应"
+        case .fill: "填充"
+        case .original: "1:1"
         }
     }
-
-    var hint: String {
-        switch self {
-        case .fit: String(localized: "Show the entire screen without cropping.")
-        case .fill: String(localized: "Fill the screen edge to edge; drag to pan cropped edges.")
-        case .original: String(localized: "Show desktop pixels at native 1:1 scale; drag to pan.")
-        }
-    }
-
-    /// SF Symbol for the compact top-bar button; nil for 1:1 which draws "1:1".
-    var symbol: String? {
-        switch self {
-        case .fit: "aspectratio"
-        case .fill: "arrow.up.left.and.arrow.down.right"
-        case .original: nil
-        }
-    }
-
-    var next: ScreenScaleMode {
-        switch self {
-        case .fit: .fill
-        case .fill: .original
-        case .original: .fit
-        }
-    }
-
     /// Base picture size at `zoom.scale == 1` inside `room` (points).
     /// Always preserves `aspect` so both JPEG stills and WebRTC video layers
     /// fill the picture box edge to edge without distortion or inner bars.
