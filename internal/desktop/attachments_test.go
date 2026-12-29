@@ -1,8 +1,11 @@
 package desktop
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,129 +25,189 @@ import (
 
 func TestClipboardFilesReachModelThroughRealCore(t *testing.T) {
 	for _, surface := range []string{"canvas", "primary", "side"} {
-		t.Run(surface, func(t *testing.T) {
-			requests := make(chan string, 4)
-			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				var request struct {
-					Messages []struct {
-						Role    string `json:"role"`
-						Content string `json:"content"`
-					} `json:"messages"`
-				}
-				if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-					t.Error(err)
-				}
-				for _, message := range request.Messages {
-					if message.Role == "user" {
-						requests <- message.Content
-					}
-				}
-				w.Header().Set("Content-Type", "text/event-stream")
-				fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Files received.\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
-			}))
-			defer provider.Close()
-			store, err := storage.Open(storage.Options{Home: t.TempDir()})
-			if err != nil {
-				t.Fatal(err)
+		for _, mode := range []string{"plain", "skill"} {
+			t.Run(surface+"/"+mode, func(t *testing.T) {
+				testClipboardFilesReachModel(t, surface, mode == "skill")
+			})
+		}
+	}
+}
+
+func testClipboardFilesReachModel(t *testing.T, surface string, withSkill bool) {
+	home := initDesktopRepo(t)
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	if withSkill {
+		dir := filepath.Join(home, ".agents", "skills", "paste-check")
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		body := "---\nname: paste-check\ndescription: Check file reference visibility.\n---\nNo actions."
+		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	requests := make(chan []byte, 1)
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+		}
+		select {
+		case requests <- data:
+		default:
+			t.Error("unexpected extra model request")
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Files received.\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer provider.Close()
+	store, err := storage.Open(storage.Options{Home: home})
+	if err != nil {
+		t.Fatal(err)
+	}
+	core, err := gcodehost.Open(gcodehost.Options{Storage: store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer core.Close()
+	snapshot, err := core.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := snapshot.Settings
+	settings.General.Language = "en"
+	settings.General.ThreadNamingModel = "first-message"
+	config := model.Provider{ID: "files", Name: "Files fixture", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "test"}}}
+	for _, command := range []contracts.Operation{
+		contracts.UpdateSettings{Settings: &settings},
+		contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}},
+		contracts.CreateSession{Name: "Attachment conversation"},
+	} {
+		if err := command.Apply(t.Context(), core); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snapshot, err = core.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mainID := snapshot.Sessions[0].ID
+	if surface == "side" {
+		if err := core.ForkSession(t.Context(), contracts.ForkSession{Action: contracts.ForkSideChat, SessionID: mainID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, err := New(core)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	a.modelID = "files/test"
+	label := "Message"
+	if surface != "canvas" {
+		a.selectSession(mainID)
+	}
+	var side *sideComposerState
+	if surface == "side" {
+		child := a.state.Sessions[0]
+		a.workspace.OpenSession(child.ID)
+		side = a.sideComposer(child.ID)
+		side.modelID = "files/test"
+		label = "Message to " + child.Title
+		a.draft = "Keep the central draft"
+	}
+	tt := ui.NewTester(a.View, 1320, 880)
+	if err := tt.Click(label); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("Inspect the files")
+	directory := t.TempDir()
+	var sources []string
+	for _, name := range []string{"报告 空格.pdf", "sheet.xlsx", "large.apk"} {
+		path := filepath.Join(directory, name)
+		if err := os.WriteFile(path, []byte("BINARY_PAYLOAD\x00\xff"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		sources = append(sources, path)
+	}
+	if err := os.Truncate(sources[2], contracts.MaxAttachmentBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	data, err := transfer.FileData(sources...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tt.SetClipboardData(data)
+	tt.Command("paste")
+	items, draft := a.attachments, a.draft
+	if side != nil {
+		items, draft = side.Attachments, side.Draft
+		if len(a.attachments) != 0 || a.draft != "Keep the central draft" {
+			t.Fatal("side paste changed the central composer")
+		}
+	}
+	if len(items) != 3 || draft != "Inspect the files" {
+		t.Fatalf("file paste lost attachments or draft: %+v, %q, %s", items, draft, a.errorText)
+	}
+	for index, item := range items {
+		if item.LocalPath != sources[index] || item.AssetRef != "" || !tt.HasText(item.Name) {
+			t.Fatalf("composer did not show the local reference: %+v", item)
+		}
+	}
+	tt.Key(0, ui.KeyEnter)
+	select {
+	case data := <-requests:
+		checkClipboardFileRequest(t, data, draft, sources, withSkill)
+	case <-time.After(5 * time.Second):
+		t.Fatal("paste/send did not reach model")
+	}
+}
+
+func checkClipboardFileRequest(t *testing.T, data []byte, draft string, sources []string, withSkill bool) {
+	t.Helper()
+	marker := base64.StdEncoding.EncodeToString([]byte("BINARY_PAYLOAD\x00"))
+	if bytes.Contains(data, []byte("BINARY_PAYLOAD")) || bytes.Contains(data, []byte(marker)) {
+		t.Fatal("file contents appeared in the model request")
+	}
+	var request struct {
+		Messages []struct{ Role, Content string }
+	}
+	if err := json.Unmarshal(data, &request); err != nil {
+		t.Fatal(err)
+	}
+	var users, originals, reminders int
+	for _, message := range request.Messages {
+		if strings.Contains(message.Content, "BINARY_PAYLOAD") || strings.Contains(message.Content, marker) {
+			t.Fatal("encoded file contents appeared in a model message")
+		}
+		if message.Role != "user" {
+			continue
+		}
+		users++
+		if strings.Contains(message.Content, "<available_skills>") {
+			reminders++
+			if !strings.Contains(message.Content, "<name>paste-check</name>") {
+				t.Error("skill reminder did not contain the isolated test skill")
 			}
-			core, err := gcodehost.Open(gcodehost.Options{Storage: store})
-			if err != nil {
-				t.Fatal(err)
+		}
+		line, _, _ := strings.Cut(message.Content, "\n")
+		if line != draft {
+			continue
+		}
+		originals++
+		if strings.Count(message.Content, "<attachment ") != len(sources) {
+			t.Errorf("expected %d file references in the original input", len(sources))
+		}
+		for i, path := range sources {
+			ref := fmt.Sprintf("<attachment name=%q path=%q />", filepath.Base(path), path)
+			if strings.Count(message.Content, ref) != 1 {
+				t.Errorf("missing or repeated name/path pair for file %d", i+1)
 			}
-			defer core.Close()
-			snapshot, _ := core.Snapshot(t.Context())
-			settings := snapshot.Settings
-			settings.General.Language = "en"
-			settings.General.ThreadNamingModel = "first-message"
-			config := model.Provider{ID: "files", Name: "Files fixture", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "test"}}}
-			for _, command := range []contracts.Operation{
-				contracts.UpdateSettings{Settings: &settings},
-				contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}},
-				contracts.CreateSession{Name: "Attachment conversation"},
-			} {
-				if err := command.Apply(t.Context(), core); err != nil {
-					t.Fatal(err)
-				}
-			}
-			snapshot, _ = core.Snapshot(t.Context())
-			mainID := snapshot.Sessions[0].ID
-			if surface == "side" {
-				if err := core.ForkSession(t.Context(), contracts.ForkSession{Action: contracts.ForkSideChat, SessionID: mainID}); err != nil {
-					t.Fatal(err)
-				}
-			}
-			a, err := New(core)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer a.Close()
-			a.modelID = "files/test"
-			label := "Message"
-			if surface != "canvas" {
-				a.selectSession(mainID)
-			}
-			var side *sideComposerState
-			if surface == "side" {
-				child := a.state.Sessions[0]
-				a.workspace.OpenSession(child.ID)
-				side = a.sideComposer(child.ID)
-				side.modelID = "files/test"
-				label = "Message to " + child.Title
-				a.draft = "Keep the central draft"
-			}
-			tt := ui.NewTester(a.View, 1320, 880)
-			if err := tt.Click(label); err != nil {
-				t.Fatal(err)
-			}
-			tt.Type("Inspect the files")
-			directory := t.TempDir()
-			var sources []string
-			for _, name := range []string{"报告 空格.pdf", "sheet.xlsx", "large.apk"} {
-				path := filepath.Join(directory, name)
-				if err := os.WriteFile(path, []byte("BINARY_PAYLOAD\x00\xff"), 0600); err != nil {
-					t.Fatal(err)
-				}
-				sources = append(sources, path)
-			}
-			if err := os.Truncate(sources[2], contracts.MaxAttachmentBytes+1); err != nil {
-				t.Fatal(err)
-			}
-			data, err := transfer.FileData(sources...)
-			if err != nil {
-				t.Fatal(err)
-			}
-			tt.SetClipboardData(data)
-			tt.Command("paste")
-			items, draft := a.attachments, a.draft
-			if side != nil {
-				items, draft = side.Attachments, side.Draft
-				if len(a.attachments) != 0 || a.draft != "Keep the central draft" {
-					t.Fatal("side paste changed the central composer")
-				}
-			}
-			if len(items) != 3 || draft != "Inspect the files" {
-				t.Fatalf("file paste lost attachments or draft: %+v, %q, %s", items, draft, a.errorText)
-			}
-			for index, item := range items {
-				if item.LocalPath != sources[index] || item.AssetRef != "" || !tt.HasText(item.Name) {
-					t.Fatalf("composer did not show the local reference: %+v", item)
-				}
-			}
-			tt.Key(0, ui.KeyEnter)
-			select {
-			case prompt := <-requests:
-				if !strings.HasPrefix(prompt, "Inspect the files") || strings.Contains(prompt, "BINARY_PAYLOAD") {
-					t.Fatalf("unexpected model prompt: %q", prompt)
-				}
-				for index, item := range items {
-					if !strings.Contains(prompt, fmt.Sprintf("name=%q path=%q", item.Name, sources[index])) {
-						t.Fatalf("model did not receive the host path for %q: %q", item.Name, prompt)
-					}
-				}
-			case <-time.After(5 * time.Second):
-				t.Fatalf("paste/send did not reach model: %s", a.errorText)
-			}
-		})
+		}
+	}
+	if originals != 1 || (withSkill && reminders != 1) || (!withSkill && reminders != 0) {
+		t.Fatalf("user messages=%d, originals=%d, reminders=%d, skill enabled=%t", users, originals, reminders, withSkill)
 	}
 }
 
