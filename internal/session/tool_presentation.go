@@ -1,16 +1,19 @@
 package session
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"net/url"
+	"strings"
+	"time"
+
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/htmlrender"
 	"gcode/internal/model"
 	"gcode/internal/session/delegation"
 	"gcode/internal/session/progress"
-	"net/url"
-	"strings"
-	"time"
 )
 
 // NewToolCall projects model input once, before local or remote publication.
@@ -278,6 +281,11 @@ func FinishTool(message *contracts.Message, event agent.ToolEnded, at time.Time,
 			tool.Output = event.Output
 		}
 		tool.FinishedAt = &at
+		if tool.IsQuestion() && errors.Is(event.Err, context.Canceled) {
+			tool.Status = "interrupted"
+			tool.IsError = false
+			return true
+		}
 		tool.IsError = event.Err != nil
 		tool.Status = "completed"
 		if len(changes) > 0 && (tool.Kind == contracts.ToolWriteFile || tool.Kind == contracts.ToolEditFile) {

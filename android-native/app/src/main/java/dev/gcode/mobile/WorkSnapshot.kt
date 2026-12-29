@@ -38,6 +38,11 @@ internal fun List<JSONObject>.swipeTarget(id: String, project: String, left: Boo
     return ids.getOrNull(if (left) index - 1 else index + 1)
 }
 
+internal fun JSONObject.pendingQuestion(id: String): JSONObject? =
+    optJSONObject("Question")?.takeIf {
+        id.isNotEmpty() && optString("SessionID") == id && it.optString("id").isNotBlank()
+    }
+
 internal fun JSONObject.answerTargets(id: String) =
     if (id.isNotEmpty() && optString("SessionID") == id) rows("AnswerTargets") else emptyList()
 

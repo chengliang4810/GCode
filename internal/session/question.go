@@ -20,6 +20,10 @@ func Ask(message *contracts.Message, index int, id string, pages []contracts.Que
 	return pending
 }
 
+func (x *Execution) WaitingForQuestion(id string) bool {
+	return x != nil && x.Question != nil && x.Question.id == id && x.CheckTarget(x.ID) == nil
+}
+
 func (q *Question) Wait(ctx context.Context) ([]contracts.QuestionAnswer, error) {
 	select {
 	case <-ctx.Done():

@@ -536,15 +536,25 @@ private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<Hos
                 }
             }
         }
-        val question = snapshot.optJSONObject("Question")?.takeIf { snapshot.optString("SessionID") == id }
+        val question = snapshot.pendingQuestion(id)
         if (question != null) {
-            QuestionForm(question, busy) { answers ->
+            val questionID = question.getString("id")
+            fun submit(action: () -> Unit) {
+                if (busy || offline) return
                 busy = true
                 tasks.launch {
-                    try { withContext(Dispatchers.IO) { host.answer(id, question.getString("id"), answers) } }
-                    catch (e: Exception) { error = e.message.orEmpty() }
-                    finally { busy = false }
+                    try {
+                        withContext(Dispatchers.IO) { action() }
+                        if (currentPage === page) error = ""
+                    } catch (e: Exception) {
+                        if (currentPage === page) error = e.message.orEmpty()
+                    } finally { busy = false }
                 }
+            }
+            key(questionID) {
+                QuestionForm(question, busy || offline,
+                    stop = { target -> submit { host.stop(id, target, questionID) } },
+                    answer = { answers -> submit { host.answer(id, questionID, answers) } })
             }
             return@Column
         }
@@ -587,7 +597,7 @@ private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<Hos
                 colors = IconButtonDefaults.iconButtonColors(contentColor = if (stop) Theme.Text.primary else Theme.accent),
                 modifier=Modifier.size(ComposerBarLayout.actionSize).sendRippleSource(ripple),
                 enabled = !busy && !offline && (id.isNotEmpty() || selectedModel.isNotEmpty()) &&
-                    (stop || !readingFile && (draft.isNotBlank() || file != null)), onClick = {
+                    (if (stop) runID.isNotEmpty() else !readingFile && (draft.isNotBlank() || file != null)), onClick = {
                 if (busy || !stop && readingFile) return@IconButton
                 if(!stop)ripple.fire()
                 busy = true
@@ -595,7 +605,7 @@ private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<Hos
                     var operation = retry
                     try {
                         if (stop) {
-                            withContext(Dispatchers.IO) { host.stop(id, runID) }
+                            withContext(Dispatchers.IO) { host.stop(id, runID, "") }
                         } else {
                             val send = retry ?: withContext(Dispatchers.IO) {
                                 val attachment = intent.attachment
@@ -658,33 +668,44 @@ internal fun Choice(label: String, rows: List<JSONObject>, selected: String, ico
 }
 
 @Composable
-private fun QuestionForm(question: JSONObject, busy: Boolean, answer: (String) -> Unit) {
+private fun QuestionForm(question: JSONObject, disabled: Boolean, stop: (String) -> Unit, answer: (String) -> Unit) {
     val pages = question.rows("pages")
-    val selected = remember(question.getString("id")) { mutableStateMapOf<Int, Set<String>>() }
-    val notes = remember(question.getString("id")) { mutableStateMapOf<Int, String>() }
-    Column(Modifier.heightIn(max = 310.dp).verticalScroll(rememberScrollState())) {
-        pages.forEachIndexed { i, page ->
-            Text(page.getString("question"))
-            page.rows("options").forEach { option ->
-                val label = option.getString("label")
-                val picks = selected[i].orEmpty()
-                FilterChip(selected = label in picks, onClick = {
-                    selected[i] = when {
-                        label in picks -> picks - label
-                        page.optBoolean("multiSelect") -> picks + label
-                        else -> setOf(label)
-                    }
-                }, label = { Text(label) })
-            }
-            OutlinedTextField(notes[i].orEmpty(), { notes[i] = it }, label = { Text("补充回答") })
-        }
-        Button(enabled = !busy && pages.indices.all { !selected[it].isNullOrEmpty() || !notes[it].isNullOrBlank() },
-            onClick = {
-                val values = JSONArray()
-                pages.indices.forEach { i ->
-                    values.put(JSONObject().put("options", JSONArray(selected[i].orEmpty())).put("text", notes[i].orEmpty()))
+    val selected = remember { mutableStateMapOf<Int, Set<String>>() }
+    val notes = remember { mutableStateMapOf<Int, String>() }
+    Column(Modifier.heightIn(max = 310.dp)) {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+            pages.forEachIndexed { i, page ->
+                Text(page.getString("question"))
+                page.rows("options").forEach { option ->
+                    val label = option.getString("label")
+                    val picks = selected[i].orEmpty()
+                    FilterChip(selected = label in picks, onClick = {
+                        selected[i] = when {
+                            label in picks -> picks - label
+                            page.optBoolean("multiSelect") -> picks + label
+                            else -> setOf(label)
+                        }
+                    }, label = { Text(label) })
                 }
-                answer(values.toString())
-            }) { Text("提交回答") }
+                OutlinedTextField(notes[i].orEmpty(), { notes[i] = it }, label = { Text("补充回答") })
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+            val stopRunID = question.optString("stopRunId")
+            if (stopRunID.isNotBlank()) {
+                IconButton(enabled = !disabled, onClick = { stop(stopRunID) }) {
+                    Sym("stop.circle.fill", 32.dp, contentDescription = "停止当前任务")
+                }
+            }
+            Button(enabled = !disabled && pages.indices.all { !selected[it].isNullOrEmpty() || !notes[it].isNullOrBlank() },
+                onClick = {
+                    val values = JSONArray()
+                    pages.indices.forEach { i ->
+                        values.put(JSONObject().put("options", JSONArray(selected[i].orEmpty())).put("text", notes[i].orEmpty()))
+                    }
+                    answer(values.toString())
+                }) { Text("提交回答") }
+        }
     }
 }

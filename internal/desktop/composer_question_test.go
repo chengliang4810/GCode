@@ -262,7 +262,11 @@ func TestQuestionComposerTextOverrideFailureAndSessionIsolation(t *testing.T) {
 
 func TestQuestionComposerPassiveHistoryAndStoppedRun(t *testing.T) {
 	app := pagedQuestionApp(t)
-	desktopExecute(t, app.service, contracts.StopMessage{SessionID: app.sessionID, RunID: contracts.ActiveRunID(app.state, app.sessionID)})
+	q := app.pendingQuestionRequest(app.sessionID)
+	if q == nil {
+		t.Fatal("no question to stop")
+	}
+	desktopExecute(t, app.service, contracts.StopMessage{SessionID: app.sessionID, RunID: contracts.ActiveRunID(app.state, app.sessionID), QuestionID: q.ID})
 	app.apply(awaitDesktopSnapshot(t, app.service, app.sessionID, func(s contracts.Snapshot) bool {
 		for _, session := range s.Sessions {
 			if session.ID == app.sessionID {
@@ -279,6 +283,9 @@ func TestQuestionComposerPassiveHistoryAndStoppedRun(t *testing.T) {
 		if _, translated := tt.Find("消息"); !translated {
 			t.Fatal("a stopped question prevented further messages")
 		}
+	}
+	if tt.HasText("context canceled") {
+		t.Fatal("stopping a question produced a tool failure")
 	}
 	if tt.HasText("Which approach?") || tt.HasText("Approach A") {
 		t.Fatal("passive history still includes the complete question")

@@ -296,6 +296,7 @@ jobs:
           trap 'rm -f "$HOME/.android/debug.keystore"' EXIT
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
           unset ANDROID_KEYSTORE_BASE64
+          make mobile-check
           go install golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
           mkdir -p android-native/app/libs build/mobile/android
           gomobile bind -target=android/arm64 -androidapi 28 -o android-native/app/libs/hostkit.aar ./hostkit

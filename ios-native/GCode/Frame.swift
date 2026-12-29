@@ -88,6 +88,7 @@ struct Prompt: Decodable {
         let multiSelect: Bool
     }
     let id: String
+    let stopRunId: String?
     let pages: [Page]
 }
 
@@ -116,6 +117,11 @@ extension Frame {
         guard let index = ids.firstIndex(of: id) else { return nil }
         if left { return index == 0 ? "" : ids[index - 1] }
         return index + 1 < ids.count ? ids[index + 1] : nil
+    }
+
+    func pendingQuestion(in id: String) -> Prompt? {
+        guard !id.isEmpty, SessionID == id, let prompt = Question, !prompt.id.isEmpty else { return nil }
+        return prompt
     }
 
     func answerTargets(in id: String) -> [Entry] {

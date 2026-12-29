@@ -4,6 +4,18 @@ import org.json.JSONObject
 import org.junit.Test
 
 class WorkCommandsTest {
+    @Test fun onlyTheSelectedQuestionCarriesItsOwnStopTarget() {
+        val frame = JSONObject("""{"SessionID":"a","Question":{"id":"q","stopRunId":"first","pages":[]}}""")
+        check(frame.pendingQuestion("a")?.getString("stopRunId") == "first")
+        check(frame.pendingQuestion("b") == null)
+        check(frame.pendingQuestion("") == null)
+        frame.getJSONObject("Question").remove("stopRunId")
+        check(frame.pendingQuestion("a")?.optString("stopRunId") == "")
+        check(frame.pendingQuestion("a")?.getString("id") == "q")
+        frame.remove("Question")
+        check(frame.pendingQuestion("a") == null)
+    }
+
     @Test fun projectionAndPermission() {
         val state = JSONObject("""
             {

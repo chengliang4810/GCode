@@ -76,7 +76,7 @@ func (e *Host) AnswerQuestion(ctx context.Context, command contracts.AnswerQuest
 	sessionID := command.SessionID
 	run := e.runs[sessionID]
 	at := e.state.SessionIndex(sessionID)
-	if run == nil || run.Question == nil || at < 0 || e.state.Sessions[at].Status != contracts.AwaitingInput {
+	if !run.WaitingForQuestion(command.ID) || at < 0 || e.state.Sessions[at].Status != contracts.AwaitingInput {
 		return contracts.ErrQuestionClosed
 	}
 	answers := contracts.CloneQuestionAnswers(command.QuestionAnswers)

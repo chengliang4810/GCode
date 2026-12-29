@@ -526,17 +526,28 @@ struct Chat: View {
                     }.padding(.horizontal, Theme.Spacing.gutter)
                 }.buttonStyle(.bordered)
             }
-            if host.frame?.SessionID == id, let question = host.frame?.Question {
-                QuestionForm(prompt: question) { answers in
+            if let question = host.frame?.pendingQuestion(in: id) {
+                QuestionForm(prompt: question) { decision in
+                    guard !pending, host.frame?.Offline == false else { return }
                     let target = id, connection = client
+                    pending = true
                     Task {
+                        defer { pending = false }
                         do {
                             try await Task.detached {
-                                try connection.answer(target, questionID: question.id, answers: answers)
+                                switch decision {
+                                case .answer(let answers):
+                                    try connection.answer(target, questionID: question.id, answers: answers)
+                                case .stop(let runID):
+                                    try connection.stop(target, runID: runID, questionID: question.id)
+                                }
                             }.value
-                        } catch { host.problem = error.localizedDescription }
+                            if host.client === connection { host.problem = "" }
+                        } catch {
+                            if host.client === connection { host.problem = error.localizedDescription }
+                        }
                     }
-                }.id(question.id)
+                }.id(question.id).disabled(pending || host.frame?.Offline != false)
             } else if host.frame?.canCompose(id) == true {
                 composer
             }
@@ -632,7 +643,7 @@ struct Chat: View {
             var operation = previous
             do {
                 if stop {
-                    try await Task.detached { try connection.stop(sent.session, runID: runID) }.value
+                    try await Task.detached { try connection.stop(sent.session, runID: runID, questionID: "") }.value
                 } else {
                     if operation == nil {
                         let command: HostkitSubmission? = try await Task.detached {
@@ -699,7 +710,7 @@ struct Chat: View {
                 .buttonStyle(ComposerPressStyle())
                 .accessibilityLabel(stop ? "停止" : retry != nil ? "核对并重试发送" : "发送")
                 .disabled(pending || host.frame?.Offline == true || (id.isEmpty && selectedModel.isEmpty) ||
-                          (!stop && (readingFile || (input.draft.isEmpty && input.attachment == nil))))
+                          (stop ? session?.RunID?.isEmpty != false : readingFile || (input.draft.isEmpty && input.attachment == nil)))
             }
             .modifier(ComposerSurface(focused: editing))
         }
@@ -710,33 +721,52 @@ struct Chat: View {
 }
 
 struct QuestionForm: View {
+    enum Decision {
+        case answer(String)
+        case stop(String)
+    }
+
     let prompt: Prompt
-    let answer: (String) -> Void
+    let submit: (Decision) -> Void
     @State private var selected: [Int: Set<String>] = [:]
     @State private var notes: [Int: String] = [:]
     var body: some View {
-        ScrollView {
-            ForEach(prompt.pages.indices, id: \.self) { i in
-                let page = prompt.pages[i]
-                Text(page.question)
-                ForEach(page.options ?? [], id: \.label) { option in
-                    let label = option.label
-                    let choices = selected[i] ?? []
-                    Button((choices.contains(label) ? "✓ " : "") + label) {
-                        if choices.contains(label) { selected[i] = choices.subtracting([label]) }
-                        else { selected[i] = page.multiSelect ? choices.union([label]) : [label] }
+        VStack {
+            ScrollView {
+                ForEach(prompt.pages.indices, id: \.self) { i in
+                    let page = prompt.pages[i]
+                    Text(page.question)
+                    ForEach(page.options ?? [], id: \.label) { option in
+                        let label = option.label
+                        let choices = selected[i] ?? []
+                        Button((choices.contains(label) ? "✓ " : "") + label) {
+                            if choices.contains(label) { selected[i] = choices.subtracting([label]) }
+                            else { selected[i] = page.multiSelect ? choices.union([label]) : [label] }
+                        }
                     }
+                    TextField("补充回答", text: Binding(get: { notes[i] ?? "" }, set: { notes[i] = $0 }))
                 }
-                TextField("补充回答", text: Binding(get: { notes[i] ?? "" }, set: { notes[i] = $0 }))
             }
-            Button("提交回答") {
-                let payload: [[String: Any]] = prompt.pages.indices.map {
-                    ["options": Array(selected[$0] ?? []), "text": notes[$0] ?? ""]
+            HStack {
+                if let runID = prompt.stopRunId, !runID.isEmpty {
+                    Button { submit(.stop(runID)) } label: {
+                        Image(systemName: "stop.circle.fill")
+                            .font(.system(size: 30, weight: .medium))
+                            .foregroundStyle(Theme.Text.primary)
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .buttonStyle(ComposerPressStyle())
+                    .accessibilityLabel("停止当前任务")
                 }
-                if let data = try? JSONSerialization.data(withJSONObject: payload) {
-                    answer(String(decoding: data, as: UTF8.self))
-                }
-            }.disabled(prompt.pages.indices.contains { (selected[$0] ?? []).isEmpty && (notes[$0] ?? "").isEmpty })
+                Button("提交回答") {
+                    let payload: [[String: Any]] = prompt.pages.indices.map {
+                        ["options": Array(selected[$0] ?? []), "text": notes[$0] ?? ""]
+                    }
+                    if let data = try? JSONSerialization.data(withJSONObject: payload) {
+                        submit(.answer(String(decoding: data, as: UTF8.self)))
+                    }
+                }.disabled(prompt.pages.indices.contains { (selected[$0] ?? []).isEmpty && (notes[$0] ?? "").isEmpty })
+            }
         }.padding().frame(maxHeight: 300)
     }
 }

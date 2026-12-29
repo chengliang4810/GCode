@@ -64,6 +64,8 @@ func (w *projectionWriter) snapshot(r *http.Request, epoch, offer string, event 
 	return tag, check, nil
 }
 
+const deviceScopeHeader = "X-GCode-Device-Scope"
+
 func (s Server) eventHandler(streamID string, receipts *receiptHub) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		revoked, active := s.deviceRevocation(r)
@@ -98,9 +100,10 @@ func (s Server) eventHandler(streamID string, receipts *receiptHub) http.Handler
 		}
 		receiptFrames, stopReceipts := receipts.subscribe(sessionIDs)
 		defer stopReceipts()
-		id := requestDevice(r).ID
-		s.Devices.trackStream(id, 1)
-		defer s.Devices.trackStream(id, -1)
+		device := requestDevice(r)
+		w.Header().Set(deviceScopeHeader, string(device.Scope))
+		s.Devices.trackStream(device.ID, 1)
+		defer s.Devices.trackStream(device.ID, -1)
 		s.writeEvents(w, r, streamID, revoked, stream, receiptFrames)
 	}
 }

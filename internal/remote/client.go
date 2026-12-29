@@ -36,10 +36,11 @@ type Client struct {
 	// snapshot plus every patch applied since. The host still owns the truth;
 	// the mirror exists so a subscriber reads typed state instead of replaying
 	// frames itself.
-	localMu  sync.Mutex
-	local    contracts.Snapshot
-	localTag string
-	epoch    string
+	localMu     sync.Mutex
+	local       contracts.Snapshot
+	localTag    string
+	deviceScope hostauth.Scope
+	epoch       string
 	// wake ends a reconnect wait early. It is armed by a caller that has just
 	// seen the network come back or the app return to the screen; the wait it
 	// interrupts was sized for a host that stays down.
@@ -394,6 +395,14 @@ func (c *Client) LocalSnapshot() contracts.Snapshot {
 	c.localMu.Lock()
 	defer c.localMu.Unlock()
 	return contracts.CloneSnapshot(c.local)
+}
+
+// DeviceScope is the permission on the last authenticated event stream.
+// The host still authorizes every command.
+func (c *Client) DeviceScope() hostauth.Scope {
+	c.localMu.Lock()
+	defer c.localMu.Unlock()
+	return c.deviceScope
 }
 
 // SnapshotRevision reports the revision of the client's mirror without copying
@@ -784,6 +793,9 @@ func (c *Client) openEventStream(ctx context.Context, path string, cursor eventC
 			return nil, err
 		}
 	}
+	c.localMu.Lock()
+	c.deviceScope = hostauth.Scope(response.Header.Get(deviceScopeHeader))
+	c.localMu.Unlock()
 	body := eventReadBody{ReadCloser: response.Body, cancel: cancel, idle: idle}
 	return &clientEventStream{ReadCloser: body, offered: cursor, start: start, epoch: response.Header.Get(streamEpochHeader), cached: cached}, nil
 }

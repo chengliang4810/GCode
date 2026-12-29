@@ -19,6 +19,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/host"
+	"gcode/internal/hostauth"
 	"gcode/internal/model"
 	"gcode/internal/remote"
 	"gcode/internal/storage"
@@ -394,8 +395,8 @@ func TestMobileProjectCatalogAndSessionScope(t *testing.T) {
 	question := clientView(version, func(v view) bool {
 		return v.Question != nil || !slices.ContainsFunc(v.Sessions, func(r sessionRow) bool { return r.ID == child && r.Status == string(contracts.Working) })
 	})
-	if question.Question == nil {
-		t.Fatalf("managed question missing: %+v", question.Messages)
+	if question.Question == nil || question.Question.StopRunID != "" {
+		t.Fatal("a managed question must allow answers without exposing a stop action")
 	}
 	blocked(child, "", "")
 	must(phone.Answer(child, question.Question.ID, `[{"options":["Yes"]}]`))
@@ -589,7 +590,7 @@ func TestMobileSendSettledRejection(t *testing.T) {
 func TestMobileSteeringIsBoundBeforePreparingAttachments(t *testing.T) {
 	state := contracts.Snapshot{Sessions: []contracts.Session{{ID: "s", Status: contracts.Working}}, Runs: []contracts.Run{{SessionID: "s", ID: "first", Status: contracts.RunStatusRunning}}}
 	var frame view
-	if err := json.Unmarshal([]byte(project(state, "s", false, false)), &frame); err != nil {
+	if err := json.Unmarshal([]byte(project(state, "s", hostauth.Control, false, false)), &frame); err != nil {
 		t.Fatal(err)
 	}
 	runID := frame.Sessions[0].RunID
@@ -609,6 +610,33 @@ func TestMobileSteeringIsBoundBeforePreparingAttachments(t *testing.T) {
 		}
 		if _, err := prepareCommand(state, "s", "", "", "correct", contracts.DeliverySteer, runID); !errors.Is(err, contracts.ErrRunChanged) {
 			t.Fatalf("expired steering accepted when busy=%v: %v", busy, err)
+		}
+	}
+}
+
+func TestMobileQuestionStopRequiresSelectedLiveControl(t *testing.T) {
+	state := contracts.Snapshot{
+		Sessions: []contracts.Session{{ID: "one", Status: contracts.AwaitingInput}},
+		Runs:     []contracts.Run{{ID: "run", SessionID: "one", Status: contracts.RunStatusRunning}},
+		Messages: map[string][]contracts.Message{"one": {{ID: "m", Role: "assistant", SessionID: "one", TurnID: "run", Blocks: []contracts.Block{{
+			Kind: "question", Question: &contracts.Question{ID: "q", Pages: []contracts.QuestionPage{{Question: "Proceed?"}}},
+		}}}}},
+	}
+	for _, tc := range []struct {
+		scope           hostauth.Scope
+		offline, answer bool
+		stop            string
+	}{
+		{hostauth.Control, false, true, "run"}, {hostauth.Admin, false, true, "run"},
+		{hostauth.Control, true, true, ""}, {hostauth.Read, false, false, ""}, {"", false, false, ""},
+	} {
+		var frame view
+		if err := json.Unmarshal([]byte(project(state, "one", tc.scope, tc.offline, false)), &frame); err != nil {
+			t.Fatal(err)
+		}
+		if len(frame.Messages) != 1 || frame.Messages[0].Text != "Proceed?" || (frame.Question != nil) != tc.answer ||
+			frame.Question != nil && (frame.Question.StopRunID != tc.stop || frame.Question.ID != "q") || frame.Sessions[0].CanSend != tc.answer {
+			t.Fatalf("invalid prompt actions for %+v: %+v", tc, frame)
 		}
 	}
 }

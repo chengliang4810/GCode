@@ -5,6 +5,7 @@ import (
 	"errors"
 	"gcode/internal/contracts"
 	"gcode/internal/i18n"
+	"gcode/internal/i18n/service"
 	localize "gcode/internal/i18n/view"
 	"gcode/internal/transcript"
 	"github.com/egoist/mygo"
@@ -81,7 +82,7 @@ func (a *App) serviceError(err error) string {
 	if err == nil {
 		return ""
 	}
-	if message := localize.ServiceError(a.state.Settings.General.Language, err); message != "" {
+	if message := service.ErrorMessage(a.state.Settings.General.Language, err); message != "" {
 		return message
 	}
 	if errors.Is(err, context.DeadlineExceeded) {

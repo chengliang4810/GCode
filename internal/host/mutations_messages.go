@@ -43,6 +43,9 @@ func (e *Host) StopMessage(ctx context.Context, command contracts.StopMessage) e
 		if err := run.CheckTarget(command.RunID); err != nil {
 			return err
 		}
+		if command.QuestionID != "" && !run.WaitingForQuestion(command.QuestionID) {
+			return contracts.ErrQuestionClosed
+		}
 		if goal := e.goalLocked(run.Goal); run.Goal.SessionID == command.SessionID && goal.Running() {
 			return e.goalCommandLocked(contracts.UpdateGoal{
 				Action: contracts.GoalPause, SessionID: command.SessionID, ID: goal.ID,

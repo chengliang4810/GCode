@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -237,6 +238,31 @@ func TestReadLineCountFollowsTheTypedResult(t *testing.T) {
 	} {
 		if got := readLineCount(test.data); got != test.want {
 			t.Fatalf("%s: readLineCount = %d, want %d", test.name, got, test.want)
+		}
+	}
+}
+
+func TestQuestionCancellationIsNotAToolFailure(t *testing.T) {
+	for _, tc := range []struct {
+		err    error
+		status string
+		errors int
+	}{
+		{fmt.Errorf("question stopped: %w", context.Canceled), "interrupted", 0},
+		{errors.New("invalid question"), "failed", 1},
+	} {
+		call := model.Call{ID: "input", Name: "request_user_input"}
+		tool := &contracts.ToolCall{ID: call.ID, Name: call.Name, Status: "running"}
+		m := contracts.Message{Role: "assistant", Blocks: []contracts.Block{{ID: call.ID, Kind: "tool", Tool: tool}}}
+		end := agent.ToolEnded{Call: call, Err: tc.err, Output: tc.err.Error()}
+		if !FinishTool(&m, end, time.Now(), nil) || tool.Status != tc.status || tool.FinishedAt == nil {
+			t.Fatalf("tool: %+v", tool)
+		}
+		for _, compact := range []bool{true, false} {
+			rows := transcript.LayoutRows(m, compact)
+			if len(rows) != tc.errors || tc.errors == 1 && (rows[0].Block == nil || rows[0].Block.Text != end.Output) {
+				t.Fatalf("compact=%v rows=%+v", compact, rows)
+			}
 		}
 	}
 }

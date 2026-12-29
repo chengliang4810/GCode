@@ -1,4 +1,4 @@
-.PHONY: run test vet build controls architecture e2e mobile mobile-apk mobile-ios
+.PHONY: run test vet build controls architecture e2e mobile mobile-check mobile-apk mobile-ios
 
 DESKTOP_BINARY := .mygo/run/GCode
 ifeq ($(OS),Windows_NT)
@@ -22,10 +22,12 @@ architecture:
 e2e:
 	go run ./scripts/desktop-e2e
 mobile: mobile-apk
-mobile-apk:
+mobile-check:
+	go test -count=1 -run TestReleaseDependencies/hostkit ./scripts/architecture
+mobile-apk: mobile-check
 	mkdir -p android-native/app/libs
 	gomobile bind -target=android/arm64 -androidapi 28 -o android-native/app/libs/hostkit.aar ./hostkit
 	cd android-native && sh gradlew :app:assembleDebug
-mobile-ios:
+mobile-ios: mobile-check
 	gomobile bind -target=ios,iossimulator -iosversion 17.0 -o ios-native/Hostkit.xcframework ./hostkit
 	cd ios-native && xcodegen generate

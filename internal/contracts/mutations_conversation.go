@@ -381,8 +381,9 @@ func (c SendMessage) Validate() error {
 }
 
 type StopMessage struct {
-	RunID     string `json:"runId,omitempty"`
-	SessionID string `json:"sessionId,omitempty"`
+	QuestionID string `json:"questionId,omitempty"`
+	RunID      string `json:"runId,omitempty"`
+	SessionID  string `json:"sessionId,omitempty"`
 }
 
 func (c StopMessage) Apply(ctx context.Context, to Mutations) error { return to.StopMessage(ctx, c) }

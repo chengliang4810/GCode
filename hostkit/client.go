@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/hostauth"
 	"gcode/internal/i18n"
+	"gcode/internal/i18n/service"
 	"gcode/internal/relaydial"
 	"gcode/internal/remote"
 	"gcode/internal/transcript"
@@ -143,8 +145,13 @@ type item struct {
 	ID, Role, Text string
 	Detail         string `json:",omitempty"`
 }
+type questionPrompt struct {
+	*contracts.Question
+	StopRunID string `json:"stopRunId,omitempty"`
+}
+
 type view struct {
-	Question      *contracts.Question
+	Question      *questionPrompt
 	AnswerTargets []row                  `json:",omitempty"`
 	Agents        []workAgent            `json:",omitempty"`
 	Boards        *[]contracts.Board     `json:",omitempty"`
@@ -161,7 +168,9 @@ type view struct {
 	Error     string
 }
 
-func project(s contracts.Snapshot, id string, offline, work bool) string {
+func project(s contracts.Snapshot, id string, scope hostauth.Scope, offline, work bool) string {
+	control := hostauth.Allows(scope, hostauth.Control)
+	var stopRunID string
 	v := view{SessionID: id, Offline: offline, Sessions: []sessionRow{}, Projects: []projectRow{}, Messages: []item{}}
 	v.Catalog = projectCatalog(s.ChoicesFor(""), s.Settings.ModelPicker)
 	if work {
@@ -187,13 +196,16 @@ func project(s contracts.Snapshot, id string, offline, work bool) string {
 	for _, r := range s.Sessions {
 		entry := row{ID: r.ID, Title: r.Title, UpdatedAt: r.UpdatedAt.UnixMilli(), Project: r.ProjectID,
 			Status: string(r.Status), Pinned: r.Pinned, Archived: r.Archived}
-		item := sessionRow{row: entry, TopLevel: r.TopLevel(), CanSend: !r.ManagedExecution()}
-		if id != "" && r.ID == id {
+		item := sessionRow{row: entry, TopLevel: r.TopLevel(), CanSend: control && !r.ManagedExecution()}
+		if id != "" && r.ID == id && item.CanSend {
 			item.RunID = contracts.ActiveRunID(s, id)
+			if !offline && r.Status == contracts.AwaitingInput {
+				stopRunID = item.RunID
+			}
 			item.QueuePauseID = r.QueuePauseID
 		}
 		v.Sessions = append(v.Sessions, item)
-		if id != "" && r.ParentSessionID == id && r.ManagedExecution() && r.Status == contracts.AwaitingInput {
+		if control && id != "" && r.ParentSessionID == id && r.ManagedExecution() && r.Status == contracts.AwaitingInput {
 			v.AnswerTargets = append(v.AnswerTargets, entry)
 		}
 	}
@@ -201,8 +213,10 @@ func project(s contracts.Snapshot, id string, offline, work bool) string {
 		v.Terminals = append(v.Terminals, row{ID: t.ID, Title: t.Title, Project: t.ProjectID, Status: t.Status})
 	}
 	v.appendMessages(s.Messages[id], s.Settings.General.CompactMode, s.Settings.General.AutoExpandToolGroups)
-	if i := s.SessionIndex(id); i < 0 || s.Sessions[i].Status != contracts.AwaitingInput {
+	if i := s.SessionIndex(id); !control || i < 0 || s.Sessions[i].Status != contracts.AwaitingInput {
 		v.Question = nil
+	} else if v.Question != nil {
+		v.Question.StopRunID = stopRunID
 	}
 	for _, q := range s.Queue {
 		if q.SessionID == id && !q.Internal() {
@@ -289,7 +303,7 @@ func (c *Client) watchState(id string, work bool) int64 {
 				}
 			case <-timer:
 				timer = nil
-				value := project(c.client.LocalSnapshot(), id, offline, work)
+				value := project(c.client.LocalSnapshot(), id, c.client.DeviceScope(), offline, work)
 				select {
 				case <-updates:
 				default:
@@ -312,10 +326,19 @@ func (c *Client) Next(version int64) string {
 	return <-ch
 }
 
-func (c *Client) Stop(id, runID string) error {
+func controlError(err error) error {
+	if err != nil {
+		if message := service.ErrorMessage(i18n.Chinese, err); message != "" {
+			return errors.New(message)
+		}
+	}
+	return err
+}
+
+func (c *Client) Stop(id, runID, questionID string) error {
 	ctx, cancel := context.WithTimeout(c.ctx, 15*time.Second)
 	defer cancel()
-	return c.client.StopMessage(ctx, contracts.StopMessage{SessionID: id, RunID: runID})
+	return controlError(c.client.StopMessage(ctx, contracts.StopMessage{SessionID: id, RunID: runID, QuestionID: questionID}))
 }
 
 func (c *Client) Answer(id, questionID, answers string) error {
@@ -325,7 +348,7 @@ func (c *Client) Answer(id, questionID, answers string) error {
 	}
 	ctx, cancel := context.WithTimeout(c.ctx, 15*time.Second)
 	defer cancel()
-	return c.client.AnswerQuestion(ctx, contracts.AnswerQuestion{SessionID: id, ID: questionID, QuestionAnswers: pages})
+	return controlError(c.client.AnswerQuestion(ctx, contracts.AnswerQuestion{SessionID: id, ID: questionID, QuestionAnswers: pages}))
 }
 
 func (v *view) appendMessages(messages []contracts.Message, compact, autoExpand bool) {
@@ -342,7 +365,7 @@ func (v *view) appendMessages(messages []contracts.Message, compact, autoExpand 
 				switch {
 				case b.Question != nil:
 					if !b.Question.Resolved {
-						v.Question = b.Question
+						v.Question = &questionPrompt{Question: b.Question}
 					}
 					var pages []string
 					for _, page := range b.Question.Pages {

@@ -1,15 +1,15 @@
-package view
+package service
 
 import (
 	"errors"
-	"gcode/internal/relay"
 
 	"gcode/internal/contracts"
 	"gcode/internal/i18n"
+	"gcode/internal/relay"
 	"gcode/internal/remote"
 )
 
-func ServiceError(language string, err error) string {
+func ErrorMessage(language string, err error) string {
 	var message string
 	var target contracts.TargetError
 	var refusal *relay.HandshakeError

@@ -328,6 +328,10 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 
 func (a *App) stopSessionRun(id string) {
 	if runID := contracts.ActiveRunID(a.state, id); runID != "" {
-		a.dispatch(contracts.StopMessage{SessionID: id, RunID: runID})
+		stop := contracts.StopMessage{SessionID: id, RunID: runID}
+		if question := a.pendingQuestionRequest(id); question != nil {
+			stop.QuestionID = question.ID
+		}
+		a.dispatch(stop)
 	}
 }

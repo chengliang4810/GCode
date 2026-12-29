@@ -6,6 +6,7 @@
 
 - 版本由 `internal/remote.ProtocolVersion` 定义。当前为 5，路由前缀为 `/v1`。受保护请求同时携带 `X-GCode-Protocol: 5` 和 `Authorization: Bearer <设备令牌>`。缺少、重复或错误的版本返回 HTTP 426，响应中的 `accept` 仅列出当前版本。宿主存储格式在 `internal/session/store` 单独定义。
 - 停止、继续、插话及队列转插话必须携带用户发起操作时的 `runId`。过期操作返回 HTTP 409 和 `run-changed`，命令回执重放保留冲突结果。客户端保留未发送内容并更新会话，不得把旧操作改投新任务。空闲时单独运行一条排队输入使用 `queue.run`。
+- 从提问面板发起停止时还须携带 `questionId`。同一执行内，已回答、已停止或目标不匹配的提问不能再处理。过期提问返回 HTTP 409 和 `question-closed`。一般的执行停止只校验 `runId`。
 - 当执行失败、停止或意外中断且还有用户输入等待时，宿主把 `queuePauseId` 与队列一同保存。未送达的插话回到可编辑队列。重开、继续原任务、发送新消息、编辑、排序或处理后台结果均不放行其他用户消息。队列没有剩余用户输入时清除暂停标识。
 - 会话空闲时，`queue.resume` 携带 `sessionId` 和当前 `pauseId`，按现有顺序恢复整队。旧标识返回 HTTP 409 和 `queue-changed`。交接持久化失败时保留队列和暂停标识。
 - `GET /v1/handshake` 返回宿主标识、应用和协议版本、配对、TLS 和请求上限。`POST /v1/pair` 用 `code`、`deviceName` 换取设备及令牌。这两个接口均允许无凭据、无版本头的请求。中继的配对流只允许配对请求。
@@ -32,7 +33,7 @@
 | `GET /v1/snapshot?shell=1` | 首屏摘要含会话、分组、消息尾部、序号和延迟加载的字段。按 16 KiB 预算从最多 20 条尾部消息开始裁剪。列表本身超出预算时返回 `shell-over-budget`。 |
 | `GET /v1/state/{domain}` | 按需读取一个状态域。未知域返回可接受的名称。 |
 | `GET /v1/state/messages?sessionId=…&limit=40&after=…` | 按消息 ID 向后分页。首段省略 `after`，后续使用 `nextAfter`。每页最多 200 条，目标为 128 KiB，单条超大消息可独占一页。 |
-| `GET /v1/events` | SSE 按订阅范围发送快照、补丁、输出增量和回执。支持 gzip 和逐帧刷新。 |
+| `GET /v1/events` | 响应头 `X-GCode-Device-Scope` 给出设备权限，用于展示可操作项。宿主仍逐条校验命令权限。SSE 按订阅范围发送快照、补丁、输出增量和回执。支持 gzip 和逐帧刷新。 |
 
 会话的可选字段 `waitingForStorage` 在宿主[等待保存](session-storage.md#运行中磁盘写满)时为真，经快照和 `session.updated` 事件同步。客户端结合会话运行状态区分自动继续与停止后补存。客户端重连时按宿主状态显示，无需重发请求。若命令登记文件也无法写入，新的远程操作仍可能被拒绝，需在宿主释放空间。
 

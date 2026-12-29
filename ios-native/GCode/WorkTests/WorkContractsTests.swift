@@ -2,6 +2,19 @@ import Foundation
 import XCTest
 
 final class WorkContractsTests: XCTestCase {
+    func testQuestionStopUsesOnlyTheSelectedPrompt() throws {
+        let raw = #"""
+        {"SessionID":"a","Offline":false,"Error":"","Question":{"id":"q","stopRunId":"first","pages":[]}}
+        """#
+        var frame = try JSONDecoder().decode(Frame.self, from: Data(raw.utf8))
+        XCTAssertEqual(frame.pendingQuestion(in: "a")?.stopRunId, "first")
+        XCTAssertNil(frame.pendingQuestion(in: "b"))
+        XCTAssertNil(frame.pendingQuestion(in: ""))
+        frame.Question = nil
+        XCTAssertNil(frame.pendingQuestion(in: "a"))
+    }
+
+
     func testSwipeWithinProjectUsesListOrderAndAnUnsentPage() throws {
         let raw = #"""
         {"SessionID":"first","Offline":false,"Error":"","Sessions":[
@@ -96,7 +109,8 @@ final class WorkContractsTests: XCTestCase {
         var frame = try JSONDecoder().decode(Frame.self, from: Data(raw.utf8))
         XCTAssertEqual(frame.mainThreads.map(\.id), ["parent", "branch"])
         XCTAssertEqual(frame.Sessions?.last?.id, "agent")
-        XCTAssertEqual(frame.Question?.id, "ask")
+        XCTAssertEqual(frame.pendingQuestion(in: "agent")?.id, "ask")
+        XCTAssertNil(frame.pendingQuestion(in: "agent")?.stopRunId)
         XCTAssertFalse(frame.canCompose("agent"))
         frame.Question = nil
         XCTAssertFalse(frame.canCompose("agent") || frame.canCompose("parent") || frame.canCompose("missing"))

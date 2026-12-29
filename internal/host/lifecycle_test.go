@@ -368,6 +368,7 @@ func TestCompactionDoesNotMutateInputHistory(t *testing.T) {
 
 func TestQuestionAnswerIsRecordedOnceBeforeContinuing(t *testing.T) {
 	var calls atomic.Int32
+	continuing, release := make(chan struct{}, 1), make(chan struct{})
 	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -399,6 +400,12 @@ func TestQuestionAnswerIsRecordedOnceBeforeContinuing(t *testing.T) {
 			}
 			if recorded != 1 {
 				t.Error("answer missing from model history")
+			}
+			continuing <- struct{}{}
+			select {
+			case <-r.Context().Done():
+				return
+			case <-release:
 			}
 			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Answered\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
 		}
@@ -509,6 +516,16 @@ func TestQuestionAnswerIsRecordedOnceBeforeContinuing(t *testing.T) {
 	if accepted != 1 {
 		t.Fatalf("accepted %d answers", accepted)
 	}
+	select {
+	case <-continuing:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the answer did not resume execution")
+	}
+	late := contracts.StopMessage{SessionID: sessionID, RunID: contracts.ActiveRunID(pending, sessionID), QuestionID: questionID}
+	if err := core.StopMessage(ctx, late); !errors.Is(err, contracts.ErrQuestionClosed) {
+		t.Errorf("late stop interrupted the accepted answer: %v", err)
+	}
+	close(release)
 	state := waitIdle(t, core, sessionID)
 	if state.Runs[0].Status != "completed" || calls.Load() != 2 {
 		t.Fatalf("%+v", state.Runs)

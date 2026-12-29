@@ -332,6 +332,44 @@ func TestCommandIdempotencyReplaysExecuteOnce(t *testing.T) {
 	}
 }
 
+func TestRemoteQuestionActionsRequireControlAndCurrentPrompt(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	h, id, q := startRemoteQuestion(t, ctx)
+	readers, token := testPairedDevices(t, hostauth.Read)
+	viewer := startCommandHost(t, Server{Core: h.core, Devices: readers, Now: h.clock.Now}, h.core, h.clock, token).client
+	for client, scope := range map[*Client]hostauth.Scope{viewer: hostauth.Read, h.client: hostauth.Control} {
+		_, err := client.Subscribe(ctx, id)
+		if err != nil || client.DeviceScope() != scope {
+			t.Fatalf("scope %s, want %s: %v", client.DeviceScope(), scope, err)
+		}
+	}
+	s, err := viewer.Snapshot(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := contracts.StopMessage{SessionID: id, RunID: contracts.ActiveRunID(s, id), QuestionID: q}
+	answer := contracts.AnswerQuestion{SessionID: id, ID: q, QuestionAnswers: []contracts.QuestionAnswer{{Options: []string{"Allow"}}}}
+	for _, op := range []contracts.Operation{stop, answer} {
+		if err := op.Apply(ctx, viewer); !errors.Is(err, ErrScope) {
+			t.Fatalf("viewer %T: %v", op, err)
+		}
+	}
+	stale := stop
+	stale.QuestionID = "previous"
+	for range 2 {
+		if err := h.client.SubmitWithID(ctx, "wrong-question", stale); !errors.Is(err, contracts.ErrQuestionClosed) {
+			t.Fatalf("wrong question stop: %v", err)
+		}
+	}
+	if err := h.client.SubmitWithID(ctx, "wrong-question", stop); !errors.Is(err, errCommandIDConflict) {
+		t.Fatalf("changed target reused command ID: %v", err)
+	}
+	if err := h.client.AnswerQuestion(ctx, answer); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRemoteQuestionAnswerReachesCoreOnce(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
@@ -1064,7 +1102,7 @@ func TestRunChangedReceiptsDoNotRetargetCommands(t *testing.T) {
 func TestRemotePausedQueueRequiresAnExplicitRelease(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	h, id, _ := startRemoteQuestion(t, ctx)
+	h, id, question := startRemoteQuestion(t, ctx)
 	check := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -1098,7 +1136,14 @@ func TestRemotePausedQueueRequiresAnExplicitRelease(t *testing.T) {
 	for _, text := range []string{"B", "C"} {
 		check(h.client.SendMessage(ctx, contracts.SendMessage{SessionID: id, RequestID: text, Text: text, Delivery: contracts.DeliveryFollowUp}))
 	}
-	check(h.client.StopMessage(ctx, contracts.StopMessage{SessionID: id, RunID: contracts.ActiveRunID(snapshot(), id)}))
+	stop := contracts.StopMessage{SessionID: id, RunID: contracts.ActiveRunID(snapshot(), id), QuestionID: question}
+	for range 2 {
+		check(h.client.SubmitWithID(ctx, "stop-at-question", stop))
+	}
+	answer := contracts.AnswerQuestion{SessionID: id, ID: question, QuestionAnswers: []contracts.QuestionAnswer{{Options: []string{"Allow"}}}}
+	if err := h.client.AnswerQuestion(ctx, answer); !errors.Is(err, contracts.ErrQuestionClosed) {
+		t.Fatalf("late answer: %v", err)
+	}
 	state := finish()
 	pause := state.Sessions[state.SessionIndex(id)].QueuePauseID
 	if len(state.Queue) != 2 || pause == "" {
