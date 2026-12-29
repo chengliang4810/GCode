@@ -330,7 +330,11 @@ func (a *App) stopSessionRun(id string) {
 	if runID := contracts.ActiveRunID(a.state, id); runID != "" {
 		stop := contracts.StopMessage{SessionID: id, RunID: runID}
 		if question := a.pendingQuestionRequest(id); question != nil {
-			stop.QuestionID = question.ID
+			if a.questionControlAvailable() {
+				stop.QuestionID = question.ID
+				a.sendQuestionAction(question.ID, stop)
+			}
+			return
 		}
 		a.dispatch(stop)
 	}

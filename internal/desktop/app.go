@@ -905,7 +905,8 @@ func (a *App) applyEventState(event contracts.Event) bool {
 func (a *App) applyEvent(event contracts.Event) {
 	restored := event.Kind == contracts.EventConnectionConnected && a.remoteConnectionStatusVisible()
 	a.notifications.ObserveEvent(event, a.state.Settings, a.notificationWindowFocused())
-	if event.Kind == contracts.EventConnectionDisconnected || event.Kind == contracts.EventConnectionConnected {
+	// The initial stream can establish device permissions at an unchanged snapshot revision.
+	if event.Kind == contracts.EventConnectionDisconnected || event.Kind == contracts.EventConnectionConnected || event.Kind == contracts.EventSnapshot {
 		a.refreshConnectionView()
 	}
 	if restored {

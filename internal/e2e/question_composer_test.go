@@ -35,15 +35,15 @@ func TestDesktopLocalQuestionComposer(t *testing.T) {
 			fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				body, _ := io.ReadAll(r.Body)
 				w.Header().Set("Content-Type", "text/event-stream")
-				switch calls.Add(1) {
-				case 1:
+				switch call := calls.Add(1); call {
+				case 1, 3:
 					select {
 					case <-release:
 					case <-r.Context().Done():
 						return
 					}
 					args := `{"questions":[{"question":"Which approach should we use?","header":"Approach","options":[{"label":"Approach A","description":"Use the first approach"},{"label":"Approach B","description":"Use the second approach"}]},{"question":"Which features should we include?","header":"Features","multiSelect":true,"options":[{"label":"Skills","description":"Reusable instructions"},{"label":"Hooks","description":"Lifecycle callbacks"}]}]}`
-					fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"question-call\",\"function\":{\"name\":\"request_user_input\",\"arguments\":%s}}]},\"finish_reason\":\"tool_calls\"}]}\n\n", strconv.Quote(args))
+					fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"question-call-%d\",\"function\":{\"name\":\"request_user_input\",\"arguments\":%s}}]},\"finish_reason\":\"tool_calls\"}]}\n\n", call, strconv.Quote(args))
 				case 2:
 					if !strings.Contains(string(body), "Approach B") || !strings.Contains(string(body), "Custom features") {
 						t.Errorf("model continuation lost the submitted choices or custom answer: %s", body)
@@ -167,6 +167,11 @@ func TestDesktopLocalQuestionComposer(t *testing.T) {
 				return nil
 			})
 			app.capture("question-second-page")
+			hasAnswers := func(q *contracts.Question) bool {
+				return q != nil && q.ID == requestID && q.Resolved && len(q.Pages) == 2 && len(q.Answers) == 2 &&
+					len(q.Answers[0].Options) == 1 && q.Answers[0].Options[0] == "Approach B" &&
+					q.Answers[1].Text == "Custom features" && len(q.Answers[1].Options) == 0
+			}
 			app.act(submit, "press", "")
 			app.await("answers persist and execution continues once", func() error {
 				state, err := readCommittedSnapshot(data)
@@ -179,10 +184,7 @@ func TestDesktopLocalQuestionComposer(t *testing.T) {
 					}
 					for _, message := range state.Messages[sessionID] {
 						for _, block := range message.Blocks {
-							q := block.Question
-							if q != nil && q.ID == requestID && q.Resolved && len(q.Pages) == 2 && len(q.Answers) == 2 &&
-								len(q.Answers[0].Options) == 1 && q.Answers[0].Options[0] == "Approach B" &&
-								q.Answers[1].Text == "Custom features" && len(q.Answers[1].Options) == 0 {
+							if hasAnswers(block.Question) {
 								return nil
 							}
 						}
@@ -210,6 +212,39 @@ func TestDesktopLocalQuestionComposer(t *testing.T) {
 				return nil
 			})
 			app.capture("question-resolved")
+
+			app.act("input", "setValue", "Ask again, I will stop.")
+			app.act("send", "press", "")
+			stop := app.awaitKeyPrefix("question-stop-")
+			stoppedID := strings.TrimPrefix(stop, "question-stop-")
+			if stoppedID == "" || stoppedID == requestID {
+				t.Fatal("a new prompt must have its own stop target")
+			}
+			app.act(stop, "press", "")
+			app.await("stopped without submitting an answer or retrying", func() error {
+				state, err := readCommittedSnapshot(data)
+				if err != nil {
+					return err
+				}
+				run, ok := state.LatestRun(sessionID)
+				if !ok || run.Status != contracts.RunStatusInterrupted || run.FinishReason != contracts.FinishReasonUserStop || calls.Load() != 3 {
+					return fmt.Errorf("expected one interrupted question, status=%q reason=%q calls=%d", run.Status, run.FinishReason, calls.Load())
+				}
+				var answered, stopped bool
+				for _, message := range state.Messages[sessionID] {
+					for _, block := range message.Blocks {
+						q := block.Question
+						answered = answered || hasAnswers(q)
+						stopped = stopped || q != nil && q.ID == stoppedID && q.Resolved && len(q.Answers) == 0
+					}
+				}
+				if !answered || !stopped {
+					return fmt.Errorf("original answers preserved=%t, next question stopped without answers=%t", answered, stopped)
+				}
+				return nil
+			})
+			app.waitKey("input")
+			app.capture("question-stopped")
 		})
 	}
 }

@@ -1,16 +1,21 @@
 package desktop
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/i18n"
+	"gcode/internal/remote"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -121,11 +126,15 @@ func TestQuestionComposerReplacesMessageAndRestoresDraft(t *testing.T) {
 		for _, size := range []struct{ width, height int }{{900, 600}, {1320, 880}} {
 			t.Run(fmt.Sprintf("dark=%t/%dx%d", dark, size.width, size.height), func(t *testing.T) {
 				app := pagedQuestionApp(t)
-				app.state.Settings.Appearance.Mode = "light"
+				app.state.Settings.Appearance.ThemeID = "gcode-light"
 				if dark {
-					app.state.Settings.Appearance.Mode = "dark"
+					app.state.Settings.Appearance.ThemeID = "gcode-dark"
 				}
 				tt := ui.NewTester(app.View, float32(size.width), float32(size.height))
+				defer tt.Close()
+				if app.palette.Dark != dark {
+					t.Fatal("unexpected question theme")
+				}
 				if _, ok := tt.Find("Message"); ok {
 					t.Fatal("ordinary message input is still mounted under the question")
 				}
@@ -149,6 +158,17 @@ func TestQuestionComposerReplacesMessageAndRestoresDraft(t *testing.T) {
 					t.Fatal(err)
 				}
 				tt.Advance(questionAutoAdvance)
+				stop, found := tt.Find("Stop response")
+				back, hasBack := tt.Find("Previous question")
+				submit, hasSubmit := tt.Find("Submit")
+				if !found || !hasBack || !hasSubmit || stop.W < 24 || stop.H < 24 ||
+					stop.X < panel.X || stop.X+stop.W > back.X || back.X+back.W > submit.X || submit.X+submit.W > panel.X+panel.W ||
+					stop.Y+stop.H/2 != submit.Y+submit.H/2 {
+					t.Fatalf("question actions overlap or drift: stop=%+v back=%+v submit=%+v", stop, back, submit)
+				}
+				writeModelSurfaceEvidence(t, fmt.Sprintf("question-stop-%d-dark-%t", size.width, dark), tt, map[string]any{
+					"stop": stop, "back": back, "submit": submit,
+				})
 				if !tt.HasText("2/2") || !tt.HasText("Which features?") || questionResult(t, app).Resolved {
 					t.Fatal("first page submitted before the whole request was answered")
 				}
@@ -241,8 +261,15 @@ func TestQuestionComposerTextOverrideFailureAndSessionIsolation(t *testing.T) {
 	if err == nil {
 		t.Fatal("answer was accepted from another session")
 	}
+	before, ok := tt.Find("Submit")
+	if !ok {
+		t.Fatal("missing submission control")
+	}
 	app.questionCommandFinished(cmd, err)
 	tt.Frame()
+	if after, ok := tt.Find("Submit"); !ok || after != before {
+		t.Fatalf("error moved submit from %+v to %+v", before, after)
+	}
 	state = app.questionForms[scope]
 	if state == nil || state.Pending || state.Typed[1] != "42 custom features1" || !tt.HasText(app.t("This question is closed.")) {
 		t.Fatal("failed answer lost its form or left it unanswerable")
@@ -266,7 +293,12 @@ func TestQuestionComposerPassiveHistoryAndStoppedRun(t *testing.T) {
 	if q == nil {
 		t.Fatal("no question to stop")
 	}
-	desktopExecute(t, app.service, contracts.StopMessage{SessionID: app.sessionID, RunID: contracts.ActiveRunID(app.state, app.sessionID), QuestionID: q.ID})
+	runID := contracts.ActiveRunID(app.state, app.sessionID)
+	tt := ui.NewTester(app.View, 900, 600)
+	defer tt.Close()
+	if err := tt.Click("Stop response"); err != nil {
+		t.Fatal(err)
+	}
 	app.apply(awaitDesktopSnapshot(t, app.service, app.sessionID, func(s contracts.Snapshot) bool {
 		for _, session := range s.Sessions {
 			if session.ID == app.sessionID {
@@ -275,9 +307,18 @@ func TestQuestionComposerPassiveHistoryAndStoppedRun(t *testing.T) {
 		}
 		return false
 	}))
+	if result := questionResult(t, app); result.ID != q.ID || !result.Resolved || len(result.Answers) != 0 {
+		t.Fatalf("stopped question recorded an answer: %+v", result)
+	}
+	if run, ok := app.state.LatestRun(app.sessionID); !ok || run.ID != runID || run.Status != contracts.RunStatusInterrupted {
+		t.Fatalf("wrong question interruption: %+v", run)
+	}
+	if app.draft != "Keep the ordinary message draft" || len(app.attachments) != 1 {
+		t.Fatal("question stop lost the ordinary draft or attachment")
+	}
 	app.state.Settings.General.Language = i18n.Chinese
 	app.palette = design.Palette("gcode", true)
-	tt := ui.NewTester(app.View, 900, 600)
+	tt.Frame()
 	if _, ok := tt.Find("Message"); !ok {
 		// The localized composer label is checked through the actual UI below.
 		if _, translated := tt.Find("消息"); !translated {
@@ -289,6 +330,164 @@ func TestQuestionComposerPassiveHistoryAndStoppedRun(t *testing.T) {
 	}
 	if tt.HasText("Which approach?") || tt.HasText("Approach A") {
 		t.Fatal("passive history still includes the complete question")
+	}
+}
+
+func TestQuestionStopWaitsForOneDecisionAndRecoversAfterFailure(t *testing.T) {
+	app := pagedQuestionApp(t)
+	app.frameColumns.Right = 320
+	app.palette = design.Palette("gcode", true)
+	session := app.currentSession()
+	q := app.pendingQuestionRequest(session.ID)
+	side := app.sideComposer(session.ID)
+	side.Draft = "side draft"
+	app.jobs = make(chan appJob, 16)
+	tt := ui.NewTester(func() {
+		ui.Current().SetTheme(app.palette.UI())
+		ui.Current().Root().Style(style.Background(app.palette.Background))
+		app.sideComposerView(session, side)
+		app.toastView()
+	}, 320, 640)
+	defer tt.Close()
+	if err := tt.Click("Approach A"); err != nil {
+		t.Fatal(err)
+	}
+	box, ok := tt.Find("Stop response")
+	next, hasNext := tt.Find("Next")
+	if !ok || !hasNext || box.X < 0 || box.X+box.W > next.X || next.X+next.W > app.frameColumns.Right || box.Y+box.H/2 != next.Y+next.H/2 {
+		t.Fatalf("side question actions: stop=%+v next=%+v", box, next)
+	}
+	writeModelSurfaceEvidence(t, "question-stop-side-320", tt, map[string]any{"stop": box, "next": next})
+	tt.ClickAt(ui.Point{X: box.X + 2, Y: box.Y + box.H/2})
+	tt.Advance(questionAutoAdvance)
+	app.stopSessionRun(session.ID)
+	if !tt.HasText("1/2") || len(queuedOperations[contracts.StopMessage](app)) != 1 || len(queuedOperations[contracts.AnswerQuestion](app)) != 0 {
+		t.Fatal("stopping caused a page change or duplicate submission")
+	}
+	for _, name := range []string{"Stop response", "Next"} {
+		if action, ok := tt.AccessByRole(ui.RoleButton, name); !ok || !action.Disabled {
+			t.Fatalf("%s enabled while stopping", name)
+		}
+	}
+	stop := finishQueued[contracts.StopMessage](t, app, contracts.ErrQuestionClosed)
+	if stop.SessionID != session.ID || stop.QuestionID != q.ID || stop.RunID != contracts.ActiveRunID(app.state, session.ID) {
+		t.Fatalf("wrong target: %+v", stop)
+	}
+	tt.Frame()
+	action, ok := tt.AccessByRole(ui.RoleButton, "Stop response")
+	if !ok || action.Disabled || !tt.HasText(app.t("This question is closed.")) ||
+		side.Draft != "side draft" || app.draft != "Keep the ordinary message draft" {
+		t.Fatal("failed stop lost drafts, feedback or controls")
+	}
+}
+
+func TestQuestionStopUsesRunReceivedAfterQuestion(t *testing.T) {
+	app := pagedQuestionApp(t)
+	app.jobs = make(chan appJob, 16)
+	runID := contracts.ActiveRunID(app.state, app.sessionID)
+	runs := app.state.Runs
+	app.state.Runs = nil
+	tt := ui.NewTester(app.View, 900, 600)
+	defer tt.Close()
+	if stop, ok := tt.AccessByRole(ui.RoleButton, "Stop response"); !ok || !stop.Disabled {
+		t.Fatal("question allowed stopping without a run")
+	}
+	app.state.Runs = runs
+	app.publishTranscriptUpdates()
+	tt.Frame()
+	if err := tt.Click("Stop response"); err != nil {
+		t.Fatal(err)
+	}
+	if stop := finishQueued[contracts.StopMessage](t, app, nil); runID == "" || stop.RunID != runID {
+		t.Fatalf("stop target = %q, want %q", stop.RunID, runID)
+	}
+}
+
+func TestQuestionPairedDesktopWaitsForControlBeforeStopping(t *testing.T) {
+	local := pagedQuestionApp(t)
+	id := local.sessionID
+	devices, err := remote.OpenDevices(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _, err := devices.IssueCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, token, err := devices.Pair(code, "question client")
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler, err := (remote.Server{Core: local.service, Devices: devices}).Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(handler)
+	defer server.Close()
+	client, err := remote.NewClient(server.URL, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	viewer, err := New(client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer viewer.Close()
+	viewer.selectSession(id)
+	tt := ui.NewTester(viewer.View, 900, 600)
+	defer tt.Close()
+	if button, ok := tt.AccessByRole(ui.RoleButton, "Stop response"); !ok || !button.Disabled {
+		t.Fatal("question must wait for the authenticated stream")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	events, err := client.Subscribe(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case event := <-events:
+		viewer.applyEvent(event)
+		tt.Frame()
+		if button, ok := tt.AccessByRole(ui.RoleButton, "Stop response"); !ok || button.Disabled {
+			t.Fatalf("control not enabled after %q at revision %d (scope=%s)", event.Kind, event.Revision, client.DeviceScope())
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if err := tt.Click("Stop response"); err != nil {
+		t.Fatal(err)
+	}
+	local.apply(awaitDesktopSnapshot(t, local.service, id, func(s contracts.Snapshot) bool {
+		run, ok := s.LatestRun(id)
+		return ok && run.Status == contracts.RunStatusInterrupted
+	}))
+	if result := questionResult(t, local); !result.Resolved || len(result.Answers) != 0 {
+		t.Fatal("paired stop must close the question without answers")
+	}
+}
+
+func TestQuestionOfflineCannotSubmitOrStop(t *testing.T) {
+	app := pagedQuestionApp(t)
+	app.state.Settings.Notifications = contracts.NotificationSettings{}
+	app.setConnectionInfo(contracts.ConnectionInfo{ActiveURL: "https://example.invalid"})
+	tt := ui.NewTester(app.View, 900, 600)
+	defer tt.Close()
+	app.applyEvent(contracts.Event{Kind: contracts.EventConnectionDisconnected})
+	tt.Frame()
+	stop, ok := tt.AccessByRole(ui.RoleButton, "Stop response")
+	if !ok || !stop.Disabled {
+		t.Fatal("offline question allowed stop")
+	}
+	tt.Key(0, ui.Key1)
+	tt.Advance(questionAutoAdvance)
+	if !tt.HasText("1/2") || questionResult(t, app).Resolved {
+		t.Fatal("offline shortcut advanced the question")
+	}
+	app.applyEvent(contracts.Event{Kind: contracts.EventConnectionConnected})
+	tt.Frame()
+	if stop, ok := tt.AccessByRole(ui.RoleButton, "Stop response"); !ok || stop.Disabled {
+		t.Fatal("reconnection did not restore the live question")
 	}
 }
 

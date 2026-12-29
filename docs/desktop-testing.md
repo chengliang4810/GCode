@@ -96,7 +96,7 @@ go run ./scripts/desktop-e2e -native -run '^TestDesktopBrowserAndroid$' -timeout
 | 看板、军团与记忆 | `TestDesktopLocalProjectWork` 在中文深浅主题下添加项目记忆，建卡、启动、验收，部署标准小队，确认计划并验收，重启宿主回读三个模块和七个会话。 |
 | 模型请求诊断 | `TestDesktopLocalModelRequests` 在中文浅色和英文深色主题中核对默认关闭、空列表、配置持久化和重启回读。独立本地 HTTP 服务返回 2000 输入和 500 缓存 Token。首末页打开的记录来自两次对话，中间行通过宿主存储写入真实请求副本。把最早一条请求设为 25 小时前，重启后核对目录已删除且其余 41 条或 21 条仍在，检查首末页和相邻页切换、早期请求详情、25.0% 命中率、项目指令分项、各详情页和长消息翻页。 |
 | Hook 凭据 | `TestDesktopLocalHookCredentials` 校验重启后只在凭据文件中保留 HTTP 请求头，重命名 Hook 后继续生效，清空后不再保留。 |
-| 会话与任务 | 发送消息，检查流式输出、插话、提问和显式提交，检查 Goal、计划、任务进度、子代理与工具调用的状态。 |
+| 会话与任务 | 发送消息，检查流式输出、插话、Goal、计划、任务进度、子代理与工具调用的状态。来回翻页修改答案并提交，再停止下一次提问。回读前一次答案和本次中断记录，确认没有补录答案或新增模型请求。 |
 | 工作区外框 | `TestWorkspaceCardCorners` 验证对话、看板、军团和自动化的圆角、窗口按钮和外边距。`TestWorkspaceCardWithTools` 在多个窗口宽度下检查分屏、右侧工具和文件区的边界、排列与选中标签可见性。用 `TestTabStripResizeKeepsSelectionInView` 检查工具栏缩窄后仍可自由横向滚动。 |
 | 对话分屏与引用 | `TestDesktopLocalSplitConversationReference` 从侧栏拖动整行到正文边缘分屏，再拖到另一栏中央插入引用，单击两栏正文验证输入焦点，进入新建页验证边缘拖放保持单栏、输入框可以引用。拖动标题换位后读取宿主保存的顺序和活动面板，重启核对两栏的位置与草稿。用 `TestCardReorderFollowsPointerAndCommitsOnce` 检查跟手、折返、焦点和撤销，用 `TestCardReorderAcrossRowsAndRegrab` 检查跨行及松手后再次抓取。用 `TestDesktopLocalProjectConversationReorder` 检查栏内排序。用 `TestSplitChineseConversationLayout` 比对两栏滚到历史消息后切换焦点前后的正文像素、表格、完整路径和返回按钮位置。`TestSplitWorkspacePreviewMatchesDroppedPane` 核对阴影和实际分屏，`TestSplitFileReferenceAcrossCard` 核对四边拖入和去重。 |
 | 队列与插话 | `TestDesktopLocalQueueAndSteering` 在首次回复期间排队四条消息，编辑、删除、拖动排序，将其中一条转为插话。核对模型接收的顺序、三次执行记录和空队列。 |

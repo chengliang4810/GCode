@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -9,6 +8,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/design"
 	"gcode/internal/designsystem"
+	"gcode/internal/hostauth"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -29,7 +29,6 @@ type questionFormState struct {
 	Revision     *ui.Signal[uint64]
 	AdvanceAt    time.Time
 	Pending      bool
-	Failure      string
 	FocusPending bool
 }
 
@@ -98,8 +97,7 @@ func (s *questionFormState) answers(q *contracts.Question) []contracts.QuestionA
 
 func (a *App) advanceQuestion(q *contracts.Question, state *questionFormState, sessionID string) {
 	state.AdvanceAt = time.Time{}
-	defer state.refresh()
-	if state.Pending {
+	if state.Pending || contracts.ActiveRunID(a.state, sessionID) == "" || !a.questionControlAvailable() {
 		return
 	}
 	answer := state.answers(q)
@@ -108,61 +106,83 @@ func (a *App) advanceQuestion(q *contracts.Question, state *questionFormState, s
 	}
 	if state.Page+1 < len(q.Pages) {
 		state.Page++
-		state.Failure = ""
+		state.refresh()
 		return
 	}
 	if err := contracts.ValidateQuestionAnswers(q.Pages, answer); err != nil {
-		state.Failure = err.Error()
+		a.notification(toastError, a.serviceError(err))
 		return
 	}
+	a.sendQuestionAction(q.ID, contracts.AnswerQuestion{SessionID: sessionID, ID: q.ID, QuestionAnswers: answer})
+}
+
+func (a *App) questionControlAvailable() bool {
+	if a.remoteConnectionStatusVisible() {
+		return false
+	}
+	if device, ok := a.service.(interface{ DeviceScope() hostauth.Scope }); ok {
+		return hostauth.Allows(device.DeviceScope(), hostauth.Control)
+	}
+	return true
+}
+
+func (a *App) sendQuestionAction(id string, operation contracts.Operation) {
 	for _, form := range a.questionForms {
-		if form.RequestID == q.ID {
-			form.Pending, form.Failure = true, ""
-			form.AdvanceAt = time.Time{}
-			if form != state {
-				form.refresh()
-			}
+		if form.RequestID == id && form.Pending {
+			return
 		}
 	}
-	a.dispatch(contracts.AnswerQuestion{SessionID: sessionID, ID: q.ID, QuestionAnswers: answer})
+	for _, form := range a.questionForms {
+		if form.RequestID == id {
+			form.Pending = true
+			form.AdvanceAt = time.Time{}
+			form.refresh()
+		}
+	}
+	a.dispatch(operation)
 }
 
 func (a *App) questionCommandFinished(operation contracts.Operation, err error) bool {
-	cmd, ok := operation.(contracts.AnswerQuestion)
-	if !ok || len(cmd.QuestionAnswers) == 0 {
+	var id string
+	switch cmd := operation.(type) {
+	case contracts.AnswerQuestion:
+		id = cmd.ID
+	case contracts.StopMessage:
+		id = cmd.QuestionID
+	}
+	if id == "" {
 		return false
 	}
-	for _, form := range a.questionForms {
-		if form.RequestID == cmd.ID && err != nil {
-			form.Pending, form.Failure = false, err.Error()
-			if errors.Is(err, contracts.ErrQuestionClosed) {
-				form.Failure = a.t("This question is closed.")
+	if err != nil {
+		for _, form := range a.questionForms {
+			if form.RequestID == id {
+				form.Pending = false
+				form.refresh()
 			}
-			form.refresh()
 		}
+		a.notification(toastError, a.serviceError(err))
 	}
 	return true
 }
 
 func (a *App) questionOrMessageComposer(sessionID, scope string, messageComposer func()) {
 	type questionKey struct {
-		id      string
-		pending bool
+		id, runID string
 	}
 	ui.DynamicOn(func() questionKey {
 		a.transcriptUpdates().Get()
 		if request := a.pendingQuestionRequest(sessionID); request != nil {
-			return questionKey{id: request.ID, pending: true}
+			return questionKey{id: request.ID, runID: contracts.ActiveRunID(a.state, sessionID)}
 		}
 		return questionKey{}
-	}, func(questionKey) {
-		if !a.questionComposer(sessionID, scope) {
+	}, func(key questionKey) {
+		if !a.questionComposer(sessionID, scope, key.runID) {
 			messageComposer()
 		}
 	})
 }
 
-func (a *App) questionComposer(sessionID, scope string) bool {
+func (a *App) questionComposer(sessionID, scope, runID string) bool {
 	c := ui.Current()
 	q := a.pendingQuestionRequest(sessionID)
 	if q == nil {
@@ -180,6 +200,11 @@ func (a *App) questionComposer(sessionID, scope string) bool {
 		return false
 	}
 	state := a.questionForm(scope, q)
+	pending := func() bool {
+		state.Revision.Get()
+		a.connectionUpdates().Get()
+		return state.Pending || runID == "" || !a.questionControlAvailable()
+	}
 	panel := ui.Column().Key("question-panel:"+q.ID).Label(tr("Question panel")).Role(ui.RoleGroup).
 		Focusable().FocusRing(false).Style(style.Width(style.Fill), style.NoShrink(true))
 	// The panel holds the number keys and Enter, so it takes the focus before
@@ -201,7 +226,7 @@ func (a *App) questionComposer(sessionID, scope string) bool {
 	var input ui.Element
 	var choose func(int)
 	panel.OnKey(func(key ui.KeyEvent) bool {
-		if input.Focused() || state.Pending {
+		if input.Focused() || pending() {
 			return false
 		}
 		if panel.Focused() && key.Key == ui.KeyEnter && (key.Mods == 0 || key.Mods == ui.Cmd) {
@@ -246,11 +271,10 @@ func (a *App) questionComposer(sessionID, scope string) bool {
 				scheduleAdvance(state.AdvanceAt)
 			}
 			choose = func(index int) {
-				if state.Pending {
+				if pending() {
 					return
 				}
 				stopAdvance()
-				state.Failure = ""
 				state.Typed[pageIndex] = ""
 				custom.Set("")
 				if page.MultiSelect {
@@ -265,7 +289,6 @@ func (a *App) questionComposer(sessionID, scope string) bool {
 				}
 				state.refresh()
 			}
-			pending := func() bool { state.Revision.Get(); return state.Pending }
 			designsystem.ScrollViewport(ui.NewScrollState()).Key("question-body").Style(style.Width(style.Fill), style.MaxHeight(maxBody)).Children(func() {
 				ui.Column().Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
 					ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
@@ -295,7 +318,6 @@ func (a *App) questionComposer(sessionID, scope string) bool {
 						Placeholder(tr("Type your own answer…")).OnChange(func() {
 						stopAdvance()
 						state.Typed[pageIndex] = custom.Peek()
-						state.Failure = ""
 						state.refresh()
 					})
 					input = answer.Key(fmt.Sprintf("question-answer-%s-%d", q.ID, pageIndex)).
@@ -314,11 +336,17 @@ func (a *App) questionComposer(sessionID, scope string) bool {
 				})
 			})
 			ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+				if session, ok := a.sessionByID(sessionID); ok && !session.ManagedExecution() {
+					stop := contracts.StopMessage{SessionID: sessionID, RunID: runID, QuestionID: q.ID}
+					a.controlStopButton(tr("Stop response")).Key("question-stop-" + q.ID).Disabled(pending).OnClick(func() {
+						stopAdvance()
+						a.sendQuestionAction(q.ID, stop)
+					})
+				}
 				if pageIndex > 0 {
 					textButton(tr("Back")).Key("question-back-" + q.ID).Label(tr("Previous question")).Disabled(pending).OnClick(func() {
 						stopAdvance()
 						state.Page--
-						state.Failure = ""
 						state.refresh()
 					})
 				}
@@ -328,17 +356,12 @@ func (a *App) questionComposer(sessionID, scope string) bool {
 					label = "Next"
 				}
 				primaryButton(tr(label)).Key("question-submit-" + q.ID).Disabled(func() bool {
-					state.Revision.Get()
 					answer := state.answers(q)[pageIndex]
-					return state.Pending || answer.Text == "" && len(answer.Options) == 0
+					return pending() || answer.Text == "" && len(answer.Options) == 0
 				}).OnClick(func() {
 					stopAdvance()
 					a.advanceQuestion(q, state, sessionID)
 				})
-			})
-			failure := func() string { state.Revision.Get(); return state.Failure }
-			ui.Show(func() bool { return failure() != "" }, func() {
-				ui.Text(failure).Style(style.TextColor(a.palette.Readable(a.palette.Danger)), style.FontSize(design.TextSize(design.TextSmall)))
 			})
 		})
 	})
