@@ -929,8 +929,7 @@ func (a *App) applyEvent(event contracts.Event) {
 		}
 	}
 	// applyEventState owns every authoritative frame. Only a frame it did not
-	// consume reaches the streaming tail below, which appends the text of one
-	// block of one message instead of re-applying a domain.
+	// consume reaches the single-message updates below.
 	if !a.applyEventState(event) && event.Revision > a.state.Revision && (event.Message != nil || event.Kind == contracts.EventMessageDelta) {
 		a.sessionDetailsLoaded(event.SessionID)
 		// Streaming updates copy only the affected message, never serialize or
@@ -939,15 +938,17 @@ func (a *App) applyEvent(event contracts.Event) {
 		s.Messages = maps.Clone(s.Messages)
 		before := s.Messages[event.SessionID]
 		messages := slices.Clone(before)
+		tailChanged := false
 		if event.Message != nil {
 			delete(a.streamText, event.SessionID)
-			message := *event.Message
-			message = message.Clone()
-			index := slices.IndexFunc(messages, func(m contracts.Message) bool { return m.ID == message.ID })
-			if index < 0 {
-				messages = append(messages, message)
-			} else {
+			message := event.Message.Clone()
+			if last := len(messages) - 1; last >= 0 && messages[last].ID == message.ID {
+				messages[last] = message
+				tailChanged = event.Kind == contracts.EventMessageChanged
+			} else if index := slices.IndexFunc(messages, func(m contracts.Message) bool { return m.ID == message.ID }); index >= 0 {
 				messages[index] = message
+			} else {
+				messages = append(messages, message)
 			}
 		} else {
 			for i := range messages {
@@ -970,19 +971,17 @@ func (a *App) applyEvent(event contracts.Event) {
 					part = 1
 				}
 				block.Text = stream.blocks[part].Append(block.Text, event.Text)
-				if i == len(messages)-1 {
-					// One conversation may be shown by one leaf: the
-					// delta patches the cache of the leaf that holds it,
-					// whichever leaf currently holds the focus.
-					for _, cache := range a.paneTranscripts {
-						if cache.session == event.SessionID {
-							cache.updateTail(event.Revision, before, messages)
-						}
-					}
-					if cache := a.sideTranscripts[event.SessionID]; cache != nil {
-						cache.updateTail(event.Revision, before, messages)
-					}
+				tailChanged = i == len(messages)-1
+			}
+		}
+		if tailChanged {
+			for _, cache := range a.paneTranscripts {
+				if cache.session == event.SessionID {
+					cache.updateTail(event.Revision, before, messages)
 				}
+			}
+			if cache := a.sideTranscripts[event.SessionID]; cache != nil {
+				cache.updateTail(event.Revision, before, messages)
 			}
 		}
 		s.Messages[event.SessionID] = messages

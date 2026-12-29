@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"math"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -407,7 +408,9 @@ func TestSplitComposerActionsTargetTheirSession(t *testing.T) {
 func TestSplitChineseConversationLayout(t *testing.T) {
 	for _, mode := range []string{"dark", "light"} {
 		t.Run(mode, func(t *testing.T) {
-			a := gitProjectApp(t, initDesktopRepo(t))
+			repo := initDesktopRepo(t)
+			volume := filepath.VolumeName(repo)
+			a := gitProjectApp(t, repo)
 			left, right := a.state.Sessions[0].ID, a.state.Sessions[1].ID
 			titles := map[string]string{left: "分析磁盘空间", right: "核对桌面版本"}
 			for id, title := range titles {
@@ -432,7 +435,7 @@ func TestSplitChineseConversationLayout(t *testing.T) {
 			tt.Frame()
 			a.insertPaneReference(nil, a.panes.active, contracts.PromptReference{Kind: "session", ID: left, Label: titles[left]})
 			for id, dialogue := range map[string][]string{
-				left:  {"磁盘空间主要被哪些文件占用？", "可以先按目录统计大小，再把构建产物与项目资料分开。", "怎么区分缓存和需要保留的文件？", "### 核对文件来源\n\n- 构建缓存可以由编译工具重新生成。\n- 安装包需要核对对应的版本和用途。\n- 工作区的源文件、文档和本地草稿应保留。", "给我一个检查顺序。", "先查看占用空间最大的目录，再确认是否有任务正在使用它。", "把检查项整理成表格。", "### 磁盘空间检查清单\n\n| 目录 | 重点检查 |\n| --- | --- |\n| `D:/dev/android-sdk` | 最近使用时间 |\n| `D:/projects/game` | 是否已有归档 |\n| `D:/dev/pnpm-store` | 是否有未提交的修改 |\n\n确认文件用途后，再决定是否清理。"},
+				left:  {"磁盘空间主要被哪些文件占用？", "可以先按目录统计大小，再把构建产物与项目资料分开。", "怎么区分缓存和需要保留的文件？", "### 核对文件来源\n\n- 构建缓存可以由编译工具重新生成。\n- 安装包需要核对对应的版本和用途。\n- 工作区的源文件、文档和本地草稿应保留。", "给我一个检查顺序。", "先查看占用空间最大的目录，再确认是否有任务正在使用它。", "把检查项整理成表格。", fmt.Sprintf("### 磁盘空间检查清单\n\n| 目录 | 重点检查 |\n| --- | --- |\n| `%[1]s/dev/android-sdk` | 最近使用时间 |\n| `%[1]s/projects/game` | 是否已有归档 |\n| `%[1]s/dev/pnpm-store` | 是否有未提交的修改 |\n\n确认文件用途后，再决定是否清理。", volume)},
 				right: {"桌面版本在哪里查看？", "打开设置，进入关于页面，记录当前版本和构建编号。", "怎样对照发行说明？", "### 对照版本\n\n找到与当前版本对应的条目，确认平台和版本号，再逐条核对变更。", "升级前还要准备什么？", "保留当前版本的安装包，保存正在编辑的内容。升级前还可以记录打开的项目和对话。", "分屏怎么验收？", "### 两个对话并排打开\n\n1. 从侧栏拖动一条对话，在正文右侧松开。\n2. 分别滚动两个对话，确认阅读位置独立。\n3. 在两边分别输入草稿，切换后核对内容。\n\n### 引用对话\n\n把另一条对话拖到正文中央。输入框应显示对应的**对话名称**，已有文字应保留。"},
 			} {
 				for i, text := range dialogue {
@@ -465,7 +468,7 @@ func TestSplitChineseConversationLayout(t *testing.T) {
 					t.Fatal("split still shows titlebar identity")
 				}
 				if id == left {
-					if _, ok := tt.AccessByRole(ui.RoleLink, "D:/dev/android-sdk"); !ok {
+					if _, ok := tt.AccessByRole(ui.RoleLink, volume+"/dev/android-sdk"); !ok {
 						t.Errorf("focused table did not retain the full linked path")
 					}
 					captureTitlebarImage(t, "focus-left-"+mode, tt)
