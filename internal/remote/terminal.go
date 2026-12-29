@@ -13,18 +13,14 @@ import (
 
 func (s Server) terminalHandlers(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/terminals/{id}/stream", func(w http.ResponseWriter, r *http.Request) {
-		if !s.terminalAllowed(r) {
+		revoked := s.terminalGrant(r)
+		if revoked == nil {
 			ScopeDenied(w)
 			return
 		}
 		service, ok := s.Core.(contracts.TerminalService)
 		if !ok {
 			http.Error(w, "terminal streaming unavailable", http.StatusNotImplemented)
-			return
-		}
-		revoked, active := s.deviceRevocation(r)
-		if !active {
-			ScopeDenied(w)
 			return
 		}
 		ctx, cancel := cancelOnRevocation(r.Context(), revoked)
@@ -35,6 +31,9 @@ func (s Server) terminalHandlers(mux *http.ServeMux) {
 			return
 		}
 		defer stream.Close()
+		id := requestDevice(r).ID
+		s.Devices.trackStream(id, 1)
+		defer s.Devices.trackStream(id, -1)
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Cache-Control", "no-store")
 		controller := http.NewResponseController(w)
@@ -44,7 +43,7 @@ func (s Server) terminalHandlers(mux *http.ServeMux) {
 		data := make([]byte, 32<<10)
 		for {
 			n, readErr := stream.Read(data)
-			if !s.terminalAllowed(r) {
+			if streamRevoked(revoked) {
 				return
 			}
 			if n > 0 {
@@ -61,7 +60,8 @@ func (s Server) terminalHandlers(mux *http.ServeMux) {
 		}
 	})
 	mux.HandleFunc("POST /v1/terminals/{id}/input", func(w http.ResponseWriter, r *http.Request) {
-		if !s.terminalAllowed(r) {
+		revoked := s.terminalGrant(r)
+		if revoked == nil {
 			ScopeDenied(w)
 			return
 		}
@@ -75,7 +75,7 @@ func (s Server) terminalHandlers(mux *http.ServeMux) {
 			http.Error(w, "terminal input exceeds 64 KiB", http.StatusBadRequest)
 			return
 		}
-		if !s.terminalAllowed(r) {
+		if streamRevoked(revoked) {
 			ScopeDenied(w)
 			return
 		}

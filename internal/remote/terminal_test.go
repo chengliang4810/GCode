@@ -72,7 +72,8 @@ func terminalStreamRequest(t *testing.T, ctx context.Context, finished bool) (ht
 	}
 	devices, token := testPairedDevices(t, hostauth.Control)
 	id := devices.List()[0].ID
-	handler, err := (Server{Core: core, Devices: devices, TerminalDevices: map[string]bool{id: true}}).Handler()
+	devices.SetTerminalDevices(map[string]bool{id: true})
+	handler, err := (Server{Core: core, Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,6 +104,11 @@ func TestTerminalStreamClearsWriteDeadlineAfterFlush(t *testing.T) {
 }
 
 func TestTerminalStreamDetachesOnDeviceRevocation(t *testing.T) {
+	t.Run("remove device", func(t *testing.T) { checkTerminalDetach(t, true) })
+	t.Run("turn off terminal", func(t *testing.T) { checkTerminalDetach(t, false) })
+}
+
+func checkTerminalDetach(t *testing.T, remove bool) {
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
 	handler, request, devices, id := terminalStreamRequest(t, ctx, false)
@@ -121,8 +127,27 @@ func TestTerminalStreamDetachesOnDeviceRevocation(t *testing.T) {
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("open stream: %v", response.Status)
 	}
-	if err := devices.Revoke(id); err != nil {
-		t.Fatal(err)
+	if !devices.List()[0].Online {
+		t.Fatal("terminal stream is missing from the device's connection state")
+	}
+	if remove {
+		if err := devices.Revoke(id); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		devices.SetTerminalDevices(nil)
+		if len(devices.List()) != 1 {
+			t.Fatal("changing terminal access unpaired the device")
+		}
+		rejected, err := server.Client().Do(req.Clone(ctx))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rejected.Body.Close()
+		if rejected.StatusCode != http.StatusForbidden {
+			t.Fatalf("new stream after terminal access disabled: %v", rejected.Status)
+		}
+		devices.SetTerminalDevices(map[string]bool{id: true})
 	}
 	read := make(chan error, 1)
 	go func() { _, err := io.Copy(io.Discard, response.Body); read <- err }()
@@ -133,6 +158,9 @@ func TestTerminalStreamDetachesOnDeviceRevocation(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("the stream stayed open after revocation")
+	}
+	if !remove && devices.List()[0].Online {
+		t.Fatal("closed stream still marked online")
 	}
 }
 
@@ -160,7 +188,8 @@ func TestRealRemoteTerminalSurvivesDisconnect(t *testing.T) {
 	state, _ = core.Snapshot(ctx)
 	session := state.Sessions[0].ID
 	devices, token := testPairedDevices(t, hostauth.Control)
-	handler, err := (Server{Core: core, Devices: devices, TerminalDevices: map[string]bool{devices.List()[0].ID: true}}).Handler()
+	devices.SetTerminalDevices(map[string]bool{devices.List()[0].ID: true})
+	handler, err := (Server{Core: core, Devices: devices}).Handler()
 	if err != nil {
 		t.Fatal(err)
 	}

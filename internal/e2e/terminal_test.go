@@ -5,6 +5,7 @@ package e2e
 import (
 	"fmt"
 	"math"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -109,4 +110,73 @@ func TestDesktopLocalTerminalSessionSwitch(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDesktopLocalTerminalQuote(t *testing.T) {
+	requireNativeDesktop(t)
+	binary, artifacts := testPaths(t)
+	data := filepath.Join(artifacts, "data")
+	core := openProfile(t, data)
+	execute(t, core, contracts.CreateSession{Name: "Quote terminal"})
+	session := snapshot(t, core).Sessions[0]
+	id := session.ID
+	closeProfile(t, core)
+	app := startAppReady(t, binary, artifacts, "terminal-quote", data, "input", "--local", "--route", "chat/"+id, "--width", "1520", "--height", "920")
+	app.act("titlebar-right-pane", "press", "")
+	app.act("terminal", "press", "")
+	terminalID := strings.TrimPrefix(app.awaitKeyPrefix("terminal-body:"), "terminal-body:")
+	app.captureAfterIdle("terminal-open")
+	body := app.waitKey("terminal-body:" + terminalID).Bounds
+	event := func(kind string, x, y float64) {
+		t.Helper()
+		if err := app.client.call("input", map[string]any{"events": []map[string]any{{"type": kind, "x": x, "y": y}}}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	drag := func(x, y, toX, toY float64) {
+		t.Helper()
+		event("pointerMove", x, y)
+		event("pointerDown", x, y)
+		event("pointerMove", x+10, y)
+		event("pointerMove", toX, toY)
+		event("pointerUp", toX, toY)
+	}
+	event("pointerDown", body.X+30, body.Y+30)
+	event("pointerUp", body.X+30, body.Y+30)
+	if err := app.client.call("input", map[string]any{"events": []map[string]any{{"type": "text", "text": "echo GCodeQuoteCheck"}, {"type": "key", "key": "Enter"},
+		{"type": "text", "text": "echo ready > gcode-output-ready.txt"}, {"type": "key", "key": "Enter"}}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	app.await("terminal completed the output command", func() error {
+		_, err := os.Stat(filepath.Join(session.CWD, "gcode-output-ready.txt"))
+		return err
+	})
+	app.await("select terminal output", func() error {
+		drag(body.X+3, body.Y+3, body.X+body.Width-16, body.Y+body.Height/2)
+		tree, err := app.client.tree()
+		if err != nil {
+			return err
+		}
+		_, err = tree.findKey("terminal-quote:" + terminalID)
+		return err
+	})
+	app.captureAfterIdle("terminal-selected")
+	from := app.waitKey("terminal-quote:" + terminalID).Bounds
+	target := app.waitKey("pane:chat").Bounds
+	drag(from.X+from.Width/2, from.Y+from.Height/2, target.X+target.Width/2, target.Y+target.Height/2)
+	app.await("terminal quote in composer", func() error {
+		tree, err := app.client.tree()
+		if err != nil {
+			return err
+		}
+		input, err := tree.findKey("input")
+		if err != nil {
+			return err
+		}
+		if !strings.Contains(input.Value, "GCodeQuoteCheck") {
+			return fmt.Errorf("missing output in composer, length %d", len(input.Value))
+		}
+		return nil
+	})
+	app.captureAfterIdle("terminal-dropped")
 }

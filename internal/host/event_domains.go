@@ -64,10 +64,11 @@ var eventDomains = map[contracts.EventKind][]contracts.Domain{
 	contracts.EventAttachmentsImported: {contracts.DomainAttachments},
 	contracts.EventAttachmentsReleased: {contracts.DomainAttachments},
 
-	contracts.EventTerminalCreated: {contracts.DomainTerminals},
-	contracts.EventTerminalClosed:  {contracts.DomainTerminals},
-	contracts.EventTerminalExited:  {contracts.DomainTerminals},
-	contracts.EventTerminalResized: {contracts.DomainTerminals},
+	contracts.EventTerminalAccessChanged: {contracts.DomainTerminals},
+	contracts.EventTerminalCreated:       {contracts.DomainTerminals},
+	contracts.EventTerminalClosed:        {contracts.DomainTerminals},
+	contracts.EventTerminalExited:        {contracts.DomainTerminals},
+	contracts.EventTerminalResized:       {contracts.DomainTerminals},
 
 	contracts.EventBackgroundInstall: {contracts.DomainSettings},
 	contracts.EventBackgroundAdjust:  {contracts.DomainSettings},

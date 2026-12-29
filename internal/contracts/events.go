@@ -65,6 +65,7 @@ const (
 	EventSubagentFinished             EventKind = "subagent.finished"
 	EventSubagentStarted              EventKind = "subagent.started"
 	EventTaskChanged                  EventKind = "task.changed"
+	EventTerminalAccessChanged        EventKind = "terminal.access.changed"
 	EventTerminalChanged              EventKind = "terminal.changed"
 	EventTerminalClosed               EventKind = "terminal.closed"
 	EventTerminalCreated              EventKind = "terminal.created"

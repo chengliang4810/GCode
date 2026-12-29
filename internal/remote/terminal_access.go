@@ -10,20 +10,41 @@ import (
 	"gcode/internal/remote/wire"
 )
 
-func (s Server) terminalAllowed(r *http.Request) bool {
-	device := requestDevice(r)
-	if device.ID == "" || !hostauth.Allows(device.Scope, hostauth.Control) || !s.TerminalDevices[device.ID] {
-		return false
+// Each grant has its own lifetime. Turning it back on cannot revive a stream
+// opened under an earlier grant.
+func (d *Devices) SetTerminalDevices(allowed map[string]bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for i := range d.records {
+		record := &d.records[i]
+		if allowed[record.ID] && record.RevokedAt == nil && hostauth.Allows(record.Scope, hostauth.Control) {
+			if record.terminal == nil {
+				record.terminal = make(chan struct{})
+			}
+		} else if record.terminal != nil {
+			close(record.terminal)
+			record.terminal = nil
+		}
 	}
-	// Streams may outlive the request that originally authenticated them.
+}
+
+func (s Server) terminalGrant(r *http.Request) <-chan struct{} {
+	device := requestDevice(r)
+	if s.Devices == nil || device.ID == "" || !hostauth.Allows(device.Scope, hostauth.Control) {
+		return nil
+	}
 	s.Devices.mu.Lock()
 	defer s.Devices.mu.Unlock()
 	for _, record := range s.Devices.records {
 		if record.ID == device.ID {
-			return record.RevokedAt == nil
+			return record.terminal
 		}
 	}
-	return false
+	return nil
+}
+
+func (s Server) terminalAllowed(r *http.Request) bool {
+	return s.terminalGrant(r) != nil
 }
 
 func (s Server) deviceRevocation(r *http.Request) (<-chan struct{}, bool) {
@@ -65,9 +86,14 @@ func (s Server) terminalEvent(r *http.Request, event *wire.Frame) {
 	patch.Domains = nil
 	patch.Ops = nil
 	for _, domain := range event.Patch.Domains {
-		if domain.Domain != contracts.DomainTerminals {
-			patch.Domains = append(patch.Domains, domain)
+		if domain.Domain == contracts.DomainTerminals {
+			if event.Kind != contracts.EventTerminalAccessChanged {
+				continue
+			}
+			// The previous grant may have populated this client's mirror.
+			domain.Value = []byte("[]")
 		}
+		patch.Domains = append(patch.Domains, domain)
 	}
 	for _, op := range event.Patch.Ops {
 		if op.Domain != contracts.DomainTerminals {

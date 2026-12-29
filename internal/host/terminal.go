@@ -12,6 +12,16 @@ import (
 
 var _ contracts.TerminalService = (*Host)(nil)
 
+// TerminalAccessChanged refreshes the projected terminal list without
+// restarting subscriptions or modifying any running terminal.
+func (e *Host) TerminalAccessChanged() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.closed {
+		e.publishLocked(contracts.Event{Kind: contracts.EventTerminalAccessChanged})
+	}
+}
+
 func (e *Host) createTerminalLocked(command contracts.CreateTerminal) error {
 	directory := e.projectPath(command.ProjectID)
 	projectID := command.ProjectID
