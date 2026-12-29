@@ -67,6 +67,77 @@ func TestNetChangeProjectionCoalescesAllChangesForTheTouchedPath(t *testing.T) {
 	}
 }
 
+func TestBatchChangePlansRecheckOnlyTouchedSessionPaths(t *testing.T) {
+	session := contracts.Session{ID: "s"}
+	state := contracts.Snapshot{Changes: []contracts.Change{
+		{ID: "first", SessionID: "s", Path: "a", Status: "modified", OldContent: "start", NewContent: "middle"},
+		{ID: "other", SessionID: "other", Path: "a", Status: "added", NewContent: "unrelated"},
+		{ID: "untouched", SessionID: "s", Path: "b", Status: "added", NewContent: "b"},
+		{ID: "last", SessionID: "s", Path: "a", Status: "modified", OldContent: "middle", NewContent: "end"},
+	}}
+	batch := []contracts.Change{
+		{ID: "new", SessionID: "s", Path: "c", Status: "added", NewContent: "c"},
+		{ID: "edit", SessionID: "s", Path: "a", Status: "modified", OldContent: "end", NewContent: "final"},
+	}
+	plans := PlanChanges(state.Changes, session.ID, batch)
+	plans.Compute()
+	state.Changes[1].NewContent = "other session"
+	state.Changes[2].NewContent = "another file"
+	if !plans.Current(state.Changes, session.ID) {
+		t.Fatal("unrelated edits invalidated the batch")
+	}
+	if plans.Current(append(state.Changes, batch[0]), session.ID) || plans.Current(state.Changes[:3], session.ID) {
+		t.Fatal("missed a concurrent creation or removal")
+	}
+	state.Changes[3].NewContent = "concurrent edit"
+	if plans.Current(state.Changes, session.ID) {
+		t.Fatal("missed a change to the last duplicate")
+	}
+	state.Changes[3].NewContent = "end"
+	state.Changes[0].ContentUnavailable = true
+	if plans.Current(state.Changes, session.ID) {
+		t.Fatal("missed a change to baseline availability")
+	}
+	state.Changes[0].ContentUnavailable = false
+	if !plans.Current(state.Changes, session.ID) {
+		t.Fatal("rechecking changed the original plan")
+	}
+	plans.Apply(&state, session)
+	got := state.Changes
+	if len(got) != 4 || got[0].ID != "first" || got[0].OldContent != "start" || got[0].NewContent != "final" ||
+		got[1].NewContent != "other session" || got[2].NewContent != "another file" || got[3].ID != "new" {
+		t.Fatalf("unexpected merged changes: %+v", got)
+	}
+}
+
+func TestBatchChangePlansShareBaselineForRepeatedInputPaths(t *testing.T) {
+	state := contracts.Snapshot{Changes: []contracts.Change{{ID: "first", SessionID: "s", Path: "a", Status: "added", NewContent: "initial"}}}
+	plans := PlanChanges(state.Changes, "s", []contracts.Change{
+		{ID: "edit", SessionID: "s", Path: "a", Status: "modified", NewContent: "middle"},
+		{ID: "remove", SessionID: "s", Path: "a", Status: "deleted"},
+	})
+	plans.Compute()
+	if !plans.Current(state.Changes, "s") || plans.Current(nil, "s") {
+		t.Fatal("repeated paths did not retain the original baseline")
+	}
+	plans.Apply(&state, contracts.Session{ID: "s"})
+	if len(state.Changes) != 0 {
+		t.Fatal("deletion should cancel the original addition")
+	}
+}
+
+func TestBatchChangePlansFromEmptyHistoryDetectFirstEdit(t *testing.T) {
+	batch := []contracts.Change{
+		{ID: "one", SessionID: "s", Path: "a", Status: "added"},
+		{ID: "two", SessionID: "s", Path: "b", Status: "added"},
+	}
+	plans := PlanChanges(nil, "s", batch)
+	plans.Compute()
+	if !plans.Current(nil, "s") || plans.Current(batch[1:], "s") {
+		t.Fatal("a concurrent edit on the second path must invalidate the empty baseline")
+	}
+}
+
 func TestChangesOnlyUpdateLoadedFilesInTheMatchingCheckout(t *testing.T) {
 	root := t.TempDir()
 	state := contracts.Snapshot{Projects: []contracts.Project{{ID: "p", Path: root}}, Files: []contracts.File{

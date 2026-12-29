@@ -23,18 +23,50 @@ type netChangePlan struct {
 
 func netChangeAt(rows []contracts.Change, sessionID, path string) contracts.FileDelta {
 	var net contracts.FileDelta
-	for _, change := range rows {
+	for i := range rows {
+		change := &rows[i]
 		if change.SessionID == sessionID && change.Path == path {
-			net.Record(change)
+			net.Record(*change)
 		}
 	}
 	return net
 }
 
+func collectDeltas(rows []contracts.Change, sessionID string, paths map[string]*contracts.FileDelta) {
+	for i := range rows {
+		change := &rows[i]
+		if change.SessionID != sessionID {
+			continue
+		}
+		if delta := paths[change.Path]; delta != nil {
+			delta.Record(*change)
+		}
+	}
+}
+
 func PlanChanges(existing []contracts.Change, sessionID string, changes []contracts.Change) ChangePlans {
-	plans := make([]netChangePlan, len(changes))
-	for i, change := range changes {
-		plans[i] = netChangePlan{previous: netChangeAt(existing, sessionID, change.Path), local: change}
+	plans := make(ChangePlans, len(changes))
+	for i := range changes {
+		plans[i].local = changes[i]
+	}
+	if len(plans) == 0 || len(existing) == 0 {
+		return plans
+	}
+	if len(plans) == 1 {
+		plans[0].previous = netChangeAt(existing, sessionID, changes[0].Path)
+		return plans
+	}
+	paths := make(map[string]*contracts.FileDelta, len(plans))
+	for i := range plans {
+		paths[plans[i].local.Path] = &plans[i].previous
+	}
+	collectDeltas(existing, sessionID, paths)
+	// Repeated input paths share the same pre-batch history.
+	if len(paths) == len(plans) {
+		return plans
+	}
+	for i := range plans {
+		plans[i].previous = *paths[plans[i].local.Path]
 	}
 	return plans
 }
@@ -65,8 +97,25 @@ func fileDiff(d contracts.FileDelta) (int, int, []contracts.DiffHunk) {
 }
 
 func (plans ChangePlans) Current(existing []contracts.Change, sessionID string) bool {
-	for _, plan := range plans {
-		if netChangeAt(existing, sessionID, plan.local.Path) != plan.previous {
+	if len(plans) == 0 || len(existing) == 0 {
+		for i := range plans {
+			if plans[i].previous.Recorded() {
+				return false
+			}
+		}
+		return true
+	}
+	if len(plans) == 1 {
+		return netChangeAt(existing, sessionID, plans[0].local.Path) == plans[0].previous
+	}
+	current := make([]contracts.FileDelta, len(plans))
+	paths := make(map[string]*contracts.FileDelta, len(plans))
+	for i := range plans {
+		paths[plans[i].local.Path] = &current[i]
+	}
+	collectDeltas(existing, sessionID, paths)
+	for i := range plans {
+		if *paths[plans[i].local.Path] != plans[i].previous {
 			return false
 		}
 	}
