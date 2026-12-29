@@ -437,28 +437,30 @@ func (a *App) palettePaneRows(rows *[]paletteRow, section, query string) {
 			*rows = append(*rows, row)
 		}
 	}
-	if len(a.paneUndo) > 0 {
-		// Undoing a layout change is the keyboard path to what the seams do
-		// (section 11): content edits never enter this stack.
-		add(paletteRow{key: "pane-undo", title: "Undo the last layout change", glyph: "alt-arrow-left", command: "pane:undo"})
-	}
-	if len(worklayout.Leaves(a.paneRegion().tree)) > 1 {
-		add(paletteRow{key: "pane-move", title: "Move this conversation to the next pane", glyph: "pane-split", command: "pane:move"})
-	}
-	// A terminal or workspace leaf has no drag source of its own in the layout
-	// commands, so the palette is their keyboard path (section 11): the same
-	// split the edge drop of its tab makes.
-	for _, terminal := range a.state.Terminals {
-		if a.projectID != "" && terminal.ProjectID != a.projectID {
-			continue
+	if a.sessionID != "" {
+		if len(a.paneUndo) > 0 {
+			// Undoing a layout change is the keyboard path to what the seams do
+			// (section 11): content edits never enter this stack.
+			add(paletteRow{key: "pane-undo", title: "Undo the last layout change", glyph: "alt-arrow-left", command: "pane:undo"})
 		}
-		title := terminal.Title
-		if title == "" {
-			title = terminal.ID
+		if len(worklayout.Leaves(a.paneRegion().tree)) > 1 {
+			add(paletteRow{key: "pane-move", title: "Move this conversation to the next pane", glyph: "pane-split", command: "pane:move"})
 		}
-		add(paletteRow{key: "pane-terminal:" + terminal.ID, title: fmt.Sprintf("Open “%s” on the right", title), glyph: "terminal", command: "pane:terminal:" + terminal.ID})
+		// A terminal or workspace leaf has no drag source of its own in the layout
+		// commands, so the palette is their keyboard path (section 11): the same
+		// split the edge drop of its tab makes.
+		for _, terminal := range a.state.Terminals {
+			if a.projectID != "" && terminal.ProjectID != a.projectID {
+				continue
+			}
+			title := terminal.Title
+			if title == "" {
+				title = terminal.ID
+			}
+			add(paletteRow{key: "pane-terminal:" + terminal.ID, title: fmt.Sprintf("Open “%s” on the right", title), glyph: "terminal", command: "pane:terminal:" + terminal.ID})
+		}
+		add(paletteRow{key: "pane-workspace", title: "Open a workspace on the right", glyph: "pane-split", command: "pane:workspace"})
 	}
-	add(paletteRow{key: "pane-workspace", title: "Open a workspace on the right", glyph: "pane-split", command: "pane:workspace"})
 	// The per-conversation rows answer a query, like a setting found by its
 	// name, so an empty palette stays a short list of what people do most.
 	if query == "" {
@@ -468,7 +470,7 @@ func (a *App) palettePaneRows(rows *[]paletteRow, section, query string) {
 		if session.ID == "" || session.ID == a.sessionID || session.Archived || session.ParentSessionID != "" || session.SideChat {
 			continue
 		}
-		if _, inPane := a.paneSessionLeaf(session.ID); !inPane {
+		if _, inPane := a.paneSessionLeaf(session.ID); a.sessionID != "" && !inPane {
 			add(paletteRow{key: "pane-split:" + session.ID, title: fmt.Sprintf("Open “%s” on the right", session.Title), glyph: "pane-split", command: "pane:split:" + session.ID})
 		}
 		add(paletteRow{key: "pane-reference:" + session.ID, title: fmt.Sprintf("Reference “%s” here", session.Title), glyph: "chat-round-line", command: "pane:reference:" + session.ID})
@@ -479,6 +481,9 @@ func (a *App) palettePaneRows(rows *[]paletteRow, section, query string) {
 // the pointer uses: the leaf decides what it takes, so a command can never do
 // what a drop of the same payload would not.
 func (a *App) runPaneCommand(c *ui.Context, command string) bool {
+	if a.sessionID == "" && !strings.HasPrefix(command, "pane:reference:") {
+		return false
+	}
 	switch {
 	case command == "pane:undo":
 		a.undoPaneLayout(c)
@@ -514,7 +519,7 @@ func (a *App) runPaneCommand(c *ui.Context, command string) bool {
 		if found, ok := a.sessionByID(session); ok {
 			ref.Label = found.Title
 		}
-		a.insertPaneReference(c, a.paneRegion().active, ref)
+		a.insertPaneReference(c, a.visibleChatPane(), ref)
 		return true
 	}
 	return false

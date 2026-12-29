@@ -66,7 +66,8 @@ func (a *App) selectComposerProject(p contracts.Project) {
 		a.canvasTarget = nil
 	}
 	a.deviceID, a.branch = p.DeviceID, p.Branch
-	a.switchPaneLayout(p.ID, true)
+	// Choosing a project for a new draft must leave the draft on screen.
+	a.switchPaneLayout(p.ID, a.sessionID != "")
 	a.projectMenuSignal().Set(false)
 	a.branchMenu = false
 	a.deviceMenuSignal().Set(false)

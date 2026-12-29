@@ -60,6 +60,11 @@ func iconButton(name, label string) ui.Element {
 		Children(func() { icon(name, design.Controls().IconSize) })
 }
 
+func floatingIconButton(name, label string) ui.Element {
+	return controlIconButtonVariant(label, designsystem.ButtonFloating).
+		Children(func() { icon(name, design.Controls().IconSize) })
+}
+
 // windowCloseButton is the title bar's close control wherever the window
 // hides its native buttons. It shares the 28px target, 16px glyph and radius
 // of the title bar's other icon buttons, and adds the system's red close
@@ -867,6 +872,24 @@ func controlResourceNameWithTag(name, tag string) {
 	ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Wrap(true), mygostyle.Gap(6), mygostyle.Align(mygostyle.Center)).Children(func() {
 		ui.Text(name).Style(mygostyle.MinWidth(0), mygostyle.FontWeight(500))
 		controlResourceBadge(tag)
+	})
+}
+
+func (a *App) controlPairedDevice(key, name, id string, online bool) {
+	state, glyph, color := tr("Offline"), "wifi-off", a.palette.Muted
+	if online {
+		state, glyph, color = tr("Online"), "check", a.palette.Readable(a.palette.Success)
+	}
+	ui.Column().Style(mygostyle.Width(172), mygostyle.MinWidth(0), mygostyle.Grow(1), mygostyle.Gap(3)).Children(func() {
+		ui.Text(name).Style(mygostyle.Width(mygostyle.Fill), mygostyle.SingleLine(true), mygostyle.FontWeight(500)).TooltipTruncated()
+		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(5), mygostyle.Align(mygostyle.Center),
+			mygostyle.TextColor(a.palette.Muted), mygostyle.FontSize(design.TextSize(design.TextSmall))).Children(func() {
+			ui.Row().Key(key).Role(ui.RoleStatus).Label(state).Style(mygostyle.TextColor(color), mygostyle.Align(mygostyle.Center), mygostyle.Gap(4)).Children(func() {
+				icon(glyph, design.Controls().IconSize)
+				ui.Text(state).Style(mygostyle.SingleLine(true))
+			})
+			ui.Text(id).Style(mygostyle.MinWidth(0), mygostyle.SingleLine(true)).TooltipTruncated()
+		})
 	})
 }
 

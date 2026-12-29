@@ -5,6 +5,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/designsystem"
+	"gcode/internal/workbench"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -120,6 +121,26 @@ type boardCardDrag struct {
 	boardID, cardID string
 	column          contracts.BoardColumn
 	index           int
+}
+
+func (a *App) dropBoardCard(drag boardCardDrag, id string) {
+	for _, board := range a.state.Boards {
+		if board.ID != drag.boardID {
+			continue
+		}
+		for _, card := range board.Cards {
+			if card.ID != drag.cardID {
+				continue
+			}
+			if id == "" {
+				a.navigate("chat")
+			} else {
+				a.navigate("chat/" + id)
+			}
+			a.deliverQuote(id, nil, workbench.BoardQuote(board, card))
+			return
+		}
+	}
 }
 
 func canMoveBoardCard(from, to contracts.BoardColumn) bool {

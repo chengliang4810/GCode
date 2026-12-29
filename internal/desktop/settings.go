@@ -366,8 +366,12 @@ func (a *App) settingsRowWithText(key, title, description string, control func()
 	return a.settingsRowWithDescription(key, title, readDescription, control, leading...)
 }
 
+func settingsRowLayout(key string) ui.Element {
+	return ui.Row().Key(key).Style(style.Width(style.Fill), style.MinHeight(48), style.Align(style.Center), style.Gap(20), style.Padding(8, 14))
+}
+
 func (a *App) settingsRowWithDescription(key, title string, description func() string, control func(), leading ...func()) ui.Element {
-	row := ui.Row().Key("setting-row-"+key).Style(style.Width(style.Fill), style.MinHeight(48), style.Align(style.Center), style.Gap(20), style.Padding(8, 14))
+	row := settingsRowLayout("setting-row-" + key)
 	row.Children(func() {
 		for _, draw := range leading {
 			draw()

@@ -16,8 +16,8 @@ func Modal(open *ui.Signal[bool], scrim style.Color, content func(backdrop, pane
 	})
 }
 
-// ImagePreview shows the first frame at its original color, even for a short GIF.
-func ImagePreview(open *ui.Signal[bool], p design.Tokens, content func(ui.Element)) {
+// MediaPreview preserves the original colors from the first frame.
+func MediaPreview(open *ui.Signal[bool], p design.Tokens, content func(ui.Element)) {
 	modal(open, style.RGBA(0, 0, 0, .8), func(_, panel ui.Element) {
 		panel.Style(style.Background(p.Background), style.Radius(design.DialogRadius), style.Padding(12))
 		content(panel)

@@ -16,6 +16,7 @@ const (
 	ButtonSecondary
 	ButtonPrimary
 	ButtonDanger
+	ButtonFloating
 	// ButtonCaptionClose is the title bar's close control: the system's
 	// close-button treatment rather than a theme accent.
 	ButtonCaptionClose
@@ -65,6 +66,14 @@ func Button(label string, variant ButtonVariant) ui.Element {
 			style.BorderColor(style.Palette.Border),
 			style.Hover(style.Background(style.Palette.SurfacePressed)),
 		)
+	case ButtonFloating:
+		return design.OverlayShadow(button.Style(
+			style.Radius(tokens.IconButtonSize/2),
+			style.Background(style.Palette.Surface),
+			style.BorderWidth(tokens.BorderWidth), style.BorderColor(style.Palette.Border),
+			style.Hover(style.Background(style.Palette.SurfaceHover)),
+			style.Pressed(style.Background(style.Palette.SurfacePressed)),
+		))
 	case ButtonDanger:
 		return button.Style(style.Dynamic(func() style.Attr {
 			theme := c.Theme()
