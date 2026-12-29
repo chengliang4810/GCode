@@ -55,7 +55,7 @@ func (a *App) transcriptOptions(sessionID string, user bool) *markdown.Options {
 	}
 	options.Theme, options.Extensions, options.ShareSelection = base.Theme, base.Extensions, base.ShareSelection
 	options.Math, options.Code, options.CodeBlock = base.Math, base.Code, base.CodeBlock
-	options.InlineMath, options.LinkIcon = base.InlineMath, base.LinkIcon
+	options.InlineMathView, options.LinkIcon = base.InlineMathView, base.LinkIcon
 	options.Resolve, options.Preview = base.Resolve, base.Preview
 	options.HTML, options.LoadImage, options.WrapCode, options.Reveal = base.HTML, base.LoadImage, base.WrapCode, base.Reveal
 	options.LinkMenu = linkui.MarkdownMenu(a.linkConfig(sessionID, "", c.OpenURL))
@@ -102,6 +102,10 @@ func (a *App) linkSourceRoot(sessionID string) (contracts.Session, string, error
 	}
 	for _, source := range a.state.Sessions {
 		if source.ID == sessionID && !source.Archived {
+			if a.sessionInPane(sessionID) {
+				root, err := a.workspace.ConversationRoot(source)
+				return source, root, err
+			}
 			root, err := a.workspace.LinkRoot(sessionID)
 			return source, root, err
 		}
@@ -291,7 +295,7 @@ func disambiguatedLinkLabel(absolute string, matches []string) string {
 }
 
 func (a *App) linkMarkdownBlock(document *parser.Document, index int, theme *markdown.Theme, config linkui.Config) bool {
-	if a.state.Settings.Appearance.RenderMath && a.mathMarkdownBlock(document, index, theme, config) {
+	if a.state.Settings.Appearance.RenderMath && a.mathMarkdownBlock(document, index, theme) {
 		return true
 	}
 	return linkui.Block(document, index, config, theme)

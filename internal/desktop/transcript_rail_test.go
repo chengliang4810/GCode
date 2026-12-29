@@ -225,8 +225,8 @@ func TestBackToLatestFloatsAboveTheComposer(t *testing.T) {
 	if gap < 0 || gap > 2*design.SpaceMD {
 		t.Fatalf("return button is not at the conversation tail: %+v, viewport %+v", button, viewport)
 	}
-	if button.X < viewport.X+viewport.W/2 {
-		t.Fatalf("return button is not at the right side: %+v, viewport %+v", button, viewport)
+	if delta := button.Center().X - viewport.Center().X; delta < -1 || delta > 1 {
+		t.Fatalf("return button is not centered: %+v, viewport %+v", button, viewport)
 	}
 	composer, ok := tt.Find("Message")
 	if !ok {

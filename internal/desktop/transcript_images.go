@@ -68,7 +68,7 @@ func (a *App) transcriptImage(sessionID string, in parser.Inline, label string) 
 		ui.Text(label).Style(s.TextColor(s.Palette.TextMuted))
 		return
 	}
-	root, _ := a.workspace.LinkRoot(sessionID)
+	_, root, _ := a.linkSourceRoot(sessionID)
 	file := ""
 	if err == nil {
 		file = transcriptImagePath(target, root)

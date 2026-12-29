@@ -256,7 +256,8 @@ func (a *App) transcriptTableRows(table transcriptTableData, widths []float32, h
 	dynamic := state.dynamic
 	for _, row := range table.rows {
 		for _, cell := range row {
-			if strings.Contains(cell.markdown, "![") || a.state.Settings.Appearance.RenderMath && strings.Contains(cell.markdown, "$") {
+			if strings.Contains(cell.markdown, "![") || a.state.Settings.Appearance.RenderMath &&
+				(strings.Contains(cell.markdown, "$") || strings.Contains(cell.markdown, `\(`) || strings.Contains(cell.markdown, `\[`)) {
 				dynamic = true
 			}
 		}
@@ -334,7 +335,7 @@ func (a *App) transcriptTableRow(cells []transcriptTableCell, widths []float32, 
 	links.PreserveCodePaths = true
 	options := &markdown.Options{Theme: &theme, Extensions: a.md.Extensions, ShareSelection: true,
 		OnLink: func(raw string) bool { links.OpenLink(raw); return true }, LoadImage: a.md.LoadImage,
-		Math: a.userMD.Math, InlineMath: a.userMD.InlineMath,
+		Math: a.userMD.Math, InlineMathView: a.userMD.InlineMathView,
 		LinkMenu: linkui.MarkdownMenu(links)}
 	options.Block = func(document *parser.Document, index int) bool {
 		return a.linkMarkdownBlock(document, index, &theme, links)

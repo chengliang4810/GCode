@@ -172,6 +172,21 @@ func (a *App) sideTranscript(sessionID string) {
 	cache := a.sideTranscriptCache(sessionID)
 	a.prepareTranscriptMarkdown()
 	root := ui.Column().Key("side-transcript:"+sessionID).Style(s.Width(s.Fill), s.Height(s.Fill))
+	if !session.ManagedExecution() {
+		c := ui.Current()
+		files := func(file workbench.FileDrag) {
+			if ref, ok := filePaneDrag(file).reference(); ok {
+				a.insertDropReferences(c, sessionID, state, ref, file.Others)
+			}
+		}
+		root.OnDrop(func(file workbench.FileDrag, _ ui.Point) { files(file) })
+		root.OnDrop(func(tab workbench.TabDrag, _ ui.Point) {
+			if file, ok := tab.File(); ok {
+				files(file)
+			}
+		})
+		root.OnDrop(func(q workbench.QuoteDrag, _ ui.Point) { a.deliverQuote(sessionID, state, q) })
+	}
 	if state.scroll == nil {
 		state.scroll = newTranscriptScroll()
 	}
@@ -295,10 +310,6 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 					}, onStop: func() { a.stopSideMessage(session.ID) },
 					onChooseAttach: controls.chooseAttachments, onPaste: controls.pasteAttachments,
 					onFilesDrop: controls.dropAttachments,
-					fileDrop: &composerFileDrop{drop: func(file workbench.FileDrag, _ ui.Point) {
-						state.Draft += " @" + file.Path
-						a.syncPrompt(&state.prompt, state.Draft)
-					}},
 				})
 				ui.Box().Style(s.Height(8), s.NoShrink(true))
 				ui.Row().Style(s.Width(s.Fill), s.Height(composerFooterHeight), s.Margin(0, 0, -8, 0), s.Justify(s.End), s.Padding(0, 10, 0, 4)).Children(func() {

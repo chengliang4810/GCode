@@ -184,6 +184,9 @@ func transcriptStamp(stamp uint64, message contracts.Message, compact bool) uint
 		hash = fnvMix(hash, block.ID)
 		hash = fnvMix(hash, block.Kind)
 		hash = fnvMixInt(hash, len(block.Text))
+		if file := block.Attachment; file != nil {
+			hash = fnvMix(hash, file.AssetRef)
+		}
 		if hook := block.Hook; hook != nil {
 			hash = fnvMix(hash, hook.Name)
 			hash = fnvMix(hash, string(hook.Event))
@@ -233,6 +236,9 @@ func transcriptStamp(stamp uint64, message contracts.Message, compact bool) uint
 }
 
 func activityRowStamp(row transcriptRow, streaming bool) uint64 {
+	if row.Block != nil && row.Block.Kind == "html-render" && row.Block.Attachment != nil {
+		return fnvMix(0, row.Block.Attachment.AssetRef)
+	}
 	if row.Block != nil && row.Block.Subagent != nil {
 		return fnvMix(0, row.Block.Subagent.Status)
 	}

@@ -403,7 +403,7 @@ func (a *App) imageDialog() {
 		a.imageZoom = max(.25, min(4, scale))
 		a.imageScale.Set(a.imageZoom)
 	}
-	designsystem.ImagePreview(visible, a.palette, func(panel ui.Element) {
+	designsystem.MediaPreview(visible, a.palette, func(panel ui.Element) {
 		panel.OnShortcut(0, ui.KeyEscape, a.closeImage).Label(tr("Image preview")).Style(
 			s.Width(func() float32 { return max(1, viewport.Get().Width-100) }),
 			s.Height(func() float32 { return max(1, viewport.Get().Height-100) }))

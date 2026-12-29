@@ -124,7 +124,7 @@ func (cache *transcriptCache) bindMessageRailRow(row ui.Element, id string) {
 	ui.OnCleanup(func() { delete(visible, id) })
 }
 
-func (a *App) messageRail(cache *transcriptCache, scroll *transcriptScroll, paneSize ui.Reader[ui.Size]) {
+func (a *App) messageRail(cache *transcriptCache, scroll *transcriptScroll, paneSize ui.Reader[ui.Size], prefix string) {
 	ticks := cache.rail
 	if len(ticks) < 2 {
 		return
@@ -153,17 +153,17 @@ func (a *App) messageRail(cache *transcriptCache, scroll *transcriptScroll, pane
 		return index
 	}
 	ui.Show(visible, func() {
-		ui.Column().Key("message-rail").Style(style.Position(style.Absolute), style.Left(spec.Left), style.Top(0),
+		ui.Column().Key(prefix+"message-rail").Style(style.Position(style.Absolute), style.Left(spec.Left), style.Top(0),
 			style.Bottom(0), style.Width(spec.Width), style.Justify(style.Center), style.Align(style.Start)).
 			Role(ui.RoleGroup).Label(tr("Conversation outline")).Children(func() {
 			ui.DynamicOn(func() int { return len(messageRailBuckets(len(ticks), paneSize.Get().Height)) }, func(count int) {
-				a.messageRailMarks(ticks, scroll, active, count)
+				a.messageRailMarks(ticks, scroll, active, count, prefix)
 			})
 		})
 	})
 }
 
-func (a *App) messageRailMarks(ticks []messageRailTick, scroll *transcriptScroll, active func() int, count int) {
+func (a *App) messageRailMarks(ticks []messageRailTick, scroll *transcriptScroll, active func() int, count int, prefix string) {
 	hovered, focused := ui.NewSignal(-1), ui.NewSignal(-1)
 	for index := range count {
 		bucket := messageRailBucket{Start: index * len(ticks) / count, End: (index + 1) * len(ticks) / count}
@@ -193,7 +193,7 @@ func (a *App) messageRailMarks(ticks []messageRailTick, scroll *transcriptScroll
 			} else if hovered.Peek() == index {
 				hovered.Set(-1)
 			}
-		}).Key(fmt.Sprintf("message-rail-tick:%d", index)).Description(preview)
+		}).Key(prefix + fmt.Sprintf("message-rail-tick:%d", index)).Description(preview)
 		button.OnClick(func() { scroll.jump(ticks[representative()].Row, style.Start, false) })
 		ui.Watch(button.FocusVisible, func(in, _ bool) {
 			if in {
