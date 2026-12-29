@@ -143,6 +143,7 @@ var routeScopes = map[string]hostauth.Scope{
 	"POST /v1/provider-logo":             hostauth.Read,
 	"GET /v1/application-usage":          hostauth.Read,
 	"PUT /v1/instructions":               hostauth.Control,
+	"POST /v1/git-patch":                 hostauth.Read,
 	"POST /v1/git-history":               hostauth.Read,
 }
 

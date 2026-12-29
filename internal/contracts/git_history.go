@@ -6,6 +6,15 @@ type GitHistoryService interface {
 	ListGitHistory(context.Context, GitHistoryRequest) (GitHistoryResult, error)
 }
 
+type GitPatchRequest struct {
+	Scope GitHistoryRequest `json:"scope"`
+	SHA   string            `json:"sha"`
+}
+
+type GitPatchService interface {
+	GitPatch(context.Context, GitPatchRequest) (string, error)
+}
+
 type GitHistoryRequest struct {
 	SessionID string `json:"sessionId"`
 	ProjectID string `json:"projectId"`

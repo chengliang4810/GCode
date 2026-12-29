@@ -356,3 +356,26 @@ exit 1
 		t.Fatalf("index lock not released: %v", err)
 	}
 }
+
+func TestCommitPatchForChat(t *testing.T) {
+	dir := testRepository(t)
+	write(t, dir, "file.txt", "before\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-m", "first")
+	for _, want := range []string{"+before", "-before\n+after"} {
+		sha := git(t, dir, "rev-parse", "HEAD")
+		patch, err := CommitPatch(t.Context(), dir, sha)
+		if err != nil || !strings.Contains(patch, want) {
+			t.Fatalf("%q: %s %v", want, patch, err)
+		}
+		if want == "+before" {
+			write(t, dir, "file.txt", "after\n")
+			git(t, dir, "commit", "-am", "second")
+		}
+	}
+	for _, id := range []string{"HEAD", "--help", "HEAD:file.txt", strings.Repeat("x", 40)} {
+		if _, err := CommitPatch(t.Context(), dir, id); err == nil {
+			t.Fatalf("accepted %q", id)
+		}
+	}
+}

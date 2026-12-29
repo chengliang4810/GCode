@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -89,16 +90,39 @@ func TestRemoteGitHistoryUsesHostAndAuthentication(t *testing.T) {
 	if err != nil || result.Commits[0].SHA != head {
 		t.Fatalf("wrong revision: %+v %v", result.Commits[0], err)
 	}
+	if patch, err := client.GitPatch(t.Context(), contracts.GitPatchRequest{Scope: scope, SHA: head}); err != nil || patch != "" {
+		t.Fatalf("empty commit patch %q: %v", patch, err)
+	}
+	if err := os.WriteFile(filepath.Join(project.Path, "note.txt"), []byte("remote patch\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"add", "note.txt"}, {"commit", "-m", "change"}} {
+		if _, err := gitworkspace.Output(t.Context(), project.Path, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	head, err = gitworkspace.Output(t.Context(), project.Path, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if patch, err := client.GitPatch(t.Context(), contracts.GitPatchRequest{Scope: scope, SHA: head}); err != nil || !strings.Contains(patch, "+remote patch") {
+		t.Fatalf("remote patch %q: %v", patch, err)
+	}
 	scope.ProjectID = "different-project"
+	if _, err := client.GitPatch(t.Context(), contracts.GitPatchRequest{Scope: scope, SHA: head}); err == nil {
+		t.Fatal("patch accepted mismatched project")
+	}
 	if _, err := client.ListGitHistory(t.Context(), scope); err == nil {
 		t.Fatal("accepted mismatched project")
 	}
-	request := httptest.NewRequest(http.MethodPost, "/v1/git-history", strings.NewReader(`{"sessionId":"host-session"}`))
-	request.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusUnauthorized {
-		t.Fatalf("anonymous request accepted: %d", response.Code)
+	for _, path := range []string{"/v1/git-history", "/v1/git-patch"} {
+		request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"sessionId":"host-session"}`))
+		request.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusUnauthorized {
+			t.Fatalf("anonymous request accepted for %s: %d", path, response.Code)
+		}
 	}
 }
 

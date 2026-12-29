@@ -154,3 +154,20 @@ func (e *Host) CommitGit(ctx context.Context, request contracts.GitCommitRequest
 	}
 	return result, nil
 }
+
+func (e *Host) GitPatch(ctx context.Context, request contracts.GitPatchRequest) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	scope, err := e.gitReadScope(ctx, request.Scope)
+	if err != nil {
+		return "", err
+	}
+	patch, err := gitworkspace.CommitPatch(ctx, scope.directory, request.SHA)
+	if err == nil {
+		err = scope.binding.Verify(ctx, scope.directory)
+	}
+	if err != nil {
+		return "", err
+	}
+	return patch, nil
+}

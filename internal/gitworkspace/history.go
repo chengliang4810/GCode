@@ -2,6 +2,7 @@ package gitworkspace
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"time"
@@ -50,4 +51,36 @@ func History(ctx context.Context, directory string) (contracts.GitHistoryResult,
 		result.Commits = result.Commits[:500]
 	}
 	return result, nil
+}
+
+// CommitPatch only accepts full object IDs from history. Do not accept revision
+// expressions or paths from a remote client, or invoke repository diff helpers.
+func CommitPatch(ctx context.Context, directory, sha string) (string, error) {
+	if len(sha) != 40 && len(sha) != 64 {
+		return "", errors.New("invalid commit ID")
+	}
+	if _, err := hex.DecodeString(sha); err != nil {
+		return "", errors.New("invalid commit ID")
+	}
+	var patch patchBuffer
+	_, err := runBounded(ctx, directory, "", nil, &patch, "diff-tree", "--root", "--no-commit-id", "--diff-merges=first-parent", "-p", "--no-ext-diff", "--no-textconv", "--no-color", sha+"^{commit}", "--")
+	if err != nil {
+		return "", err
+	}
+	return strings.ToValidUTF8(patch.text.String(), "�"), nil
+}
+
+type patchBuffer struct{ text strings.Builder }
+
+func (b *patchBuffer) Write(p []byte) (int, error) {
+	const limit = 128 << 10
+	if remaining := limit - b.text.Len(); remaining > 0 {
+		b.text.Write(p[:min(remaining, len(p))])
+		if len(p) > remaining {
+			b.text.WriteString("\n…")
+		}
+	} else if remaining == 0 {
+		b.text.WriteString("\n…")
+	}
+	return len(p), nil
 }

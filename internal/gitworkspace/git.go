@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -23,6 +24,10 @@ func missingRepository(diagnostic string) bool {
 }
 
 func run(ctx context.Context, directory, index string, input []byte, args ...string) (string, error) {
+	return runBounded(ctx, directory, index, input, nil, args...)
+}
+
+func runBounded(ctx context.Context, directory, index string, input []byte, stdout io.Writer, args ...string) (string, error) {
 	if directory == "" || len(args) == 0 {
 		return "", errors.New("missing Git operation or checkout")
 	}
@@ -51,7 +56,14 @@ func run(ctx context.Context, directory, index string, input []byte, args ...str
 	}
 	var diagnostic bytes.Buffer
 	command.Stderr = &diagnostic
-	output, err := command.Output()
+	var output []byte
+	var err error
+	if stdout != nil {
+		command.Stdout = stdout
+		err = command.Run()
+	} else {
+		output, err = command.Output()
+	}
 	if err != nil && ctx.Err() != nil {
 		return "", ctx.Err()
 	}
