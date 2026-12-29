@@ -345,7 +345,7 @@ struct QueueCard: View {
     @ObservedObject var host: Connection
     let client: HostkitClient
     let session: String
-    let runID: String?
+    let runID, pauseID: String?
     let item: Message
     let queue: [Message]
     @State private var editing = false
@@ -360,6 +360,11 @@ struct QueueCard: View {
     }
     var body: some View {
         VStack(alignment: .leading) {
+            if let pauseID, item.id == queue.first?.id {
+                Button { run { try client.resumeQueue(session, pauseID: pauseID) } } label: {
+                    Label("恢复队列", systemImage: "pause.fill")
+                }.disabled(runID != nil)
+            }
             HStack {
                 Label("排队中", systemImage: "clock").font(.caption.weight(.medium)).foregroundStyle(Theme.Text.secondary)
                 Spacer()

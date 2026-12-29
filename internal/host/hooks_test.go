@@ -295,8 +295,14 @@ func TestQueuedHookDenialsDoNotLeakUncheckedBatchInputs(t *testing.T) {
 	if err := core.SendMessage(context.Background(), contracts.SendMessage{SessionID: sessionID, Text: "continue allowed work"}); err != nil {
 		t.Fatal(err)
 	}
-	// The denied input owns its failed task; the approved row remains queued
-	// until another send resumes execution, then opens its own task too.
+	state = waitSubagentState(t, core, runsFinished, sessionID)
+	pauseID := state.Sessions[state.SessionIndex(sessionID)].QueuePauseID
+	if pauseID == "" || len(state.Runs) != 3 || len(state.Queue) != 1 || state.Queue[0].Text != "APPROVED QUEUED" || requests.Load() != 2 || leaked.Load() {
+		t.Fatal("another message consumed the paused input or leaked the rejected input")
+	}
+	if err := core.ResumeQueue(t.Context(), contracts.ResumeQueue{SessionID: sessionID, PauseID: pauseID}); err != nil {
+		t.Fatal(err)
+	}
 	state = waitSubagentState(t, core, func(snapshot contracts.Snapshot) bool { return len(snapshot.Runs) == 4 && runsFinished(snapshot) }, sessionID)
 	if leaked.Load() || requests.Load() != 3 || state.Runs[2].Status != "completed" || state.Runs[3].Status != "completed" {
 		t.Fatalf("queued denial leaked into future execution: leaked=%v requests=%d runs=%+v", leaked.Load(), requests.Load(), state.Runs)

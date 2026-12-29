@@ -4,7 +4,6 @@ import (
 	"errors"
 	sessions "gcode/internal/session"
 	"maps"
-	"slices"
 	"strings"
 	"time"
 
@@ -53,8 +52,8 @@ func (e *Host) commitSteeringLocked(sessionID string, run *sessions.Execution, m
 		return errors.New("steering input is no longer pending")
 	}
 	row := e.state.Queue[i]
-	rows, messages := e.state.Queue, e.state.Messages[sessionID]
-	e.state.Queue = slices.Delete(slices.Clone(rows), i, i+1)
+	messages := e.state.Messages[sessionID]
+	restore := queue.Remove(&e.state, i)
 	var user *contracts.Message
 	if !row.Internal() {
 		display := row.UserMessage(row.ID, time.Now())
@@ -63,7 +62,8 @@ func (e *Host) commitSteeringLocked(sessionID string, run *sessions.Execution, m
 		user = &display
 	}
 	if err := e.persistLocked(sessionID); err != nil {
-		e.state.Queue, e.state.Messages[sessionID] = rows, messages
+		restore()
+		e.state.Messages[sessionID] = messages
 		return err
 	}
 	if user != nil {
@@ -75,7 +75,7 @@ func (e *Host) commitSteeringLocked(sessionID string, run *sessions.Execution, m
 }
 
 func (e *Host) handoffNextQueuedLocked(sessionID string) (bool, error) {
-	index := queue.Next(e.state.Queue, sessionID)
+	index := queue.Next(&e.state, sessionID)
 	if index < 0 {
 		return false, nil
 	}
@@ -112,10 +112,10 @@ func (e *Host) handoffQueuedLocked(index int) error {
 	if err != nil {
 		return err
 	}
-	rows, messages := e.state.Queue, e.state.Messages[sessionID]
+	messages := e.state.Messages[sessionID]
 	history, executionContext := e.journal.Transcripts[sessionID].History, e.journal.Transcripts[sessionID].Context
 	dirty := maps.Clone(e.journal.Dirty)
-	e.state.Queue = slices.Delete(slices.Clone(rows), index, index+1)
+	restore := queue.Remove(&e.state, index)
 	e.journal.Transcripts[sessionID].Append(message)
 	if queued.Internal() {
 		err = e.startAutomaticLocked(session, queued.RequestID)
@@ -124,7 +124,8 @@ func (e *Host) handoffQueuedLocked(index int) error {
 		err = e.startLocked(session, queued.RequestID)
 	}
 	if err != nil {
-		e.state.Queue, e.state.Messages[sessionID] = rows, messages
+		restore()
+		e.state.Messages[sessionID] = messages
 		e.journal.Transcripts[sessionID].History, e.journal.Transcripts[sessionID].Context = history, executionContext
 		e.journal.Dirty = dirty
 		return err

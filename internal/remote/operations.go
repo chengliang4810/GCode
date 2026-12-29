@@ -97,6 +97,7 @@ var operationRoutes = map[string]routeBinding{
 	"queue.remove":                  bind(hostauth.Control, contracts.RemoveQueuedMessage{}),
 	"queue.steer":                   bind(hostauth.Control, contracts.SteerQueuedMessage{}),
 	"queue.run":                     bind(hostauth.Control, contracts.RunQueuedMessage{}),
+	"queue.resume":                  bind(hostauth.Control, contracts.ResumeQueue{}),
 	"queue.edit":                    bind(hostauth.Control, contracts.EditQueuedMessage{}),
 	"queue.move":                    bind(hostauth.Control, contracts.MoveQueuedMessage{}),
 	"task.stop":                     bind(hostauth.Control, contracts.StopTask{}),
@@ -202,6 +203,8 @@ func operationName(op contracts.Operation) string {
 		return "queue.steer"
 	case contracts.RunQueuedMessage:
 		return "queue.run"
+	case contracts.ResumeQueue:
+		return "queue.resume"
 	case contracts.EditQueuedMessage:
 		return "queue.edit"
 	case contracts.MoveQueuedMessage:

@@ -503,7 +503,7 @@ private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<Hos
             LazyColumn(Modifier.fillMaxSize().touchRipple().sendRipple(ripple), state = list, verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap)) {
             items(messages, key = { it.getString("ID") }) { msg ->
                 if(msg.optString("Role")=="queue"){
-                    QueueCard(host,id,runID,msg.getString("ID").removePrefix("queue:"),msg.getString("Text"),queue){error=it}
+                    QueueCard(host,id,runID,session?.optString("QueuePauseID").orEmpty(),msg.getString("ID").removePrefix("queue:"),msg.getString("Text"),queue){error=it}
                     return@items
                 }
                 val user = msg.optString("Role") == "user"

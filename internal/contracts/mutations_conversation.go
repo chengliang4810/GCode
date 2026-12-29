@@ -28,6 +28,7 @@ type ConversationMutations interface {
 	RemoveQueuedMessage(context.Context, RemoveQueuedMessage) error
 	SteerQueuedMessage(context.Context, SteerQueuedMessage) error
 	RunQueuedMessage(context.Context, RunQueuedMessage) error
+	ResumeQueue(context.Context, ResumeQueue) error
 	EditQueuedMessage(context.Context, EditQueuedMessage) error
 	MoveQueuedMessage(context.Context, MoveQueuedMessage) error
 	StopTask(context.Context, StopTask) error
@@ -501,6 +502,23 @@ func (c RunQueuedMessage) TargetSessionID() string { return c.SessionID }
 func (c RunQueuedMessage) Validate() error {
 	if c.SessionID == "" || c.ID == "" {
 		return errors.New("session and queued message IDs are required")
+	}
+	return nil
+}
+
+var ErrQueueChanged = errors.New("the paused queue is no longer available")
+
+type ResumeQueue struct {
+	SessionID string `json:"sessionId"`
+	PauseID   string `json:"pauseId"`
+}
+
+func (c ResumeQueue) Apply(ctx context.Context, to Mutations) error { return to.ResumeQueue(ctx, c) }
+func (c ResumeQueue) Freeze() Operation                             { return c }
+func (c ResumeQueue) TargetSessionID() string                       { return c.SessionID }
+func (c ResumeQueue) Validate() error {
+	if c.SessionID == "" || c.PauseID == "" {
+		return ErrQueueChanged
 	}
 	return nil
 }

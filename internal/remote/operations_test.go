@@ -36,6 +36,7 @@ func TestOperationRouteRoundTrip(t *testing.T) {
 		contracts.EditQueuedMessage{ID: "queued", SessionID: "s", Text: "edited"},
 		contracts.SteerQueuedMessage{ID: "queued", SessionID: "s", RunID: "r"},
 		contracts.RunQueuedMessage{ID: "queued", SessionID: "s"},
+		contracts.ResumeQueue{SessionID: "s", PauseID: "pause"},
 		contracts.StopMessage{SessionID: "s", RunID: "r"},
 		contracts.RetryMessage{SessionID: "s", RunID: "r"},
 		contracts.AnswerQuestion{ID: "request", SessionID: "session", QuestionAnswers: []contracts.QuestionAnswer{{Options: []string{"A", "B"}}}},

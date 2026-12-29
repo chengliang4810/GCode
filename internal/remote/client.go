@@ -546,7 +546,7 @@ func (c *Client) SubmitWithID(ctx context.Context, commandID string, operation c
 	case contracts.SendMessage:
 		extraStatus = []int{http.StatusBadRequest, http.StatusConflict}
 	case contracts.SaveProvider, contracts.DeleteProvider, contracts.AnswerQuestion,
-		contracts.StopMessage, contracts.RetryMessage, contracts.SteerQueuedMessage, contracts.RunQueuedMessage:
+		contracts.StopMessage, contracts.RetryMessage, contracts.SteerQueuedMessage, contracts.RunQueuedMessage, contracts.ResumeQueue:
 		extraStatus = []int{http.StatusConflict}
 	case contracts.UpdateSettings:
 		if request.Settings == nil {
@@ -586,6 +586,9 @@ func (c *Client) SubmitWithID(ctx context.Context, commandID string, operation c
 	if !reply.OK || response.StatusCode == http.StatusConflict {
 		if reply.Error == unknownOutcomeCode {
 			return ErrCommandOutcomeUnknown
+		}
+		if reply.Error == queueChangedCode {
+			return contracts.ErrQueueChanged
 		}
 		if reply.Error == runChangedCode {
 			return contracts.ErrRunChanged

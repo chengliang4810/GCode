@@ -108,3 +108,52 @@ func TestQueueRowDragReorders(t *testing.T) {
 		t.Fatalf("move = %+v", move)
 	}
 }
+
+func TestPausedQueueActionsTargetTheDisplayedPauseAndRow(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		for _, width := range []int{700, 1320} {
+			t.Run(fmt.Sprintf("dark=%t/width=%d", dark, width), func(t *testing.T) {
+				a := queueRowApp(t)
+				a.state.Settings.Appearance.ThemeID = "gcode-light"
+				if dark {
+					a.state.Settings.Appearance.ThemeID = "gcode-dark"
+				}
+				a.state.Runs[len(a.state.Runs)-1].Status = contracts.RunStatusInterrupted
+				a.state.Sessions[a.state.SessionIndex(a.sessionID)].QueuePauseID = "pause"
+				tt := ui.NewTester(a.View, float32(width), 880)
+				defer tt.Close()
+				tt.Advance(time.Second)
+				tt.Frame()
+				if a.palette.Dark != dark {
+					t.Fatal("unexpected theme")
+				}
+				if _, ok := tt.Find("Send as steering"); ok {
+					t.Fatal("idle queue still offers steering")
+				}
+				boxes := map[string]any{"composer": a.composerSurface}
+				for _, label := range []string{"Run this message", "Resume queue", "Edit queued message", "Remove queued message"} {
+					box, ok := tt.Find(label)
+					if !ok || box.W <= 0 || box.H <= 0 || box.X < a.composerSurface.X || box.X+box.W > a.composerSurface.X+a.composerSurface.W || box.Y+box.H > a.composerSurface.Y {
+						t.Fatalf("queue control %q outside composer: %+v", label, box)
+					}
+					boxes[label] = box
+				}
+				writeModelSurfaceEvidence(t, fmt.Sprintf("queue-paused-%d-dark-%t", width, dark), tt, boxes)
+				if err := tt.Click("Run this message"); err != nil {
+					t.Fatal(err)
+				}
+				rows := queuedOperations[contracts.RunQueuedMessage](a)
+				if len(rows) != 1 || rows[0].SessionID != a.sessionID || rows[0].ID != "queue-1" || len(queuedOperations[contracts.ResumeQueue](a)) != 0 {
+					t.Fatal("single row action released the queue")
+				}
+				if err := tt.Click("Resume queue"); err != nil {
+					t.Fatal(err)
+				}
+				ops := queuedOperations[contracts.ResumeQueue](a)
+				if len(ops) != 1 || ops[0].SessionID != a.sessionID || ops[0].PauseID != "pause" {
+					t.Fatal("resume did not identify this pause")
+				}
+			})
+		}
+	}
+}

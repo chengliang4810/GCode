@@ -4,6 +4,7 @@ import (
 	"context"
 	sessions "gcode/internal/session"
 	"gcode/internal/session/hooks"
+	"gcode/internal/session/queue"
 	"slices"
 	"strings"
 	"time"
@@ -144,7 +145,7 @@ func (e *Host) rejectHookInputLocked(sessionID, inputID string, run *sessions.Ex
 		return false, false
 	}
 	if i := e.queuedIndexLocked(inputID, sessionID); i >= 0 {
-		e.state.Queue = slices.Delete(e.state.Queue, i, i+1)
+		queue.Remove(&e.state, i)
 		return false, true
 	}
 	e.journal.Transcripts[sessionID].Reject(inputID)

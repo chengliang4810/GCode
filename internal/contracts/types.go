@@ -99,6 +99,7 @@ type Session struct {
 	ArchivedAt        time.Time                  `json:"archivedAt,omitzero"`
 	ModelRetry        *model.RetryStatus         `json:"modelRetry,omitempty"`
 	WaitingForStorage bool                       `json:"waitingForStorage,omitempty"`
+	QueuePauseID      string                     `json:"queuePauseId,omitempty"`
 	StorageRootID     string                     `json:"storageRootId"`
 	StorageError      string                     `json:"storageError,omitempty"`
 	Goal              *SessionGoal               `json:"goal,omitempty"`

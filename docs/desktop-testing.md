@@ -100,6 +100,7 @@ go run ./scripts/desktop-e2e -native -run '^TestDesktopBrowserAndroid$' -timeout
 | 工作区外框 | `TestWorkspaceCardCorners` 验证对话、看板、军团和自动化的圆角、窗口按钮和外边距。`TestWorkspaceCardWithTools` 在多个窗口宽度下检查分屏、右侧工具和文件区的边界、排列与选中标签可见性。用 `TestTabStripResizeKeepsSelectionInView` 检查工具栏缩窄后仍可自由横向滚动。 |
 | 对话分屏与引用 | `TestDesktopLocalSplitConversationReference` 从侧栏拖动整行到正文边缘分屏，再拖到另一栏中央插入引用，单击两栏正文验证输入焦点，进入新建页验证边缘拖放保持单栏、输入框可以引用。拖动标题换位后读取宿主保存的顺序和活动面板，重启核对两栏的位置与草稿。用 `TestCardReorderFollowsPointerAndCommitsOnce` 检查跟手、折返、焦点和撤销，用 `TestCardReorderAcrossRowsAndRegrab` 检查跨行及松手后再次抓取。用 `TestDesktopLocalProjectConversationReorder` 检查栏内排序。用 `TestSplitChineseConversationLayout` 比对两栏滚到历史消息后切换焦点前后的正文像素、表格、完整路径和返回按钮位置。`TestSplitWorkspacePreviewMatchesDroppedPane` 核对阴影和实际分屏，`TestSplitFileReferenceAcrossCard` 核对四边拖入和去重。 |
 | 队列与插话 | `TestDesktopLocalQueueAndSteering` 在首次回复期间排队四条消息，编辑、删除、拖动排序，将其中一条转为插话。核对模型接收的顺序、三次执行记录和空队列。 |
+| 队列暂停 | `TestDesktopPausedQueueRelease` 在 A 执行中排队 B、D，停止后另发 C，单独执行 D，再恢复 B。核对每次提交的队列、暂停标识及最终请求顺序 A、C、D、B。 |
 | 模型重试 | `TestDesktopLocalModelRetry` 检查第三次重试开始显示计数和 HTTP 503 提示。浅色主题验证第 10 次重试恢复并回读 11 条请求记录，深色主题验证中途停止并清除重试状态。 |
 | 后台通知 | `TestDesktopLocalBackgroundNotifications` 在普通和紧凑模式下并行启动本机命令与子代理，分两次返回结果。核对自动续答、用户消息数量、子代理卡片和已展开的活动组。检查信息卡的运行时间持续增加，结束后与会话日志中该次运行的起止时间一致。测试命令使用 `curl`。 |
 | 存储与恢复 | 检查会话切换、归档或删除、数据目录变更、重启后续写。读取已提交索引与对应 JSONL 范围，核对消息、任务、用量和工具结果。 |

@@ -211,6 +211,88 @@ func TestDesktopLocalQueueAndSteering(t *testing.T) {
 	app.stop()
 }
 
+func TestDesktopPausedQueueRelease(t *testing.T) {
+	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	var mu sync.Mutex
+	var inputs []string
+	endpoint := chatEndpoint(t, func(text string) string {
+		mu.Lock()
+		inputs = append(inputs, text)
+		first := len(inputs) == 1
+		mu.Unlock()
+		if first {
+			select {
+			case <-gate:
+			case <-t.Context().Done():
+			case <-time.After(2 * time.Minute):
+				t.Error("first request did not stop")
+			}
+		}
+		return "Result for " + text
+	})
+	defer release()
+	app, data, id := openDeliveryApp(t, endpoint, contracts.DeliveryFollowUp, false)
+	submitInput(t, app, "A", "Send message")
+	app.await("first model request", func() error {
+		mu.Lock()
+		defer mu.Unlock()
+		if !slices.Equal(inputs, []string{"A"}) {
+			return fmt.Errorf("requests=%q", inputs)
+		}
+		return nil
+	})
+	awaitState := func(n int, paused bool, want ...string) []contracts.QueuedMessage {
+		t.Helper()
+		var rows []contracts.QueuedMessage
+		app.await("committed queue and run state", func() error {
+			state, err := readCommittedSnapshot(data)
+			if err != nil {
+				return err
+			}
+			i := state.SessionIndex(id)
+			if i < 0 || len(state.Runs) != n || (state.Sessions[i].QueuePauseID != "") != paused ||
+				(paused || n > 1) && state.Sessions[i].Status != contracts.Idle {
+				return fmt.Errorf("expected %d runs and pause=%t", n, paused)
+			}
+			rows = state.Queue
+			var got []string
+			for _, row := range rows {
+				got = append(got, row.Text)
+			}
+			if !slices.Equal(got, want) {
+				return fmt.Errorf("rows=%q want %q", got, want)
+			}
+			return nil
+		})
+		return rows
+	}
+	submitInput(t, app, "B", "Queue for the next turn")
+	awaitState(1, false, "B")
+	submitInput(t, app, "D", "Queue for the next turn")
+	awaitState(1, false, "B", "D")
+	submitInput(t, app, "", "Stop response")
+	rows := awaitState(1, true, "B", "D")
+	release()
+	app.waitKey("queue-resume:" + id)
+	app.capture("stopped-and-paused")
+	submitInput(t, app, "C", "Send message")
+	awaitState(2, true, "B", "D")
+	app.act("queue-run:"+rows[1].ID, "press", "")
+	awaitState(3, true, "B")
+	app.capture("selected-one")
+	app.act("queue-resume:"+id, "press", "")
+	awaitState(4, false)
+	mu.Lock()
+	got := slices.Clone(inputs)
+	mu.Unlock()
+	if !slices.Equal(got, []string{"A", "C", "D", "B"}) {
+		t.Fatalf("delivery order=%q", got)
+	}
+	app.capture("resumed")
+	app.stop()
+}
+
 func TestDesktopLocalBackgroundNotifications(t *testing.T) {
 	for _, compact := range []bool{false, true} {
 		t.Run(fmt.Sprintf("compact=%t", compact), func(t *testing.T) { checkBackgroundNotifications(t, compact) })

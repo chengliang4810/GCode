@@ -122,8 +122,19 @@ func TestRecoverSettlesStoppingRunOnSessionLoad(t *testing.T) {
 		{ID: "completed", SessionID: target.ID, Status: contracts.RunStatusCompleted, FinishReason: contracts.FinishReasonStop},
 		{ID: "other-stopping", SessionID: other.ID, Status: contracts.RunStatusStopping, FinishReason: contracts.FinishReasonUserStop},
 	}
+	state.Queue = []contracts.QueuedMessage{
+		{ID: "left", SessionID: target.ID, Delivery: contracts.DeliverySteer},
+		{ID: "right", SessionID: other.ID, Delivery: contracts.DeliverySteer},
+	}
 	var transcript Transcript
 	transcript.Recover(&state, 0)
+	pause := state.Sessions[0].QueuePauseID
+	if pause == "" || state.Queue[0].Steering() || !state.Queue[1].Steering() || state.Sessions[1].QueuePauseID != "" {
+		t.Fatal("recovery did not isolate the interrupted user queue")
+	}
+	if transcript.Recover(&state, 0) || state.Sessions[0].QueuePauseID != pause {
+		t.Fatal("reloading changed a settled pause")
+	}
 	for _, index := range []int{0, 1} {
 		run := state.Runs[index]
 		if run.Status != contracts.RunStatusInterrupted || run.FinishReason != "engineRestarted" {

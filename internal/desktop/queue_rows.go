@@ -33,6 +33,26 @@ func (a *App) composerQueueRows(sessionID string) []contracts.QueuedMessage {
 }
 
 func (a *App) queueRows(sessionID string) {
+	ui.DynamicOn(func() string {
+		a.transcriptUpdates().Get()
+		if i := a.state.SessionIndex(sessionID); i >= 0 {
+			return a.state.Sessions[i].QueuePauseID
+		}
+		return ""
+	}, func(pauseID string) {
+		if pauseID == "" {
+			return
+		}
+		ui.Row().Key("queue-paused:"+sessionID).Style(s.Width(s.Fill), s.Padding(4, 16), s.Gap(8), s.Align(s.Center)).Children(func() {
+			icon("action-pause", 14)
+			textButton(tr("Resume queue")).Key("queue-resume:" + sessionID).Tooltip(tr("Queue paused")).Disabled(func() bool {
+				a.transcriptUpdates().Get()
+				return a.sessionRunInFlight(sessionID)
+			}).OnClick(func() {
+				a.dispatch(contracts.ResumeQueue{SessionID: sessionID, PauseID: pauseID})
+			})
+		})
+	})
 	ui.For(func() []contracts.QueuedMessage { return a.composerQueueRows(sessionID) },
 		func(q contracts.QueuedMessage) string { return q.ID }, func(q contracts.QueuedMessage) {
 			row := ui.Row().Key("queue-row:"+q.ID).Style(designsystem.RowExit(), s.Width(s.Fill), s.Padding(6, 16), s.Gap(8), s.Align(s.Center)).Children(func() {
@@ -45,15 +65,20 @@ func (a *App) queueRows(sessionID string) {
 					}
 					return queuedLabel(q)
 				}).Style(s.Grow(1), s.SingleLine(true), s.TextColor(a.palette.Muted))
-				ui.Dynamic(func() {
+				ui.DynamicOn(func() string {
 					a.transcriptUpdates().Get()
-					if runID := contracts.ActiveRunID(a.state, sessionID); runID != "" {
+					return contracts.ActiveRunID(a.state, sessionID)
+				}, func(runID string) {
+					if runID != "" {
 						iconButton("arrow-up", tr("Send as steering")).Key("queue-steer:" + q.ID).OnClick(func() {
 							a.dispatch(contracts.SteerQueuedMessage{ID: q.ID, SessionID: sessionID, RunID: runID})
 						})
 						return
 					}
-					iconButton("play", tr("Run this message")).Key("queue-run:" + q.ID).Disabled(a.sessionRunInFlight(sessionID)).OnClick(func() {
+					iconButton("action-play", tr("Run this message")).Key("queue-run:" + q.ID).Disabled(func() bool {
+						a.transcriptUpdates().Get()
+						return a.sessionRunInFlight(sessionID)
+					}).OnClick(func() {
 						a.dispatch(contracts.RunQueuedMessage{ID: q.ID, SessionID: sessionID})
 					})
 				})

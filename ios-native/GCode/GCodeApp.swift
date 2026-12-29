@@ -471,7 +471,7 @@ struct Chat: View {
                 LazyVStack(spacing: Theme.Spacing.messageGap) {
                     ForEach(messages) { item in
                         if item.Role == "queue" {
-                            QueueCard(host: host, client: client, session: id, runID: session?.RunID, item: item, queue: messages.filter { $0.Role == "queue" })
+                            QueueCard(host: host, client: client, session: id, runID: session?.RunID, pauseID: session?.QueuePauseID, item: item, queue: messages.filter { $0.Role == "queue" })
                         } else if item.Role == "user" {
                             LinkedText(item.Text)
                                 .font(.message).foregroundStyle(Theme.Bubble.userText).textSelection(.enabled)

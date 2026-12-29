@@ -172,6 +172,12 @@ func (c *Client) RunQueued(session, id string) error {
 	return c.client.RunQueuedMessage(ctx, contracts.RunQueuedMessage{SessionID: session, ID: id})
 }
 
+func (c *Client) ResumeQueue(session, pauseID string) error {
+	ctx, cancel := context.WithTimeout(c.ctx, 15*time.Second)
+	defer cancel()
+	return c.client.ResumeQueue(ctx, contracts.ResumeQueue{SessionID: session, PauseID: pauseID})
+}
+
 func (c *Client) MoveQueued(session, id string, target string, after bool) error {
 	ctx, cancel := context.WithTimeout(c.ctx, 15*time.Second)
 	defer cancel()

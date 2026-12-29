@@ -86,6 +86,10 @@ func (c *Client) RunQueuedMessage(ctx context.Context, input contracts.RunQueued
 	return c.submit(ctx, input)
 }
 
+func (c *Client) ResumeQueue(ctx context.Context, input contracts.ResumeQueue) error {
+	return c.submit(ctx, input)
+}
+
 func (c *Client) EditQueuedMessage(ctx context.Context, input contracts.EditQueuedMessage) error {
 	return c.submit(ctx, input)
 }

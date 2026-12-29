@@ -165,6 +165,9 @@ func TestBackgroundShellReturnsToOriginalConversation(t *testing.T) {
 			state, _ := core.Snapshot(t.Context())
 			sid := state.Sessions[0].ID
 			if tc.stop {
+				if err := core.SendMessage(t.Context(), contracts.SendMessage{SessionID: sid, Text: "keep-user-row-paused", Delivery: contracts.DeliveryFollowUp}); err != nil {
+					t.Fatal(err)
+				}
 				if err := core.StopMessage(t.Context(), contracts.StopMessage{SessionID: sid, RunID: contracts.ActiveRunID(state, sid)}); err != nil {
 					t.Fatal(err)
 				}
@@ -216,7 +219,7 @@ func TestBackgroundShellReturnsToOriginalConversation(t *testing.T) {
 				waitSubagentState(t, core, func(state contracts.Snapshot) bool {
 					core.mu.Lock()
 					defer core.mu.Unlock()
-					return len(core.state.Queue) > 0 && !core.hasBackgroundTasksLocked(sid)
+					return len(core.state.Queue) == 2 && core.state.Queue[1].Source == "background" && !core.hasBackgroundTasksLocked(sid)
 				}, sid)
 				if calls.Load() != 2 {
 					t.Fatal("stopped turn restarted")
@@ -233,7 +236,14 @@ func TestBackgroundShellReturnsToOriginalConversation(t *testing.T) {
 					t.Fatal("incomplete goal")
 				}
 			}
-			if calls.Load() != want || len(state.Runs) != expected || len(state.Queue) > 0 || state.Sessions[0].LastOutcome != "completed" {
+			if tc.stop {
+				if len(state.Queue) != 1 || state.Queue[0].Text != "keep-user-row-paused" || state.Sessions[0].QueuePauseID == "" {
+					t.Fatal("continuation consumed the paused user input or retained a background result")
+				}
+			} else if len(state.Queue) > 0 {
+				t.Fatal("unexpected pending input")
+			}
+			if calls.Load() != want || len(state.Runs) != expected || state.Sessions[0].LastOutcome != "completed" {
 				t.Fatalf("calls=%d runs=%+v", calls.Load(), state.Runs)
 			}
 			for _, msg := range state.Messages[sid] {

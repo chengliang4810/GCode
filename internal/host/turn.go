@@ -356,7 +356,7 @@ func (t *turn) finish(runCtx context.Context, runErr error) {
 		e.finishSubagentLocked(session, run, runErr)
 	}
 	e.refreshProjectFilesLocked(session.ProjectID)
-	queueChanged := queue.RestoreFollowUps(e.state.Queue, session.ID)
+	queueChanged := queue.Settle(&e.state, session.ID, runErr != nil)
 	persistErr := e.saveFinishedRunLocked(session.ID, run)
 	if retryableStorageError(persistErr) {
 		if errors.Is(persistErr, context.Canceled) {
@@ -386,7 +386,10 @@ func (t *turn) finish(runCtx context.Context, runErr error) {
 		}
 		e.refreshStatisticsLocked()
 	}
-	if queueChanged || persistErr != nil && queue.RestoreFollowUps(e.state.Queue, session.ID) {
+	if persistErr != nil {
+		queueChanged = queue.Settle(&e.state, session.ID, true) || queueChanged
+	}
+	if queueChanged {
 		e.publishLocked(contracts.Event{Kind: contracts.EventQueueChanged, SessionID: session.ID, RunID: run.ID})
 	}
 	if child != nil {
@@ -400,7 +403,7 @@ func (t *turn) finish(runCtx context.Context, runErr error) {
 	run.Finish(runErr)
 	if runErr == nil && persistErr == nil && !e.closed && child == nil {
 		if next, err := e.handoffNextQueuedLocked(session.ID); err != nil {
-			if queue.RestoreFollowUps(e.state.Queue, session.ID) {
+			if queue.Settle(&e.state, session.ID, true) {
 				err = errors.Join(err, e.persistLocked(session.ID))
 			}
 			e.journal.Logf(session, "queue handoff failed: %v", err)

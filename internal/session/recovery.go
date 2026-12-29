@@ -47,13 +47,13 @@ func RecoverHeader(session *contracts.Session) bool {
 func (t *Transcript) Recover(state *contracts.Snapshot, index int) bool {
 	session := &state.Sessions[index]
 	sessionID := session.ID
+	interrupted := session.Status == contracts.Working || session.Status == contracts.AwaitingInput
 	dirty := RecoverHeader(session)
 	if session.ManagedExecution() {
 		count := len(state.Queue)
 		state.Queue = queue.DiscardCoordinatorMessages(state.Queue, sessionID)
 		dirty = dirty || len(state.Queue) != count
 	}
-	dirty = queue.RestoreFollowUps(state.Queue, sessionID) || dirty
 	for i := range state.Runs {
 		run := &state.Runs[i]
 		if run.SessionID != sessionID {
@@ -62,9 +62,11 @@ func (t *Transcript) Recover(state *contracts.Snapshot, index int) bool {
 		if run.Status == contracts.RunStatusRunning || run.Status == contracts.RunStatusStopping {
 			run.Status = contracts.RunStatusInterrupted
 			run.FinishReason = "engineRestarted"
+			interrupted = true
 			dirty = true
 		}
 	}
+	dirty = queue.Settle(state, sessionID, interrupted) || dirty
 	for i := range state.Terminals {
 		terminal := &state.Terminals[i]
 		if terminal.SessionID == sessionID && terminal.Status == "running" {

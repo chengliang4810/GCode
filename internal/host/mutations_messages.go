@@ -8,6 +8,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/session/queue"
 )
 
 func (e *Host) SendMessage(ctx context.Context, command contracts.SendMessage) error {
@@ -97,8 +98,9 @@ func (e *Host) RemoveQueuedMessage(ctx context.Context, command contracts.Remove
 			return errors.New("queued message not found")
 		}
 
-		e.state.Queue = slices.Delete(e.state.Queue, index, index+1)
-		return tx.commit(contracts.Event{Kind: contracts.EventQueueChanged})
+		id := e.state.Queue[index].SessionID
+		queue.Remove(&e.state, index)
+		return tx.commit(contracts.Event{Kind: contracts.EventQueueChanged, SessionID: id})
 	})
 }
 
@@ -132,6 +134,22 @@ func (e *Host) RunQueuedMessage(ctx context.Context, command contracts.RunQueued
 		i := e.queuedIndexLocked(command.ID, command.SessionID)
 		if i < 0 || e.state.Queue[i].Steering() {
 			return errors.New("queued message not found")
+		}
+		return e.handoffQueuedLocked(i)
+	})
+}
+
+func (e *Host) ResumeQueue(ctx context.Context, command contracts.ResumeQueue) error {
+	if err := command.Validate(); err != nil {
+		return err
+	}
+	return e.mutate(ctx, mutationScope{sessionID: command.SessionID}, func(tx *mutation) error {
+		if e.runs[command.SessionID] != nil {
+			return contracts.ErrRunChanged
+		}
+		i, err := queue.Resume(&e.state, command)
+		if err != nil {
+			return err
 		}
 		return e.handoffQueuedLocked(i)
 	})

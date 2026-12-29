@@ -35,6 +35,8 @@ func ServiceError(language string, err error) string {
 		default:
 			return ""
 		}
+	case errors.Is(err, contracts.ErrQueueChanged):
+		message = contracts.ErrQueueChanged.Error()
 	case errors.Is(err, contracts.ErrRunChanged):
 		message = contracts.ErrRunChanged.Error()
 	case errors.Is(err, remote.ErrPairingCode):

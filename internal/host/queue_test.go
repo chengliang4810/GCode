@@ -297,7 +297,7 @@ func TestStopRestoresSteeringAsEditableFollowUps(t *testing.T) {
 		t.Fatal(err)
 	}
 	state = waitRunSettled(t, core, sid)
-	if len(state.Queue) != 2 || state.Queue[0].Text != "follow-up" || state.Queue[1].Text != "steer" || state.Queue[1].Steering() {
+	if state.Sessions[state.SessionIndex(sid)].QueuePauseID == "" || len(state.Queue) != 2 || state.Queue[0].Text != "follow-up" || state.Queue[1].Text != "steer" || state.Queue[1].Steering() {
 		t.Fatalf("undelivered messages: %+v", state.Queue)
 	}
 	row := state.Queue[1]

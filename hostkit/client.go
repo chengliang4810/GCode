@@ -103,6 +103,7 @@ type sessionRow struct {
 	row
 	TopLevel, CanSend bool
 	RunID             string `json:",omitempty"`
+	QueuePauseID      string `json:",omitempty"`
 }
 type projectRow struct {
 	row
@@ -190,6 +191,7 @@ func project(s contracts.Snapshot, id string, offline, peer, work bool) string {
 		item := sessionRow{row: entry, TopLevel: r.TopLevel(), CanSend: !r.ManagedExecution()}
 		if id != "" && r.ID == id {
 			item.RunID = contracts.ActiveRunID(s, id)
+			item.QueuePauseID = r.QueuePauseID
 		}
 		v.Sessions = append(v.Sessions, item)
 		if id != "" && r.ParentSessionID == id && r.ManagedExecution() && r.Status == contracts.AwaitingInput {
@@ -205,7 +207,11 @@ func project(s contracts.Snapshot, id string, offline, peer, work bool) string {
 	}
 	for _, q := range s.Queue {
 		if q.SessionID == id && !q.Internal() {
-			v.Messages = append(v.Messages, item{ID: "queue:" + q.ID, Role: "queue", Text: q.Text})
+			role := "queue"
+			if q.Steering() {
+				role = "user"
+			}
+			v.Messages = append(v.Messages, item{ID: "queue:" + q.ID, Role: role, Text: q.Text})
 		}
 	}
 	b, _ := json.Marshal(v)

@@ -182,7 +182,7 @@ private fun ThreadPicker(pager: PagerState, onSwitch: () -> Unit) {
 }
 
 @Composable
-fun QueueCard(host:Client,session:String,runID:String,id:String,text:String,queue:List<String>,fail:(String)->Unit){
+fun QueueCard(host:Client,session:String,runID:String,pauseID:String,id:String,text:String,queue:List<String>,fail:(String)->Unit){
     var edit by remember{mutableStateOf(false)}
     var draft by remember{mutableStateOf(text)}
     var menu by remember{mutableStateOf(false)}
@@ -194,6 +194,12 @@ fun QueueCard(host:Client,session:String,runID:String,id:String,text:String,queu
         tasks.launch{
             try{withContext(Dispatchers.IO){work()};edit=false;remove=false}
             catch(e:Exception){fail(e.message.orEmpty())}
+        }
+    }
+    if (pauseID.isNotEmpty() && index == 0) {
+        TextButton(enabled = runID.isEmpty(), onClick = { run { host.resumeQueue(session, pauseID) } }) {
+            Sym("pause.fill", contentDescription = "队列已暂停")
+            Text("恢复队列", Modifier.padding(start = 8.dp))
         }
     }
     OutlinedCard(Modifier.fillMaxWidth()){

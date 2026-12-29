@@ -1060,3 +1060,68 @@ func TestRunChangedReceiptsDoNotRetargetCommands(t *testing.T) {
 		t.Fatalf("unexpected runs after retry: %+v", state.Runs)
 	}
 }
+
+func TestRemotePausedQueueRequiresAnExplicitRelease(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	h, id, _ := startRemoteQuestion(t, ctx)
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	snapshot := func() contracts.Snapshot {
+		t.Helper()
+		state, err := h.client.Snapshot(ctx, id)
+		check(err)
+		return state
+	}
+	events, err := h.core.Subscribe(ctx, id)
+	check(err)
+	finish := func() contracts.Snapshot {
+		t.Helper()
+		for {
+			select {
+			case <-ctx.Done():
+				t.Fatal("execution did not finish")
+			case event, ok := <-events:
+				if !ok {
+					t.Fatal("event stream closed")
+				}
+				if event.Kind == contracts.EventRunFinished && event.SessionID == id {
+					return snapshot()
+				}
+			}
+		}
+	}
+	for _, text := range []string{"B", "C"} {
+		check(h.client.SendMessage(ctx, contracts.SendMessage{SessionID: id, RequestID: text, Text: text, Delivery: contracts.DeliveryFollowUp}))
+	}
+	check(h.client.StopMessage(ctx, contracts.StopMessage{SessionID: id, RunID: contracts.ActiveRunID(snapshot(), id)}))
+	state := finish()
+	pause := state.Sessions[state.SessionIndex(id)].QueuePauseID
+	if len(state.Queue) != 2 || pause == "" {
+		t.Fatal("missing paused queue on remote client")
+	}
+	check(h.client.RunQueuedMessage(ctx, contracts.RunQueuedMessage{SessionID: id, ID: state.Queue[1].ID}))
+	state = finish()
+	if len(state.Queue) != 1 || state.Queue[0].Text != "B" || state.Sessions[state.SessionIndex(id)].QueuePauseID != pause {
+		t.Fatal("one selection drained the remote queue")
+	}
+	resume := contracts.ResumeQueue{SessionID: id, PauseID: pause}
+	check(h.client.SubmitWithID(ctx, "release", resume))
+	state = finish()
+	if len(state.Queue) != 0 || state.Sessions[state.SessionIndex(id)].QueuePauseID != "" || len(state.Runs) != 3 || state.Runs[1].RequestID != "C" || state.Runs[2].RequestID != "B" {
+		t.Fatal("the paired client did not observe the explicit queue release")
+	}
+	check(h.client.SubmitWithID(ctx, "release", resume))
+	for range 2 {
+		if err := h.client.SubmitWithID(ctx, "expired", resume); !errors.Is(err, contracts.ErrQueueChanged) {
+			t.Fatalf("expired release: %v", err)
+		}
+	}
+	if state := snapshot(); len(state.Runs) != 3 {
+		t.Fatal("replayed release triggered extra work")
+	}
+}

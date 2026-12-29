@@ -90,6 +90,7 @@ func (e *Host) ArchiveSession(ctx context.Context, command contracts.ArchiveSess
 		}
 		e.state.Sessions[index].SetArchived(command.Enabled, time.Now())
 		if command.Enabled {
+			e.state.Sessions[index].QueuePauseID = ""
 			e.state.Queue = slices.DeleteFunc(e.state.Queue, func(q contracts.QueuedMessage) bool { return q.SessionID == command.ID })
 			archivedGoal = e.pauseArchivedGoalLocked(&e.state.Sessions[index])
 		}
