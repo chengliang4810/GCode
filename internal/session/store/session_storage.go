@@ -95,6 +95,7 @@ func (e *Repository) Load() error {
 	e.state.ContextUsage = make(map[string]contracts.ContextUsage)
 	e.state.Queue = nil
 	seen := make(map[string]bool, len(e.state.Sessions))
+	rootErrors := make(map[string]error)
 	for i := range e.state.Sessions {
 		session := &e.state.Sessions[i]
 		if session.StorageRootID == "" || !ValidSessionDirectoryID(session.ID) || !storage.ValidJournalCursor(e.Records[session.ID]) || seen[session.ID] {
@@ -105,8 +106,13 @@ func (e *Repository) Load() error {
 			return errors.New("session index has invalid image references")
 		}
 		sessions.RecoverHeader(session)
-		if _, err := e.storage.Resolve(session.StorageRootID); err != nil {
-			session.StorageError = err.Error()
+		rootErr, checked := rootErrors[session.StorageRootID]
+		if !checked {
+			_, rootErr = e.storage.Resolve(session.StorageRootID)
+			rootErrors[session.StorageRootID] = rootErr
+		}
+		if rootErr != nil {
+			session.StorageError = rootErr.Error()
 		}
 	}
 	for id := range disk.Images {
