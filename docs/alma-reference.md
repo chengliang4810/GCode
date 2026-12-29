@@ -1,6 +1,24 @@
 # Alma 桌面与移动端对照
 
-参考 Alma 0.4.3043，提交 e5e84ba580b0196df01ff47992bf2cacbb267dd1。保留 GCode 的业务页面、Go 核心和中继。授权与字体许可证见 resources/licenses/alma。
+桌面与移动端最初对照 Alma 0.4.3043，提交 e5e84ba580b0196df01ff47992bf2cacbb267dd1。保留 GCode 的业务页面、Go 核心和中继。授权与字体许可证见 resources/licenses/alma。
+
+## 2026-12-29 增量核对
+
+从 [e5e84ba58 到 95c9725f5](https://github.com/yetone/alma/compare/e5e84ba58...95c9725f5) 共 1,026 条提交，包含版本号、网站和文档变更。按提交标题归类后，针对 GCode 的模型、上下文、工具和宿主核对了相关实现。以下是按现有 Go 架构改写的四项改动。
+
+| 上游改动 | GCode 行为 | 回归入口 |
+| --- | --- | --- |
+| [思考时中断](https://github.com/yetone/alma/commit/af72b9d05) | 只有思考内容时，按现有空流上限尝试最多 3 次。保留已完成工具的结果和每次实际用量 | `TestRetryReasoningWithoutAnswer`、`TestModelRetryProjectionPreservesCompletedToolAndClearsOnSettlement` |
+| [缓存工具交接](https://github.com/yetone/alma/commit/2dd41c259) | 交接工具时单个缓存令牌的占位用量不覆盖窗口测量，费用统计照常记录 | `TestCachedToolHandoffDoesNotReplaceContextMeasurement` |
+| [压缩时保留用户原话](https://github.com/yetone/alma/commit/015e645e2) | 用已有的 `SourceText` 区分原始请求和补充材料。只能保留一条请求时优先取最后一条 | `TestSummarySeparatesLatestUserWordsFromPreparedContext` |
+| [大文件分页](https://github.com/yetone/alma/commit/2cc27f831) | 沿用流式读取和完整输出保存机制，读完指定范围后复用缓冲区，按块统计剩余行数 | `TestReadPageCountsRemainingLinesAcrossBuffers`、`BenchmarkReadLogPage` |
+
+### 其他值得关注的变化
+
+- [0.4.3154 到 0.4.3184](https://github.com/yetone/alma/compare/v0.4.3154...v0.4.3184) 有 153 条提交。涉及手机导出 Markdown、队列消息编辑、会话智能分组、自动化运行追问、共享网页卡片、设置布局、长 Diff 换行和侧栏性能。更早的更新还包括跨端旁聊、军团停止和草稿、终端增量更新、Git 多仓库切换。
+- GCode 已有[军团停止](legion.md)、排队消息编辑、重启中断标记和[远程重复请求处理](remote-protocol.md)。缓存命中令牌已包含在输入总数中，费用估算按用户配置的输入单价计算一次。没有额外扣除缓存用量。
+- 0.4.3184 标签之后，Alma 增加了[无桌面服务端浏览器](https://github.com/yetone/alma/commit/eb22ea07c)。GCode 保留按会话隔离的 [PinchTab](browser.md) 和个人 Chrome 授权边界。
+- 本轮未移植界面调整、移动端新入口、外部分享服务、ACP 或插件运行时。未改变 GCode 的项目指令加载范围和模型协议。
 
 ## 桌面默认值
 
