@@ -36,15 +36,13 @@ type Server struct {
 	// time.Now; a test injects a controllable clock to exercise the retention
 	// window without sleeping.
 	Now func() time.Time
-	// OnDevicesChanged publishes authorization changes at the network boundary.
-	OnDevicesChanged func()
+	// OnDevicesChanged publishes authorization changes. A new pairing has no revoked ID.
+	OnDevicesChanged func(revokedID string)
 	// LoopbackPreviewPorts is the host operator's comma-separated allowlist.
 	LoopbackPreviewPorts string
-	// TerminalDevices is the immutable allowlist set by the local host operator.
-	TerminalDevices map[string]bool
-	Screen          ScreenService
-	BrowserAllowed  func(deviceID string) bool
-	Peers           PeerAcceptor
+	Screen               ScreenService
+	BrowserAllowed       func(deviceID string) bool
+	Peers                PeerAcceptor
 }
 
 func (s Server) Handler() (http.Handler, error) {
@@ -262,13 +260,17 @@ func (s Server) pairingHandlers(mux *http.ServeMux) {
 		}
 		// Publish credentials before the client opens its first authenticated relay stream.
 		if s.OnDevicesChanged != nil {
-			s.OnDevicesChanged()
+			s.OnDevicesChanged("")
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, Pairing{Device: device, Token: token, HostID: s.Meta.ID, HostName: s.Meta.Name})
 	})
 	mux.HandleFunc("POST /v1/pair/code", func(w http.ResponseWriter, r *http.Request) {
-		code, expires, err := s.Devices.IssueCode()
+		code, expires, err := s.Devices.issueForAdmin(requestDevice(r).ID)
+		if errors.Is(err, ErrUnauthorized) {
+			Unauthorized(w)
+			return
+		}
 		if err != nil {
 			writeProtocolError(w, http.StatusInternalServerError, ProtocolError{
 				Error:   "pairing-code-unavailable",
@@ -305,13 +307,10 @@ func (s Server) deviceHandlers(mux *http.ServeMux) {
 			})
 			return
 		}
-		err := s.Devices.Revoke(request.ID)
-		if s.OnDevicesChanged != nil && !errors.Is(err, errDeviceNotFound) {
-			s.OnDevicesChanged()
-		}
+		err := s.RevokeDevice(request.ID)
 		if err != nil {
 			failure := ProtocolError{Error: "unknown-device", Message: "设备不存在或已被撤销"}
-			if !errors.Is(err, errDeviceNotFound) {
+			if !errors.Is(err, ErrDeviceNotFound) {
 				failure = ProtocolError{Error: "device-revoke-failed", Message: "设备已在本进程内失效，但写入设备表失败"}
 			}
 			writeProtocolError(w, http.StatusNotFound, failure)
@@ -321,6 +320,19 @@ func (s Server) deviceHandlers(mux *http.ServeMux) {
 			OK bool `json:"ok"`
 		}{true})
 	})
+}
+
+// RevokeDevice also publishes the reduced relay grants when a failed disk
+// write has already invalidated a device in memory.
+func (s Server) RevokeDevice(id string) error {
+	err := s.Devices.Revoke(id)
+	if errors.Is(err, ErrDeviceNotFound) {
+		return err
+	}
+	if s.OnDevicesChanged != nil {
+		s.OnDevicesChanged(id)
+	}
+	return err
 }
 
 // writePairingFailure maps the pairing rules to their status codes. No branch

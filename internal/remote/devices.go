@@ -26,6 +26,7 @@ type Device struct {
 	CreatedAt time.Time      `json:"createdAt"`
 	LastSeen  time.Time      `json:"lastSeen"`
 	RevokedAt *time.Time     `json:"revokedAt,omitempty"`
+	Online    bool           `json:"-"`
 }
 
 const (
@@ -42,7 +43,7 @@ const (
 	lastSeenPersistInterval = time.Minute
 )
 
-var errDeviceNotFound = errors.New("device not found")
+var ErrDeviceNotFound = errors.New("device not found")
 
 // deviceRecord is what devices.json stores for one device: the public fields
 // plus the hash. The token itself is never written anywhere.
@@ -50,6 +51,8 @@ type deviceRecord struct {
 	Device
 	TokenHash string `json:"tokenHash"`
 	revoked   chan struct{}
+	terminal  chan struct{}
+	streams   int
 }
 
 type devicesFile struct {
@@ -65,6 +68,7 @@ type Devices struct {
 	path    string
 	ledger  *idempotencyLedger
 	records []deviceRecord
+	changes chan<- struct{}
 	// codes are the live pairing codes. They are deliberately not persisted: a
 	// restart invalidates them, and the seed file is the only on-disk form.
 	codes []pairingCode
@@ -157,9 +161,44 @@ func (d *Devices) List() []Device {
 		if record.RevokedAt != nil {
 			continue
 		}
-		devices = append(devices, record.Device)
+		device := record.Device
+		device.Online = record.streams > 0
+		devices = append(devices, device)
 	}
 	return devices
+}
+
+// NotifyChanges connects the local device list to this listener. The consumer
+// reads a fresh snapshot, so multiple changes can share one notification.
+func (d *Devices) NotifyChanges(ch chan<- struct{}) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.changes = ch
+}
+
+func (d *Devices) notifyLocked() {
+	select {
+	case d.changes <- struct{}{}:
+	default:
+	}
+}
+
+// Count long-lived subscriptions only. A phone may have several active at
+// once, and a short request (including a handshake) isn't a connection.
+func (d *Devices) trackStream(id string, delta int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for i := range d.records {
+		record := &d.records[i]
+		if record.ID == id && record.RevokedAt == nil {
+			online := record.streams > 0
+			record.streams += delta
+			if online != (record.streams > 0) {
+				d.notifyLocked()
+			}
+			return
+		}
+	}
 }
 
 // Authorize resolves a bearer token to its device. Wrong, unknown and revoked
@@ -231,9 +270,21 @@ func (d *Devices) Revoke(id string) error {
 				close(record.revoked)
 				record.revoked = nil
 			}
+			if record.terminal != nil {
+				close(record.terminal)
+				record.terminal = nil
+			}
+			// A removed admin must not be able to pair again using a code it
+			// issued earlier. Rotate any invitation visible on the desktop too.
+			for i := len(d.codes) - 1; i >= 0; i-- {
+				if d.codes[i].issuer == id || d.codes[i].local {
+					d.dropCodeLocked(i)
+				}
+			}
+			d.notifyLocked()
 			d.dirty = true
 		} else if _, pending := d.pendingRevocations[id]; !pending {
-			return errDeviceNotFound
+			return ErrDeviceNotFound
 		}
 		if err := d.flushLocked(now); err != nil {
 			if d.pendingRevocations == nil {
@@ -244,7 +295,18 @@ func (d *Devices) Revoke(id string) error {
 		}
 		return nil
 	}
-	return errDeviceNotFound
+	return ErrDeviceNotFound
+}
+
+// FlushRevocations prevents a listener restart from reloading a credential
+// that was already blocked in memory during a temporary write failure.
+func (d *Devices) FlushRevocations() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.pendingRevocations) == 0 {
+		return nil
+	}
+	return d.flushLocked(d.now())
 }
 
 // flushLocked writes the table when it has pending changes.
@@ -277,15 +339,32 @@ func (d *Devices) writeLocked() error {
 	return nil
 }
 
-// pairingToken is the credential a paired device sends as a bearer token. It
-// names the device so the host can attribute a request without a lookup, and
-// the secret half is 32 random bytes.
+const deviceTokenPrefix = "gcode1."
+
+// DeviceID is the public label for matching this client to the host's device
+// list, including while offline. Authorization always checks the entire token.
+func (c *Client) DeviceID() string {
+	body, ok := strings.CutPrefix(c.token, deviceTokenPrefix)
+	if !ok {
+		return ""
+	}
+	id, secret, ok := strings.Cut(body, ".")
+	if !ok || len(secret) != base64.RawURLEncoding.EncodedLen(32) {
+		return ""
+	}
+	suffix, ok := strings.CutPrefix(id, "dev_")
+	if !ok || len(suffix) != 8 || strings.Trim(suffix, "abcdefghijklmnopqrstuvwxyz234567") != "" {
+		return ""
+	}
+	return id
+}
+
 func newDeviceToken(deviceID string) (string, error) {
 	secret := make([]byte, 32)
 	if _, err := rand.Read(secret); err != nil {
 		return "", err
 	}
-	return "gcode1." + deviceID + "." + base64.RawURLEncoding.EncodeToString(secret), nil
+	return deviceTokenPrefix + deviceID + "." + base64.RawURLEncoding.EncodeToString(secret), nil
 }
 
 func newDeviceID() string { return "dev_" + strings.ToLower(rand.Text()[:8]) }

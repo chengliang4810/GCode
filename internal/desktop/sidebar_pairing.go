@@ -10,6 +10,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"gcode/internal/designsystem"
 	"gcode/internal/pairinvite"
 )
 
@@ -38,9 +39,16 @@ func (s *sidebarState) invitation() *ui.Signal[invitationView] {
 
 func (a *App) openLocalPairing() {
 	a.sidebarUI.pairingVisibility().Set(true)
-	if status := a.sharingStatus().Peek(); status.enabled && !status.pending {
+	a.hidePairingCode()
+	if status := a.sharingStatus().Peek(); status.enabled && !status.pending &&
+		(a.localSharing == nil || len(a.sharingForm.devices.items.Peek()) == 0) {
 		a.refreshLocalInvitation()
 	}
+}
+
+func (a *App) hidePairingCode() {
+	a.sidebarUI.pairingVersion++
+	a.sidebarUI.invitation().Set(invitationView{})
 }
 
 func (a *App) refreshLocalInvitation() {
@@ -100,6 +108,15 @@ func (a *App) sharingControls(status sharingStatus, settings bool) {
 	}
 	if a.localSharing != nil {
 		a.settingsRow("Allow other devices to connect", "", func() {
+			if status.enabled && !status.pending && a.issuePairingInvitation != nil {
+				if settings {
+					a.pairingButton("settings-local-pairing")
+				} else {
+					ui.Show(func() bool { return a.sidebarUI.invitation().Get() == (invitationView{}) }, func() {
+						a.pairingButton("pairing-show-code")
+					})
+				}
+			}
 			iconButton("settings", tr("Advanced settings")).Key(key + "-configure-sharing").Disabled(status.pending).OnClick(a.editLocalSharing)
 			enabled := status.enabled
 			a.controlSwitch(&enabled, tr("Allow other devices to connect"), status.pending, a.toggleSharing).Key(key + "-switch")
@@ -108,14 +125,17 @@ func (a *App) sharingControls(status sharingStatus, settings bool) {
 	if status.failure != "" {
 		inlineError(a.palette, key+"-toggle-error", status.failure, 72)
 	}
-	if settings && status.enabled && !status.pending {
-		if a.localSharing != nil {
-			line()
-		}
-		a.settingsRow("Pairing QR code", "", func() {
-			textButton(tr("Show pairing QR code")).Key("settings-local-pairing").OnClick(a.openLocalPairing)
-		})
+	if settings && status.enabled && !status.pending && a.localSharing == nil {
+		a.pairingButton("settings-local-pairing")
 	}
+}
+
+func (a *App) pairingButton(key string) {
+	buttonWithIcon(tr("Pair new device"), "add-circle", designsystem.ButtonPlain).
+		Key(key).Tooltip(tr("Show pairing QR code")).OnClick(func() {
+		a.sidebarUI.pairingVisibility().Set(true)
+		a.refreshLocalInvitation()
+	})
 }
 
 func (a *App) sidebarMobileDialog() {
@@ -123,7 +143,7 @@ func (a *App) sidebarMobileDialog() {
 	visible := a.sidebarUI.pairingVisibility()
 	invitation := a.sidebarUI.invitation()
 	state := a.sharingStatus()
-	a.drawSettingsDialogContent("sidebar-mobile-dialog", func() string { return tr("Remote access") }, visible, 404,
+	a.drawSettingsDialogContent("sidebar-mobile-dialog", func() string { return tr("Remote access") }, visible, 600,
 		func() bool { return state.Get().pending }, nil, func() {
 			ui.DynamicOn(state.Get, func(status sharingStatus) {
 				if a.localSharing != nil {
@@ -133,6 +153,9 @@ func (a *App) sidebarMobileDialog() {
 					return
 				}
 				ui.DynamicOn(invitation.Get, func(view invitationView) {
+					if view == (invitationView{}) {
+						return
+					}
 					ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 						if view.busy {
 							ui.Text(tr("Generating pairing invitation…"))
@@ -160,9 +183,13 @@ func (a *App) sidebarMobileDialog() {
 								})
 							}
 							iconButton("refresh", tr("Refresh pairing invitation")).Key("refresh-pairing-invite").OnClick(a.refreshLocalInvitation)
+							if a.localSharing != nil {
+								iconButton("close", tr("Hide pairing QR code")).Key("pairing-hide-code").OnClick(a.hidePairingCode)
+							}
 						})
 					})
 				})
 			})
+			a.pairedDevices("")
 		}, nil)
 }

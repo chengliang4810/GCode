@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -116,16 +117,28 @@ func TestDesktopBrowserAndroid(t *testing.T) {
 		return nil
 	})
 	app.act("sidebar-devices", "press", "")
+	model := strings.TrimSpace(string(phone.adb("shell", "getprop", "ro.product.model")))
+	if model == "" || !strings.HasSuffix(app.waitKey("remove-device-"+device).Label, " "+model) {
+		t.Fatal("paired device row does not identify the Android model")
+	}
+	phone.tap("我的")
+	phone.wait("本机配对编号 " + device)
+	if runtime.GOOS == "windows" {
+		app.waitChecked("screen-grant-"+device, false)
+		phone.tap("远程桌面")
+		phone.wait("请在电脑「远程访问」中找到 "+device+"，打开「远程桌面」开关。", "HTTP ", "remote host", "gcode1.")
+		phone.tap("返回")
+		phone.wait("本机配对编号 " + device)
+	}
+	phone.tap("对话")
 	grant := func(want bool) {
 		t.Helper()
-		app.act("pairing-configure-sharing", "press", "")
 		key := "screen-grant-" + device
 		app.waitChecked(key, !want)
 		app.act(key, "press", "")
 		app.waitChecked(key, want)
-		app.act("local-sharing-save", "press", "")
 		app.await("screen permission saved", func() error {
-			var settings contracts.LocalSharing
+			var settings struct{ ScreenDevices string }
 			data, err := os.ReadFile(filepath.Join(config, "local-sharing.json"))
 			if err != nil {
 				return err

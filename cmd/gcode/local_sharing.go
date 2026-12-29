@@ -3,37 +3,48 @@ package main
 import (
 	"context"
 	"errors"
-	"gcode/internal/applog"
-	"gcode/internal/hostauth"
-	"gcode/internal/remote"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 
+	"gcode/internal/applog"
 	"gcode/internal/contracts"
+	"gcode/internal/host"
+	"gcode/internal/hostauth"
 	"gcode/internal/pairinvite"
+	"gcode/internal/remote"
 	"gcode/internal/storage"
 )
 
 type desktopSharingFile struct {
 	contracts.LocalSharing
+	desktopDeviceGrants
 	Password string `json:"relayPassword,omitempty"`
+}
+
+type desktopDeviceGrants struct {
+	TerminalDevices string `json:"terminalDevices,omitempty"`
+	ScreenDevices   string `json:"screenDevices,omitempty"`
 }
 
 type desktopSharing struct {
 	mu      sync.Mutex
 	store   *storage.Store
-	core    contracts.Service
+	core    *host.Host
 	config  desktopSharingFile
 	options desktopHostRelayOptions
 	stop    func()
 	issue   func() (pairinvite.Invitation, error)
 	failure error
 	closed  bool
+	screen  *sharedScreen
+	host    *remote.Server
+	changed chan struct{}
 }
 
-func openDesktopSharing(store *storage.Store, core contracts.Service, flags desktopHostRelayOptions) (*desktopSharing, error) {
-	sharing := &desktopSharing{store: store, core: core}
+func openDesktopSharing(store *storage.Store, core *host.Host, flags desktopHostRelayOptions) (*desktopSharing, error) {
+	sharing := &desktopSharing{store: store, core: core, changed: make(chan struct{}, 1)}
 	err := store.Load("local-sharing.json", &sharing.config)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
@@ -42,7 +53,9 @@ func openDesktopSharing(store *storage.Store, core contracts.Service, flags desk
 		sharing.config.Relay = "wss://relay.yixi.top"
 	}
 	if flags.url != "" {
-		sharing.config.LocalSharing = contracts.LocalSharing{Enabled: true, Relay: flags.url}
+		sharing.config.Enabled = true
+		sharing.config.Relay = flags.url
+		sharing.config.DirectAddress = ""
 		sharing.config.Password = ""
 		sharing.options = flags
 	} else {
@@ -56,10 +69,16 @@ func openDesktopSharing(store *storage.Store, core contracts.Service, flags desk
 }
 
 func sharingOptions(saved desktopSharingFile) desktopHostRelayOptions {
-	return desktopHostRelayOptions{terminalDevices: saved.TerminalDevices, autoLAN: saved.DirectAddress == "", screenDevices: saved.ScreenDevices, url: saved.Relay, directAddress: saved.DirectAddress, password: saved.Password}
+	return desktopHostRelayOptions{autoLAN: saved.DirectAddress == "", url: saved.Relay, directAddress: saved.DirectAddress, password: saved.Password}
 }
 
 func (s *desktopSharing) start() error {
+	devices, err := remote.OpenDevices(s.store.ConfigDirectory())
+	if err != nil {
+		return err
+	}
+	devices.NotifyChanges(s.changed)
+	s.host = &remote.Server{Core: s.core, Devices: devices}
 	if !s.config.Enabled {
 		return nil
 	}
@@ -68,9 +87,103 @@ func (s *desktopSharing) start() error {
 			return err
 		}
 	}
-	var err error
-	s.stop, s.issue, err = startDesktopSharing(context.Background(), s.store.ConfigDirectory(), s.core, s.options)
+	devices.SetTerminalDevices(deviceAllowlist(s.config.TerminalDevices))
+	s.screen = newSharedScreen(deviceAllowlist(s.config.ScreenDevices))
+	s.stop, s.issue, err = startDesktopSharing(context.Background(), s.store.ConfigDirectory(), s.host, s.options, s.screen)
 	return err
+}
+
+// A device switch never commits other fields in the open settings form or
+// interrupts the listener, terminals and conversations already using it.
+func (s *desktopSharing) SetScreenEnabled(id string, enabled bool) error {
+	return s.setGrant(id, func(next *desktopDeviceGrants) {
+		next.ScreenDevices = updateGrant(next.ScreenDevices, id, enabled)
+	})
+}
+
+func (s *desktopSharing) SetTerminalEnabled(id string, enabled bool) error {
+	return s.setGrant(id, func(next *desktopDeviceGrants) {
+		next.TerminalDevices = updateGrant(next.TerminalDevices, id, enabled)
+	})
+}
+
+func (s *desktopSharing) setGrant(id string, update func(*desktopDeviceGrants)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return errors.New("desktop sharing is shutting down")
+	}
+	if s.host == nil {
+		return s.failure
+	}
+	if !slices.ContainsFunc(s.host.Devices.List(), func(d remote.Device) bool {
+		return d.ID == id && hostauth.Allows(d.Scope, hostauth.Control)
+	}) {
+		return errors.New("该设备未配对或没有控制权限")
+	}
+	next := s.config.desktopDeviceGrants
+	update(&next)
+	return s.saveGrants(next)
+}
+
+func updateGrant(value, id string, enabled bool) string {
+	ids := strings.Fields(value)
+	if enabled == slices.Contains(ids, id) {
+		return value
+	}
+	if enabled {
+		ids = append(ids, id)
+	} else {
+		ids = slices.DeleteFunc(ids, func(v string) bool { return v == id })
+	}
+	return strings.Join(ids, " ")
+}
+
+func (s *desktopSharing) saveGrants(next desktopDeviceGrants) error {
+	if s.config.desktopDeviceGrants == next {
+		return nil
+	}
+	// Command-line relay overrides belong to this process only.
+	var saved desktopSharingFile
+	if err := s.store.Load("local-sharing.json", &saved); errors.Is(err, os.ErrNotExist) {
+		saved.Relay = "wss://relay.yixi.top"
+	} else if err != nil {
+		return err
+	}
+	saved.desktopDeviceGrants = next
+	if err := s.store.Save("local-sharing.json", saved); err != nil {
+		return err
+	}
+	if s.screen != nil {
+		if s.config.ScreenDevices != next.ScreenDevices {
+			s.screen.setAllowed(deviceAllowlist(next.ScreenDevices))
+		}
+		if s.config.TerminalDevices != next.TerminalDevices {
+			s.host.Devices.SetTerminalDevices(deviceAllowlist(next.TerminalDevices))
+			s.core.TerminalAccessChanged()
+		}
+	}
+	s.config.desktopDeviceGrants = next
+	return nil
+}
+
+func (s *desktopSharing) RemoveDevice(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return errors.New("desktop sharing is shutting down")
+	}
+	if s.host == nil {
+		return s.failure
+	}
+	// A retry may only need to finish saving the local permission lists.
+	if err := s.host.RevokeDevice(id); err != nil && !errors.Is(err, remote.ErrDeviceNotFound) {
+		return err
+	}
+	next := s.config.desktopDeviceGrants
+	next.ScreenDevices = updateGrant(next.ScreenDevices, id, false)
+	next.TerminalDevices = updateGrant(next.TerminalDevices, id, false)
+	return s.saveGrants(next)
 }
 
 func (s *desktopSharing) Settings() contracts.LocalSharing {
@@ -85,7 +198,7 @@ func (s *desktopSharing) Configure(input contracts.LocalSharingInput) error {
 	if s.closed {
 		return errors.New("desktop sharing is shutting down")
 	}
-	next := desktopSharingFile{LocalSharing: input.LocalSharing}
+	next := desktopSharingFile{LocalSharing: input.LocalSharing, desktopDeviceGrants: s.config.desktopDeviceGrants}
 	next.Relay = strings.TrimSpace(next.Relay)
 	next.DirectAddress = strings.TrimSpace(next.DirectAddress)
 	if next.Relay != "" {
@@ -114,28 +227,19 @@ func (s *desktopSharing) Configure(input contracts.LocalSharingInput) error {
 		}
 		next.DirectAddress = address
 	}
-	if len(input.Revoke) == 0 && next == s.config && s.failure == nil && s.options == sharingOptions(next) {
+	if next == s.config && s.failure == nil && s.options == sharingOptions(next) {
 		return nil
+	}
+	if s.host != nil {
+		if err := s.host.Devices.FlushRevocations(); err != nil {
+			return err
+		}
 	}
 	previous, previousOptions := s.config, s.options
 	// The same direct port may need to be rebound after applying settings.
 	s.closeLocked()
 	s.config, s.options = next, sharingOptions(next)
-	var err error
-	if len(input.Revoke) > 0 {
-		var d *remote.Devices
-		d, err = remote.OpenDevices(s.store.ConfigDirectory())
-		if err == nil {
-			for _, id := range input.Revoke {
-				if err = d.Revoke(id); err != nil {
-					break
-				}
-			}
-		}
-	}
-	if err == nil {
-		err = s.start()
-	}
+	err := s.start()
 	if err == nil {
 		err = s.store.Save("local-sharing.json", next)
 	}
@@ -154,28 +258,39 @@ func (s *desktopSharing) Configure(input contracts.LocalSharingInput) error {
 
 func (s *desktopSharing) Invite() (pairinvite.Invitation, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.failure != nil {
-		return pairinvite.Invitation{}, s.failure
+	issue, failure := s.issue, s.failure
+	s.mu.Unlock()
+	if failure != nil {
+		return pairinvite.Invitation{}, failure
 	}
-	if s.issue == nil {
+	if issue == nil {
 		return pairinvite.Invitation{}, pairinvite.ErrDisabled
 	}
-	return s.issue()
+	return issue()
 }
 
 func (s *desktopSharing) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closed = true
+	if s.host != nil {
+		if err := s.host.Devices.FlushRevocations(); err != nil {
+			applog.Printf(applog.Connection, "", "could not save pending device revocations: %v", err)
+		}
+	}
 	s.closeLocked()
 }
 
 func (s *desktopSharing) closeLocked() {
+	if s.screen != nil {
+		s.screen.setAllowed(nil)
+		s.screen = nil
+	}
 	if s.stop != nil {
 		s.stop()
 	}
 	s.stop, s.issue = nil, nil
+	s.host = nil
 }
 
 func deviceAllowlist(ids string) map[string]bool {
@@ -186,19 +301,23 @@ func deviceAllowlist(ids string) map[string]bool {
 	return allowed
 }
 
+func (s *desktopSharing) DeviceChanges() <-chan struct{} { return s.changed }
+
 func (s *desktopSharing) DeviceGrants() ([]contracts.DeviceGrant, error) {
-	d, err := remote.OpenDevices(s.store.ConfigDirectory())
-	if err != nil {
-		return nil, err
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.host == nil {
+		return nil, s.failure
 	}
-	settings := s.Settings()
-	allowed := deviceAllowlist(settings.TerminalDevices)
-	screens := deviceAllowlist(settings.ScreenDevices)
+	allowed := deviceAllowlist(s.config.TerminalDevices)
+	screens := deviceAllowlist(s.config.ScreenDevices)
 	var grants []contracts.DeviceGrant
-	for _, device := range d.List() {
-		if hostauth.Allows(device.Scope, hostauth.Control) {
-			grants = append(grants, contracts.DeviceGrant{ID: device.ID, Name: device.Name, Screen: screens[device.ID], Terminal: allowed[device.ID]})
-		}
+	for _, device := range s.host.Devices.List() {
+		control := hostauth.Allows(device.Scope, hostauth.Control)
+		grants = append(grants, contracts.DeviceGrant{
+			ID: device.ID, Name: device.Name, Online: device.Online, CanControl: control,
+			Screen: control && screens[device.ID], Terminal: control && allowed[device.ID],
+		})
 	}
 	return grants, nil
 }

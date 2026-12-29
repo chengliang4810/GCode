@@ -30,10 +30,11 @@ func (a *App) deviceSettingsContent() {
 		}
 	}
 	if a.localSharing != nil || a.issuePairingInvitation != nil {
-		sectionTitle("Connect your phone to this computer")
+		sectionTitle("Remote access")
 		a.settingsCard(func() {
 			ui.DynamicOn(a.sharingStatus().Get, func(status sharingStatus) { a.sharingControls(status, true) })
 		})
+		a.pairedDevices("settings-local-")
 	}
 	a.runtimeDeviceSettings()
 }

@@ -203,6 +203,30 @@ func TestPairingCodeRules(t *testing.T) {
 	})
 }
 
+func TestRemovingAdminInvalidatesOutstandingInvitations(t *testing.T) {
+	devices, _ := testPairedDevices(t, hostauth.Admin)
+	admin := devices.List()[0]
+	remoteCode, _, err := devices.issueForAdmin(admin.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	localCode, _, err := devices.RefreshLocalPairingCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := devices.Revoke(admin.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, code := range []string{remoteCode, localCode} {
+		if _, _, err := devices.Pair(code, "Removed phone"); !errors.Is(err, ErrPairingCode) {
+			t.Fatalf("old invitation accepted after removal: %v", err)
+		}
+	}
+	if _, _, err := devices.issueForAdmin(admin.ID); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("removed admin created a new invitation: %v", err)
+	}
+}
+
 // TestPairingErrorsNeverEchoTheCode checks the denial bodies: they must carry a
 // typed reason and no part of the submitted code.
 func TestPairingErrorsNeverEchoTheCode(t *testing.T) {

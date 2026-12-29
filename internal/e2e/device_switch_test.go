@@ -283,3 +283,110 @@ func TestDesktopNativePairedDeviceSwitch(t *testing.T) {
 		return nil
 	})
 }
+
+func TestDesktopPairedDeviceListAtCapacity(t *testing.T) {
+	binary, artifacts := testPaths(t)
+	data := t.TempDir()
+	store, err := storage.Open(storage.Options{Directory: data})
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := store.ConfigDirectory()
+	devices, err := remote.OpenDevices(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var firstToken, lastToken, lastID string
+	for index := range 16 {
+		name := fmt.Sprintf("工作手机 %02d", index+1)
+		if index == 0 || index == 15 {
+			name = "同名手机"
+		}
+		code, _, err := devices.RefreshLocalPairingCode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		device, token, err := devices.Pair(code, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if index == 0 {
+			firstToken = token
+		}
+		lastID, lastToken = device.ID, token
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	app := startApp(t, binary, artifacts, "many-devices", data, "--local", "--language", "zh-CN", "--appearance", "dark", "--width", "900", "--height", "600")
+	app.act("sidebar-devices", "press", "")
+	app.waitChecked("pairing-switch", false)
+	key := "remove-device-" + lastID
+	app.waitKey(key)
+	v := app.waitKey("dialog-content").Bounds
+	if err := app.client.call("input", map[string]any{"events": []map[string]any{{
+		"type": "wheel", "x": v.X + v.Width/2, "y": v.Y + v.Height/2, "dy": 1500, "precise": true,
+	}}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	app.await("last delete button is visible", func() error {
+		tree, err := app.client.tree()
+		if err != nil {
+			return err
+		}
+		button, err := tree.findKey(key)
+		if err != nil {
+			return err
+		}
+		b := button.Bounds
+		if b.Height <= 0 || b.Y < v.Y-.5 || b.Y+b.Height > v.Y+v.Height+.5 {
+			return fmt.Errorf("button %+v outside dialog %+v", b, v)
+		}
+		return nil
+	})
+	app.captureAfterIdle("last-device")
+	app.act(key, "press", "")
+	app.waitKey("remove-paired-device-confirm")
+	app.await("confirmation identifies the selected device", func() error {
+		tree, err := app.client.tree()
+		if err != nil {
+			return err
+		}
+		for _, node := range tree.Nodes {
+			if strings.Contains(node.Label, "同名手机") && strings.Contains(node.Label, lastID) {
+				return nil
+			}
+		}
+		return fmt.Errorf("expected name and ID %s", lastID)
+	})
+	app.act("remove-paired-device-confirm", "press", "")
+	app.await("only one paired device was removed", func() error {
+		tree, err := app.client.tree()
+		if err != nil {
+			return err
+		}
+		remaining := 0
+		for _, node := range tree.Nodes {
+			var key string
+			if json.Unmarshal(node.Key, &key) == nil && strings.HasPrefix(key, "remove-device-") {
+				remaining++
+			}
+		}
+		if remaining != 15 {
+			return fmt.Errorf("still showing %d device actions", remaining)
+		}
+		return nil
+	})
+	app.captureAfterIdle("after-delete")
+	app.stop()
+	reopened, err := remote.OpenDevices(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reopened.Authorize(firstToken); err != nil {
+		t.Fatalf("removed the other device with the same name: %v", err)
+	}
+	if _, err := reopened.Authorize(lastToken); err == nil || len(reopened.List()) != 15 {
+		t.Fatal("the selected offline device was not removed on disk")
+	}
+}

@@ -60,6 +60,7 @@ func (e *pairingLimitError) Error() string { return e.reason }
 // by the first successful exchange; failures leave it live.
 type pairingCode struct {
 	code     string
+	issuer   string
 	scope    hostauth.Scope
 	expires  time.Time
 	fromFile bool
@@ -93,13 +94,26 @@ func (d *Devices) BootstrapCode() (string, time.Time, error) {
 	return d.issueLocked(now, hostauth.Admin, false)
 }
 
-// IssueCode hands an admin device a code for the next client. A device paired
-// this way gets the default client scope, control: admin is granted only by the
-// bootstrap path, never by a code another device asked for.
+// IssueCode issues a control-scoped invitation from the host.
 func (d *Devices) IssueCode() (string, time.Time, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.issueLocked(d.now(), hostauth.Control, false)
+}
+
+func (d *Devices) issueForAdmin(id string) (string, time.Time, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, record := range d.records {
+		if record.ID == id && record.RevokedAt == nil && hostauth.Allows(record.Scope, hostauth.Admin) {
+			code, expiry, err := d.issueLocked(d.now(), hostauth.Control, false)
+			if err == nil {
+				d.codes[len(d.codes)-1].issuer = id
+			}
+			return code, expiry, err
+		}
+	}
+	return "", time.Time{}, ErrUnauthorized
 }
 
 // RefreshLocalPairingCode replaces the invitation shown on the local console
@@ -206,6 +220,7 @@ func (d *Devices) pairFrom(source, code, name string) (Device, string, error) {
 	}
 	d.dropCodeLocked(matched)
 	d.clearFailuresLocked(source)
+	d.notifyLocked()
 	return record.Device, token, nil
 }
 

@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"runtime"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -22,7 +21,7 @@ type sharingEditor struct {
 	returnToPairing bool
 	input           contracts.LocalSharingInput
 
-	grants  []contracts.DeviceGrant
+	devices pairedDeviceList
 	visible *ui.Signal[bool]
 	loading *ui.Signal[bool]
 	saving  *ui.Signal[bool]
@@ -31,6 +30,7 @@ type sharingEditor struct {
 
 func (form *sharingEditor) bind() {
 	if form.visible == nil {
+		form.devices.bind()
 		form.visible = ui.NewSignal(false)
 		form.loading = ui.NewSignal(false)
 		form.saving = ui.NewSignal(false)
@@ -60,8 +60,7 @@ func (a *App) toggleSharing(enabled bool) {
 		return
 	}
 	state.Set(sharingStatus{enabled: enabled, pending: true})
-	a.sidebarUI.pairingVersion++
-	a.sidebarUI.invitation().Set(invitationView{})
+	a.hidePairingCode()
 	a.backgroundTask(func() func() {
 		settings := service.Settings()
 		settings.Enabled = enabled
@@ -72,7 +71,8 @@ func (a *App) toggleSharing(enabled bool) {
 				return
 			}
 			state.Set(sharingStatus{enabled: enabled})
-			if enabled {
+			a.refreshPairedDevices()
+			if enabled && len(form.devices.items.Peek()) == 0 {
 				a.openLocalPairing()
 			}
 		}
@@ -93,15 +93,8 @@ func (a *App) editLocalSharing() {
 	form.visible.Set(true)
 	a.backgroundTask(func() func() {
 		settings := service.Settings()
-		grants, err := service.DeviceGrants()
-
 		return func() {
 			form.input = contracts.LocalSharingInput{LocalSharing: settings}
-
-			form.grants = grants
-			if err != nil {
-				form.failure.Set(err.Error())
-			}
 			form.loading.Set(false)
 		}
 	})
@@ -128,36 +121,23 @@ func (a *App) localSharingDialog() {
 			a.sidebarUI.pairingVisibility().Set(true)
 		}
 	})
-	a.drawSettingsDialogContent("local-sharing-dialog", func() string { return tr("Remote access on this device") }, form.visible, 540, busy, form.failure.Get, func() {
+	a.drawSettingsDialogContent("local-sharing-dialog", func() string { return tr("Advanced settings") }, form.visible, 540, busy, form.failure.Get, func() {
 		ui.Show(func() bool { return !form.loading.Get() }, func() {
 			input := &form.input
 			relay := ui.NewSignal(input.Relay)
 			direct := ui.NewSignal(input.DirectAddress)
 			ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Disabled(form.saving.Get).Children(func() {
-				for index := range form.grants {
-					grant := &form.grants[index]
-					sectionTitle(grant.Name + " (" + grant.ID + ")")
-					a.settingsCard(func() {
-						if runtime.GOOS == "windows" {
-							a.settingsRow("Remote desktop", "", func() {
-								a.controlSwitch(&grant.Screen, tr("Remote desktop"), false, nil).Key("screen-grant-" + grant.ID)
-							})
-						}
-						a.settingsRow("Terminal", "", func() { a.controlSwitch(&grant.Terminal, tr("Terminal"), false, nil).Key("terminal-grant-" + grant.ID) })
-						designsystem.Checkbox(&grant.Remove, tr("Remove device on save")).Key("remove-device-" + grant.ID)
-					})
-				}
 				sectionTitle("Relay address")
-				relayInput := designsystem.TextInputSignal(relay).Placeholder("wss://relay.yixi.top").
+				relayInput := designsystem.TextInputSignal(relay).Placeholder(tr("Direct connection only")).
 					OnChange(func() { input.Relay = relay.Peek() })
 				relayInput.Element.Key("local-sharing-relay").Label(tr("Relay address"))
 				ui.DynamicOn(func() bool { return strings.TrimSpace(relay.Get()) != "" }, func(withRelay bool) {
 					if withRelay {
+						sectionTitle("Relay password (optional)")
 						password := designsystem.TextInput(&input.Password).Password(true)
 						password.Element.Key("local-sharing-password").Label(tr("Relay password (optional)"))
 						designsystem.Checkbox(&input.ClearPassword, tr("Clear saved relay password")).Key("local-sharing-clear-password")
 						ui.Text(tr("Leave the password empty to keep it for this relay."))
-
 					} else {
 						ui.Text(tr("With no relay address, devices connect directly over HTTPS."))
 					}
@@ -167,7 +147,6 @@ func (a *App) localSharingDialog() {
 					addressInput := designsystem.TextInputSignal(direct).Placeholder(tr("Detect automatically")).
 						OnChange(func() { input.DirectAddress = direct.Peek() })
 					addressInput.Element.Key("local-sharing-direct-address").Label(tr("Reachable HTTPS address"))
-
 				})
 			})
 		})
@@ -188,23 +167,6 @@ func (a *App) saveLocalSharing() {
 	form.saving.Set(true)
 	form.failure.Set("")
 	input, service := form.input, a.localSharing
-	if form.grants != nil {
-		var ids, screens []string
-		for _, grant := range form.grants {
-			if grant.Remove {
-				input.Revoke = append(input.Revoke, grant.ID)
-				continue
-			}
-			if grant.Screen {
-				screens = append(screens, grant.ID)
-			}
-			if grant.Terminal {
-				ids = append(ids, grant.ID)
-			}
-		}
-		input.ScreenDevices = strings.Join(screens, " ")
-		input.TerminalDevices = strings.Join(ids, " ")
-	}
 	a.backgroundTask(func() func() {
 		err := service.Configure(input)
 		return func() {
@@ -213,16 +175,15 @@ func (a *App) saveLocalSharing() {
 				form.failure.Set(err.Error())
 				return
 			}
+			back := form.returnToPairing
 			form.returnToPairing = false
 			a.sharingStatus().Set(sharingStatus{enabled: input.Enabled})
 			form.input = contracts.LocalSharingInput{}
 
 			form.visible.Set(false)
-			a.sidebarUI.pairingVersion++
-			a.sidebarUI.invitation().Set(invitationView{})
-			a.sidebarUI.pairingVisibility().Set(true)
-			if input.Enabled {
-				a.refreshLocalInvitation()
+			a.refreshPairedDevices()
+			if back {
+				a.openLocalPairing()
 			}
 		}
 	})

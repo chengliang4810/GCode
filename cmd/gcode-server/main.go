@@ -224,9 +224,10 @@ func run() (result error) {
 			terminalAllowlist[id] = true
 		}
 	}
-	backend := remote.Server{Core: core, Devices: devices, Meta: meta, BootID: shortBootID(), TerminalDevices: terminalAllowlist,
+	devices.SetTerminalDevices(terminalAllowlist)
+	backend := remote.Server{Core: core, Devices: devices, Meta: meta, BootID: shortBootID(),
 		LoopbackPreviewPorts: os.Getenv("GCODE_LOOPBACK_PREVIEW_PORTS")}
-	backend.OnDevicesChanged = func() {
+	backend.OnDevicesChanged = func(string) {
 		if bridge != nil {
 			bridge.SyncDevices()
 		}

@@ -72,7 +72,7 @@ func hostWithPeers(t *testing.T, r *relaytest.Host, peers remote.PeerAcceptor) h
 			t.Error(err)
 		}
 	})
-	handler, err := (remote.Server{Core: core, Peers: peers, Screen: screenFixture{}, Devices: r.Devices, Meta: remote.HostMeta{ID: r.Identity.ID, Name: "Host"}, OnDevicesChanged: r.SyncDevices}).Handler()
+	handler, err := (remote.Server{Core: core, Peers: peers, Screen: screenFixture{}, Devices: r.Devices, Meta: remote.HostMeta{ID: r.Identity.ID, Name: "Host"}, OnDevicesChanged: func(string) { r.SyncDevices() }}).Handler()
 	if err != nil {
 		t.Fatal(err)
 	}

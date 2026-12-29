@@ -98,6 +98,9 @@ func (s Server) eventHandler(streamID string, receipts *receiptHub) http.Handler
 		}
 		receiptFrames, stopReceipts := receipts.subscribe(sessionIDs)
 		defer stopReceipts()
+		id := requestDevice(r).ID
+		s.Devices.trackStream(id, 1)
+		defer s.Devices.trackStream(id, -1)
 		s.writeEvents(w, r, streamID, revoked, stream, receiptFrames)
 	}
 }

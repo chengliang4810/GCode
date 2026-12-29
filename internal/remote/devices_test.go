@@ -67,6 +67,25 @@ func testPairedDevices(t testing.TB, scope hostauth.Scope) (*Devices, string) {
 	return devices, testDeviceToken(t, devices, scope)
 }
 
+func TestClientDeviceIDOnlyExposesThePublicPairingLabel(t *testing.T) {
+	devices, token := testPairedDevices(t, hostauth.Control)
+	id := devices.List()[0].ID
+	client := &Client{token: token}
+	if client.DeviceID() != id {
+		t.Fatal("public client label must match the server entry")
+	}
+	for _, invalid := range []string{
+		"", id, strings.TrimPrefix(token, deviceTokenPrefix), token + ".extra",
+		strings.Replace(token, id, "private", 1), strings.Replace(token, id, "dev_a!!aaaaa", 1),
+		strings.Replace(token, id, "dev_aaaaaaa", 1), deviceTokenPrefix + id + ".",
+	} {
+		client.token = invalid
+		if client.DeviceID() != "" {
+			t.Fatal("never render an unknown token format as a device label")
+		}
+	}
+}
+
 // TestDeviceLifecyclePersistsHashedTokens covers the whole device table: the
 // bootstrap code pairs the first admin device, the token survives a reopen, the
 // file holds a hash rather than the token, and a revocation removes authority.
@@ -139,7 +158,7 @@ func TestDeviceLifecyclePersistsHashedTokens(t *testing.T) {
 	if !reopened.Empty() || len(reopened.List()) != 0 {
 		t.Fatal("a revoked device stayed listed")
 	}
-	if err := reopened.Revoke(device.ID); !errors.Is(err, errDeviceNotFound) {
+	if err := reopened.Revoke(device.ID); !errors.Is(err, ErrDeviceNotFound) {
 		t.Fatalf("revoking an already persisted revocation = %v, want device not found", err)
 	}
 	reopened, err = OpenDevices(directory)
@@ -160,7 +179,7 @@ func TestDeviceRevokeRetriesFailedPersistence(t *testing.T) {
 	devices.path = filepath.Join(path, devicesFileName)
 
 	for range 2 {
-		if err := devices.Revoke(device.ID); err == nil || errors.Is(err, errDeviceNotFound) {
+		if err := devices.Revoke(device.ID); err == nil || errors.Is(err, ErrDeviceNotFound) {
 			t.Fatalf("revocation with an unavailable store = %v, want a write failure", err)
 		}
 		if _, err := devices.Authorize(token); !errors.Is(err, ErrUnauthorized) {
@@ -175,7 +194,7 @@ func TestDeviceRevokeRetriesFailedPersistence(t *testing.T) {
 	if err := devices.Revoke(device.ID); err != nil {
 		t.Fatalf("persisting a pending revocation: %v", err)
 	}
-	if err := devices.Revoke(device.ID); !errors.Is(err, errDeviceNotFound) {
+	if err := devices.Revoke(device.ID); !errors.Is(err, ErrDeviceNotFound) {
 		t.Fatalf("revoking an already persisted revocation = %v, want device not found", err)
 	}
 	reopened, err := OpenDevices(filepath.Dir(path))

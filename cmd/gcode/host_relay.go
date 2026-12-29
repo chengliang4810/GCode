@@ -25,9 +25,7 @@ import (
 )
 
 type desktopHostRelayOptions struct {
-	terminalDevices                                          string
 	url, certificate, privateKey, pairCodeFile, passwordFile string
-	screenDevices                                            string
 	selfSigned, autoLAN                                      bool
 	directAddress, password                                  string
 }
@@ -64,15 +62,12 @@ func (options desktopHostRelayOptions) validate() error {
 	return nil
 }
 
-func startDesktopSharing(ctx context.Context, directory string, core contracts.Service, options desktopHostRelayOptions) (func(), func() (pairinvite.Invitation, error), error) {
+func startDesktopSharing(ctx context.Context, directory string, host *remote.Server, options desktopHostRelayOptions, screen *sharedScreen) (func(), func() (pairinvite.Invitation, error), error) {
 	identity, err := hostauth.EnsureIdentity(directory)
 	if err != nil {
 		return nil, nil, err
 	}
-	devices, err := remote.OpenDevices(directory)
-	if err != nil {
-		return nil, nil, err
-	}
+	devices := host.Devices
 	var listener net.Listener
 	var address net.Addr = &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)}
 	if options.autoLAN {
@@ -116,21 +111,20 @@ func startDesktopSharing(ctx context.Context, directory string, core contracts.S
 	version, commit := appinfo.MetaFromBuildInfo()
 	now := time.Now()
 	var bridge *hostrelay.Bridge
-	host := remote.Server{
-		Core: core, Devices: devices, TerminalDevices: deviceAllowlist(options.terminalDevices),
-		Meta:                 remote.HostMeta{ID: identity.ID, Name: identity.Name, Version: version, Commit: commit, StartedAt: now, TLS: true},
-		BootID:               fmt.Sprintf("%x", now.UnixNano()),
-		LoopbackPreviewPorts: os.Getenv("GCODE_LOOPBACK_PREVIEW_PORTS"),
-		OnDevicesChanged: func() {
-			if bridge != nil {
-				bridge.SyncDevices()
-			}
-		},
+	host.Meta = remote.HostMeta{ID: identity.ID, Name: identity.Name, Version: version, Commit: commit, StartedAt: now, TLS: true}
+	host.BootID = fmt.Sprintf("%x", now.UnixNano())
+	host.LoopbackPreviewPorts = os.Getenv("GCODE_LOOPBACK_PREVIEW_PORTS")
+	host.OnDevicesChanged = func(revokedID string) {
+		if revokedID != "" {
+			screen.revokeDevice(revokedID)
+		}
+		if bridge != nil {
+			bridge.SyncDevices()
+		}
 	}
-	if options.screenDevices != "" {
-		allowed := deviceAllowlist(options.screenDevices)
-		host.Screen = newSharedScreen(allowed)
-		host.BrowserAllowed = func(id string) bool { return allowed[id] }
+	host.BrowserAllowed = screen.isAllowed
+	if screen.apply != nil {
+		host.Screen = screen
 	}
 	var peers *rtc.Listener
 	if strings.HasPrefix(options.url, "wss://") {

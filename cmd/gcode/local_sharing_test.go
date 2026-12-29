@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -12,6 +14,7 @@ import (
 	"gcode/internal/host"
 	"gcode/internal/hostauth"
 	"gcode/internal/relaydial"
+	"gcode/internal/remote"
 	"gcode/internal/storage"
 )
 
@@ -95,12 +98,70 @@ func TestDesktopSharingStartsDirectTLSAndPreservesLocalIdentity(t *testing.T) {
 	if err != nil || len(grants) != 1 || grants[0].ID != pair.Device.ID || grants[0].Terminal || grants[0].Screen {
 		t.Fatalf("unexpected default grants %v %v", grants, err)
 	}
-	input.ScreenDevices = pair.Device.ID
-	input.TerminalDevices = pair.Device.ID
+	if err := sharing.SetScreenEnabled("unknown", true); err == nil {
+		t.Fatal("accepted an unpaired device")
+	}
+	if err := sharing.SetScreenEnabled(pair.Device.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if sharing.config.TerminalDevices != "" || !sharing.screen.isAllowed(pair.Device.ID) {
+		t.Fatal("screen switch affected another permission or did not apply live")
+	}
+	if runtime.GOOS == "windows" {
+		open := func() string {
+			t.Helper()
+			token, err := client.Screen(ctx, remote.ScreenAction{Action: "open"})
+			if err != nil || len(token) == 0 {
+				t.Fatalf("open: %v", err)
+			}
+			return string(token)
+		}
+		closeSession := func(token string) error {
+			_, err := client.Screen(ctx, remote.ScreenAction{Action: "close", Session: token})
+			return err
+		}
+		if err := closeSession(open()); err != nil {
+			t.Fatal(err)
+		}
+		old := open()
+		if err := sharing.SetScreenEnabled(pair.Device.ID, false); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := client.Screen(ctx, remote.ScreenAction{Action: "open"}); !errors.Is(err, remote.ErrScreenDisabled) {
+			t.Fatalf("disabled device did not receive the permission error: %v", err)
+		}
+		if err := sharing.SetScreenEnabled(pair.Device.ID, true); err != nil {
+			t.Fatal(err)
+		}
+		if err := closeSession(old); !errors.Is(err, remote.ErrScreenEnded) {
+			t.Fatalf("revoked session did not return the end-of-session error: %v", err)
+		}
+		if err := closeSession(open()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	input.LocalSharing = sharing.Settings()
+	if err := sharing.SetTerminalEnabled(pair.Device.ID, true); err != nil {
+		t.Fatal(err)
+	}
 	if err := sharing.Configure(input); err != nil {
 		t.Fatal(err)
 	}
 	sharing.Close()
+	cli, err := openDesktopSharing(store, core, desktopHostRelayOptions{url: "ws://127.0.0.1:1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cli.Close()
+	if cli.screen == nil || !cli.screen.isAllowed(pair.Device.ID) {
+		t.Fatal("command-line relay dropped the saved screen grant")
+	}
+	for _, enabled := range []bool{false, true} {
+		if err := cli.SetScreenEnabled(pair.Device.ID, enabled); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cli.Close()
 	reopened, err := openDesktopSharing(store, core, desktopHostRelayOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -115,10 +176,7 @@ func TestDesktopSharingStartsDirectTLSAndPreservesLocalIdentity(t *testing.T) {
 	if err != nil || restored.Address != invite.Address {
 		t.Fatalf("reopening did not restore sharing: %v", err)
 	}
-	input.Revoke = []string{pair.Device.ID}
-	input.TerminalDevices = ""
-	input.ScreenDevices = ""
-	if err := reopened.Configure(input); err != nil {
+	if err := reopened.RemoveDevice(pair.Device.ID); err != nil {
 		t.Fatal(err)
 	}
 	if grants, err := reopened.DeviceGrants(); err != nil || len(grants) != 0 {
@@ -131,5 +189,31 @@ func TestDesktopSharingStartsDirectTLSAndPreservesLocalIdentity(t *testing.T) {
 	defer check.Close()
 	if _, err := check.Snapshot(ctx); err == nil || ctx.Err() != nil {
 		t.Fatalf("revoked access: %v", err)
+	}
+	pending, ok := contracts.ParseConnectLink(restored.Link)
+	if !ok {
+		t.Fatal("invalid pending invitation")
+	}
+	if _, err := relaydial.Pair(ctx, target, pending.Code, pair.Device.Name); err == nil || ctx.Err() != nil {
+		t.Fatalf("invitation issued before removal survived: %v", err)
+	}
+	invitation, err := reopened.Invite()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh, ok := contracts.ParseConnectLink(invitation.Link)
+	if !ok {
+		t.Fatal("invalid new invitation")
+	}
+	againPaired, err := relaydial.Pair(ctx, target, fresh.Code, pair.Device.Name)
+	if err != nil || againPaired.Device.ID == pair.Device.ID || againPaired.Token == pair.Token {
+		t.Fatalf("expected a new identity after pairing again: %v", err)
+	}
+	grants, err = reopened.DeviceGrants()
+	if err != nil || len(grants) != 1 || grants[0].Screen || grants[0].Terminal || grants[0].Online {
+		t.Fatalf("new pairing inherited permissions or connection state: %+v, %v", grants, err)
+	}
+	if err := reopened.SetTerminalEnabled(pair.Device.ID, true); err == nil {
+		t.Fatal("stale permission change reauthorized a deleted device")
 	}
 }
