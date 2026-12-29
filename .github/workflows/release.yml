@@ -281,6 +281,9 @@ jobs:
           set -euo pipefail
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.3.13750724'
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724"
+          export JAVA_HOME="${JAVA_HOME_17_X64:?Missing JDK 17}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          java -version
           : "${ANDROID_KEYSTORE_BASE64:?Missing GCODE_ANDROID_KEYSTORE_BASE64}"
           export ANDROID_USER_HOME="$HOME/.android"
           install -d -m 700 "$ANDROID_USER_HOME"
