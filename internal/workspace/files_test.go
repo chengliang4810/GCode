@@ -122,6 +122,27 @@ func TestWorkspaceSearchBudgetsContentWithoutLosingNameMatches(t *testing.T) {
 	}
 }
 
+func TestWorkspaceSearchIndexBorrowsPublishedFiles(t *testing.T) {
+	state := contracts.Snapshot{
+		Revision: 1,
+		Projects: []contracts.Project{{ID: "p", Path: "original"}},
+		Files:    []contracts.File{{ProjectID: "p", ID: "first", Path: "first.go"}},
+	}
+	req := contracts.WorkspaceSearchRequest{ProjectID: "p", NamesOnly: true, Query: "first"}
+	index := IndexFiles(&state, req)
+	if len(index.files) != 1 || &index.files[0] != &state.Files[0] || index.roots != nil {
+		t.Fatal("name search must capture the file slice without rebuilding the index under the host lock")
+	}
+	req.NamesOnly = false
+	content := IndexFiles(&state, req)
+	state.Projects[0].Path = "changed"
+	state.Files = []contracts.File{{ProjectID: "p", ID: "second", Path: "second.go"}}
+	state.Revision++
+	if content.roots["p"] != "original" || content.files[0].ID != "first" || content.revision != 1 {
+		t.Fatal("content search lost its original revision, files or project root")
+	}
+}
+
 func TestWorkspaceSearchFiltersHiddenPathSegments(t *testing.T) {
 	core := &Files{config: t.TempDir()}
 	state := contracts.Snapshot{Files: []contracts.File{
