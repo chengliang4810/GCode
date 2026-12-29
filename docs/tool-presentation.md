@@ -8,6 +8,7 @@
 | `shell` | 命令、工作目录、退出信息与输出 |
 | `grep`、`glob` | 搜索内容或查找文件的模式与结果，均计入搜索次数 |
 | `web_search`、`web_fetch` | 搜索词或网页地址及结果 |
+| `html_preview`、`html_render` | 预览显示检查状态。发布成功时[交互页面](html-render.md)直接出现在回复里，失败时显示工具错误。工具详情省略页面源码 |
 | `request_user_input`、`read_session` | 结构化问题或被引用的会话 |
 | `subagent` | 委派任务、执行状态和对应会话 |
 | `send_message`、`respond_to_coordinator` | 发消息或汇报进度，折叠时显示摘要，展开后显示正文 |

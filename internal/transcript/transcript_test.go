@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"gcode/internal/attachmentio"
 	"gcode/internal/contracts"
 	"gcode/internal/i18n"
 )
@@ -19,6 +20,16 @@ func TestTitleNamesEveryToolKind(t *testing.T) {
 		zhLabel       string
 		glyph         string
 	}{
+		{
+			name:  "preview HTML",
+			block: tool(contracts.ToolHTML, func(t *contracts.ToolCall) { t.Name = "html_preview" }),
+			label: "Preview HTML", zhLabel: "预览 HTML", glyph: "global",
+		},
+		{
+			name:  "render HTML",
+			block: tool(contracts.ToolHTML, func(t *contracts.ToolCall) { t.Name = "html_render"; t.Summary = "周报" }),
+			label: "Render HTML", detail: "周报", zhLabel: "展示 HTML", glyph: "global",
+		},
 		{
 			name: "read conversation page",
 			block: tool(contracts.ToolUnknown, func(t *contracts.ToolCall) {
@@ -124,6 +135,45 @@ func TestTitleNamesEveryToolKind(t *testing.T) {
 			}
 			if got := i18n.In(i18n.Chinese, label); tc.zhLabel != "" && got != tc.zhLabel {
 				t.Fatalf("Chinese label = %q, want %q", got, tc.zhLabel)
+			}
+		})
+	}
+}
+
+func TestOnlyPublishedHTMLIsInteractive(t *testing.T) {
+	for _, change := range []string{"none", "user", "markdown", "raw-kind", "attachment", "path", "mime", "preview", "running", "failed"} {
+		t.Run(change, func(t *testing.T) {
+			file := contracts.Attachment{StorageRootID: "root", ID: "a.html", Name: "a.html", MIME: "text/html", AssetRef: attachmentio.ManagedRef("root", "a.html")}
+			call := contracts.ToolCall{ID: "tool", Name: "html_render", Status: "completed", Summary: "周报"}
+			block := contracts.Block{ID: call.ID, Kind: "tool", Tool: &call, Attachment: &file}
+			role := "assistant"
+			switch change {
+			case "user":
+				role = "user"
+			case "markdown":
+				block = contracts.Block{Kind: "text", Text: "<script>test()</script>"}
+			case "raw-kind":
+				block.Kind, block.Tool = "html-render", nil
+			case "attachment":
+				block.Kind, block.Tool = "attachment", nil
+			case "path":
+				file.AssetRef = "file:///example.html"
+			case "mime":
+				file.MIME = "image/png"
+			case "preview":
+				call.Name = "html_preview"
+			case "running":
+				call.Status = "running"
+			case "failed":
+				call.IsError = true
+			}
+			msg := contracts.Message{Role: role, Blocks: []contracts.Block{block, {ID: "after", Kind: "text", Text: "结论"}}}
+			for _, compact := range []bool{false, true} {
+				rows := LayoutRows(msg, compact)
+				shown := len(rows) == 2 && rows[0].Block != nil && rows[0].Block.Kind == "html-render"
+				if shown != (change == "none") || len(rows) == 0 || rows[len(rows)-1].Block == nil || rows[len(rows)-1].Block.Text != "结论" {
+					t.Fatalf("compact=%v: %+v", compact, rows)
+				}
 			}
 		})
 	}

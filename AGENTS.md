@@ -42,7 +42,7 @@
 
 ### 本机与远程
 
-- 桌面使用 Go/MyGo，Android 使用 Kotlin/Compose，iOS 使用 SwiftUI，移动端共用 hostkit 连接宿主。系统 WebView 仅用于浏览器面板的外部网页正文。不引入 Flutter 或语音 UI。
+- 桌面使用 Go/MyGo，Android 使用 Kotlin/Compose，iOS 使用 SwiftUI，移动端共用 hostkit 连接宿主。系统 WebView 限于浏览器面板的网页正文和对话中由 `html_render` 成功发布的隔离页面。后者不得获得应用接口、浏览器身份或本地文件访问权，普通消息与代码块不得执行 HTML。不引入 Flutter 或语音 UI。
 - 本机桌面与核心同进程，直接使用 Go 接口、结构体和事件。禁止以 HTTP、WebSocket、JSON-RPC、stdio、JavaScript bridge 或序列化往返传递本机业务调用。序列化与网络增量同步仅用于远程边界。
 - 保留桌面宿主、Linux 无界面宿主、远程桌面客户端与 Android、iOS 客户端。移动端不导入桌面 UI、不执行业务、不持久化业务状态。`cmd/gcode-server` 及依赖不得要求 MyGo UI、图形会话、显示服务器或 WebView。桌面 `--headless` 仅用于无窗口渲染测试。
 - **远程宿主拥有任务**：会话、任务、工作目录、工具进程和持久化归宿主，客户端断开不停止已接受任务；连接须支持认证、状态重建和事件续接，客户端不得复制业务执行逻辑。远程协议仅作为外围适配器。

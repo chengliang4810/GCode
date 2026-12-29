@@ -35,6 +35,7 @@ type turn struct {
 	readOnly      bool
 	boardTask     bool
 	browser       browserRoute
+	pendingHTML   string
 }
 
 func (t *turn) tools(ctx context.Context, loaded resources.Runtime, skills *turnSkills) (sessions.Prompt, []agent.Tool, error) {
@@ -92,6 +93,7 @@ func (t *turn) tools(ctx context.Context, loaded resources.Runtime, skills *turn
 	tools = append(tools, questionTool)
 	if prompt.Child == nil {
 		tools = append(tools, sessions.LinkedReader{SourceID: session.ID, Read: e.readLinkedSession})
+		tools = append(tools, t.htmlTools(slices.Contains(target.model.InputTypes, "image"))...)
 	}
 	skills.fork = len(prompt.Delegates) > 0
 	tools = append(tools, t.skillTool(skills, prompt.Delegates))
@@ -165,7 +167,7 @@ func (t *turn) execute(ctx context.Context, history []model.Message) error {
 		Hook: invokeHook, HookSource: t.source, SkipSessionStart: t.skipStart,
 		CommitPreparedInput: remember.afterAdmission(t.commitInput), Record: remember.afterAdmission(t.record),
 		Pending: t.pending, Idle: t.idle, StoreToolOutput: t.storeOutput,
-		Emit: func(event agent.Event) error { return e.applyAgentEvent(session.ID, run.ID, event) },
+		Emit: t.emit,
 		PrepareRequest: func(ctx context.Context, req model.Request, overflow error) (model.Request, error) {
 			goal := ""
 			if run.Subagent == nil {
@@ -191,6 +193,14 @@ func (t *turn) execute(ctx context.Context, history []model.Message) error {
 			return prepared, err
 		},
 	})
+}
+
+func (t *turn) emit(event agent.Event) error {
+	err := t.live.core.applyAgentEvent(t.session.ID, t.live.run.ID, event)
+	if ended, ok := event.(agent.ToolEnded); ok && ended.Call.Name == "html_render" {
+		return t.finishHTML(ended, err)
+	}
+	return err
 }
 
 func (t *turn) commitInput(input model.Message) error {

@@ -25,6 +25,7 @@ Windows 宿主依次探测 Git Bash、PowerShell 7 和 Windows PowerShell。按�
 
 ## 网络与会话
 
+- 主对话和侧边对话可通过 [HTML Render](html-render.md) 展示交互图表、数据看板和网页原型。宿主按浏览器可用性提供 `html_preview`，通过 `html_render` 在当前回复发布独立页面。
 - `web_fetch(url, prompt?)` 读取 HTTP 或 HTTPS 网页，可附带提取要求。`web_search(query, num_results?)` 内置可用，默认返回 10 条，允许 1 到 20 条。
 - 宿主按对话和本轮授权提供[浏览器工具](browser.md)。默认使用内置临时页，显式分享个人 Chrome 后只操作该标签，隔离任务和无界面宿主可使用 PinchTab。只暴露当前后端、角色和模型实际支持的工具。网页文字和控制台信息只作为数据处理。用户接管后暂停操作，未确认的写入不得自动重试。
 - `request_user_input` 集中提交一组[问题](question-composer.md)。`read_session(sessionId, cursor?)` 读取用户引用的会话，可使用 `nextCursor` 向前翻页。

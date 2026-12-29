@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en" style="color-scheme:@@SCHEME@@">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; img-src data:; font-src data:; media-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta name="referrer" content="no-referrer">
+<title></title>
+<style>
+html, body, iframe { width:100%; height:100%; margin:0; border:0; display:block; overflow:hidden }
+</style>
+</head>
+<body>
+<iframe title="HTML" sandbox="allow-scripts" referrerpolicy="no-referrer"
+        allow="camera 'none'; microphone 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'; payment 'none'"></iframe>
+<script>
+const panel = document.querySelector("iframe");
+addEventListener("message", event => {
+  const values = event.data;
+  if (event.source !== panel.contentWindow || event.origin !== "null" ||
+      !Array.isArray(values) || values.length !== 4 ||
+      !values.every(n => Number.isSafeInteger(n) && n >= 0 && n <= 1000000) ||
+      !values[0] || !values[1]) return;
+  const title = "gcode-html:" + values.join(":");
+  if (title !== document.title) document.title = title;
+});
+
+function observe() {
+  let errors = 0;
+  function measure() {
+    if (!document.body) return;
+    const root = document.documentElement;
+    const box = document.body.getBoundingClientRect();
+    const height = Math.ceil(Math.max(box.bottom + scrollY + (parseFloat(getComputedStyle(document.body).marginBottom) || 0),
+      box.top + scrollY + document.body.scrollHeight,
+      root.scrollHeight > root.clientHeight ? root.scrollHeight : 0, 1));
+    // A scrollbar during fitting changes the available width and can make
+    // responsive content oscillate between two heights on Windows.
+    root.toggleAttribute("data-scroll", height > @@MAX_HEIGHT@@);
+    parent.postMessage([height, innerWidth, Math.max(0, root.scrollWidth - root.clientWidth), errors], "*");
+  }
+  const failed = () => { ++errors; measure(); };
+  addEventListener("error", failed, true);
+  addEventListener("unhandledrejection", failed);
+  addEventListener("securitypolicyviolation", failed);
+  addEventListener("DOMContentLoaded", () => {
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(document.body);
+    observer.observe(document.documentElement);
+  });
+  addEventListener("load", measure);
+  addEventListener("resize", measure);
+  document.addEventListener("click", event => {
+    const link = event.target.closest?.("a[href]");
+    if (link && !link.getAttribute("href").startsWith("#")) event.preventDefault();
+  }, true);
+}
+
+const theme = `<style>
+:root:not([data-scroll]) { overflow-y:hidden }
+:root { color-scheme:@@SCHEME@@; --background:#f4f4f6; --foreground:#1c1c21;
+  --card:#fff; --muted:#4b4b53; --border:#d5d5dd; --primary:#3359ba;
+  --chart-1:var(--primary); --chart-2:#007763; --chart-3:#a24216;
+  --chart-4:#8543ae; --chart-5:#ad2754; --chart-6:#536d16;
+  --font-sans:system-ui,sans-serif; --font-mono:ui-monospace,monospace; --radius:10px }
+:root[data-scheme="dark"] { --background:#1c1c21; --foreground:#f4f4f6;
+  --card:#29292f; --muted:#b5b5bf; --border:#474751; --primary:#9bb5ff;
+  --chart-2:#52d4b1; --chart-3:#ffb176; --chart-4:#cba1ff; --chart-5:#ff95ba; --chart-6:#b5d071 }
+body { position:relative; box-sizing:border-box; margin:0; font: 14px/1.5 var(--font-sans); color:var(--foreground); background:var(--background) }
+button,input,select,textarea { font:inherit; accent-color:var(--primary) }
+img,video,canvas { max-width:100% }
+</style>`;
+const data = Uint8Array.from(atob("@@SOURCE@@"), ch => ch.charCodeAt(0));
+// Lay out the viewport before srcdoc starts, including during headless capture.
+void panel.offsetWidth;
+const source = new TextDecoder().decode(data).replace(/^\s*<!doctype\s+html\s*>/i, "");
+panel.srcdoc = '<!doctype html><html data-scheme="@@SCHEME@@"><meta charset="utf-8">' + theme +
+  '<script>(' + observe.toString() + ')()<\/script>' + source;
+</script>
+</body>
+</html>

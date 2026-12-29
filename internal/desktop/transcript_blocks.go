@@ -94,6 +94,10 @@ func (a *App) transcriptBlock(m contracts.Message, b contracts.Block) {
 		if b.Subagent != nil {
 			a.transcriptSubagent(*b.Subagent)
 		}
+	case "html-render":
+		if b.Attachment != nil {
+			a.transcriptHTML(b.Text, *b.Attachment)
+		}
 	case "attachment", "image":
 		if b.Attachment != nil {
 			if strings.HasPrefix(b.Attachment.MIME, "image/") {

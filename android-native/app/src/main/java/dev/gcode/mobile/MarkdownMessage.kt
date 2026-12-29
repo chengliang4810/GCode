@@ -125,10 +125,11 @@ internal fun CodePanel(language:String,text:String){
 }
 
 @Composable
-fun MessageContent(message:org.json.JSONObject){
+fun MessageContent(host: hostkit.Client, message:org.json.JSONObject){
     val role=message.getString("Role")
     val text=message.getString("Text")
     val symbol=when(role){
+        "html-render" -> { ConversationVisual(host, message); return }
         "activity" -> { ActivityGroup(message); return }
         "agent"->"person.2"
         "attachment"->"paperclip"

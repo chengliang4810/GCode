@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
+	"gcode/internal/htmlrender"
 	"gcode/internal/model"
 	"gcode/internal/session/delegation"
 	"gcode/internal/session/progress"
@@ -17,6 +18,13 @@ func NewToolCall(call model.Call, started time.Time) *contracts.ToolCall {
 	tool := contracts.ToolCall{
 		ID: call.ID, Kind: contracts.ToolKindFor(call.Name), Name: call.Name,
 		Status: "running", StartedAt: started,
+	}
+	if tool.Kind == contracts.ToolHTML {
+		var input struct{ Title string }
+		if call.Name == "html_render" && json.Unmarshal([]byte(call.Arguments), &input) == nil {
+			tool.Summary = htmlrender.Title(input.Title)
+		}
+		return &tool
 	}
 	if tool.Kind == contracts.ToolBrowser {
 		if call.Name == "browser_open" {
@@ -255,6 +263,12 @@ func FinishTool(message *contracts.Message, event agent.ToolEnded, at time.Time,
 		}
 		switch tool.Category() {
 		case contracts.ToolMemory:
+		case contracts.ToolHTML:
+			if event.Err != nil {
+				tool.Output = event.Err.Error()
+			} else if file, ok := event.Data.(contracts.Attachment); ok && tool.Name == "html_render" {
+				message.Blocks[i].Attachment = &file
+			}
 		case contracts.ToolBrowser:
 			tool.Args, tool.Output = "", ""
 			if preview, ok := event.Data.(contracts.Attachment); ok && tool.Name == "browser_screenshot" && event.Err == nil {

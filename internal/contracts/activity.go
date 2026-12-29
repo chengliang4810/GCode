@@ -17,6 +17,7 @@ const (
 	ToolEditFile             ToolKind = "editFile"
 	ToolWebFetch             ToolKind = "webFetch"
 	ToolWebSearch            ToolKind = "webSearch"
+	ToolHTML                 ToolKind = "html"
 	ToolBrowser              ToolKind = "browser"
 	ToolMemory               ToolKind = "memory"
 	ToolTodo                 ToolKind = "todo"
@@ -43,7 +44,7 @@ func BrowserToolNames() []string {
 
 func (t ToolCall) Category() ToolKind {
 	// Private tools must never use a generic renderer that reveals their payload.
-	if t.Kind != "" && t.Name != "memory" && !strings.HasPrefix(t.Name, "browser_") {
+	if t.Kind != "" && t.Name != "memory" && t.Name != "html_preview" && t.Name != "html_render" && !strings.HasPrefix(t.Name, "browser_") {
 		return t.Kind
 	}
 	return ToolKindFor(t.Name)
@@ -67,6 +68,8 @@ func ToolKindFor(name string) ToolKind {
 		return ToolWebSearch
 	case "web_fetch":
 		return ToolWebFetch
+	case "html_preview", "html_render":
+		return ToolHTML
 	case "memory":
 		return ToolMemory
 	case "update_plan":

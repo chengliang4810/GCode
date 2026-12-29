@@ -3,6 +3,7 @@ package transcript
 import (
 	"strings"
 
+	"gcode/internal/attachmentio"
 	"gcode/internal/contracts"
 )
 
@@ -112,6 +113,13 @@ func LayoutRows(message contracts.Message, compact bool) []LayoutRow {
 	}
 	for i := range blocks {
 		block := &blocks[i]
+		if block.Kind == "html-render" {
+			// This is a view-only kind. Never execute a stored block with that name.
+			continue
+		}
+		if message.Role == "assistant" && publishedHTML(block) {
+			block = &contracts.Block{ID: block.ID, Kind: "html-render", Text: block.Tool.Summary, Attachment: block.Attachment}
+		}
 		if block.Tool != nil && block.Tool.IsQuestion() {
 			if !block.Tool.Failed() {
 				continue
@@ -149,6 +157,14 @@ func LayoutRows(message contracts.Message, compact bool) []LayoutRow {
 		flush()
 	}
 	return rows
+}
+
+func publishedHTML(block *contracts.Block) bool {
+	tool, file := block.Tool, block.Attachment
+	return block.Kind == "tool" && tool != nil && tool.Name == "html_render" &&
+		tool.Status == "completed" && !tool.Failed() && file != nil && file.MIME == "text/html" &&
+		attachmentio.ValidComponent(file.ID) && attachmentio.ValidComponent(file.StorageRootID) &&
+		file.AssetRef == attachmentio.ManagedRef(file.StorageRootID, file.ID)
 }
 
 // WorkingGroup returns the index of the most recent activity group in the

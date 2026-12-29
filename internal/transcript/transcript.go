@@ -122,6 +122,11 @@ func Title(block contracts.Block) (label, detail, glyph string, ok bool) {
 		return "Find files", t.Summary, "magnifer", true
 	case contracts.ToolWebSearch:
 		return "Search web", t.Summary, "global", true
+	case contracts.ToolHTML:
+		if t.Name == "html_preview" {
+			return "Preview HTML", "", "global", true
+		}
+		return "Render HTML", t.Summary, "global", true
 	case contracts.ToolBrowser:
 		return browserAction(t.Name), t.Summary, "global", true
 	case contracts.ToolMemory:

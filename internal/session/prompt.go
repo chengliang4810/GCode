@@ -92,6 +92,12 @@ func (b *systemBuilder) tools(active map[string]bool, engine browser.Engine, she
 		tools = []string{"(none)"}
 	}
 	b.markdown("tools", strings.Join(tools, "\n"))
+	if active["html_render"] {
+		b.markdown("html_render")
+		if active["html_preview"] {
+			b.markdown("html_preview")
+		}
+	}
 	for name := range active {
 		if contracts.ToolKindFor(name) == contracts.ToolBrowser {
 			scope := "Use only this conversation's isolated temporary tab in GCode. Use page scripts only on the user's own local development or test page."

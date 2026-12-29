@@ -1,0 +1,1 @@
+Check a visual with html_preview before publishing. Fix script errors, overflow or unreadable layout. Pass the returned preview_id and a short title to html_render to publish the checked page without resending it. If the preview browser is unavailable, publish the self-contained HTML directly and mention the missing check.
