@@ -16,7 +16,7 @@ import (
 	"gcode/internal/model"
 )
 
-type editTool struct{}
+type editTool struct{ versions *fileVersions }
 
 type textEdit struct {
 	OldText string  `json:"oldText"`
@@ -36,7 +36,7 @@ func (editTool) Definition() model.Tool {
 
 func (editTool) Concurrent() bool { return false }
 
-func (editTool) Execute(ctx context.Context, cwd string, raw json.RawMessage) (model.ToolOutput, error) {
+func (t editTool) Execute(ctx context.Context, cwd string, raw json.RawMessage) (model.ToolOutput, error) {
 	var input struct {
 		Path  string     `json:"path"`
 		Edits []textEdit `json:"edits"`
@@ -55,7 +55,7 @@ func (editTool) Execute(ctx context.Context, cwd string, raw json.RawMessage) (m
 			return model.ToolOutput{}, fmt.Errorf("edits[%d] requires UTF-8 replacement text up to 32 MiB", i)
 		}
 	}
-	return mutateFile(ctx, cwd, input.Path, nil, input.Edits)
+	return t.versions.mutateFile(ctx, cwd, input.Path, nil, input.Edits)
 }
 
 func lineFeeds(s string) string {

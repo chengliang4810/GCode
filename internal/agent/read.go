@@ -32,6 +32,7 @@ const (
 )
 
 type readTool struct {
+	versions   *fileVersions
 	openOutput func(context.Context) (io.WriteCloser, string, error)
 }
 
@@ -135,6 +136,9 @@ func (t readTool) Execute(ctx context.Context, cwd string, raw json.RawMessage) 
 		return model.ToolOutput{}, err
 	}
 	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		t.versions.forget(path)
+	}
 	if err != nil {
 		return model.ToolOutput{}, err
 	}
@@ -153,7 +157,8 @@ func (t readTool) Execute(ctx context.Context, cwd string, raw json.RawMessage) 
 	if !info.Mode().IsRegular() {
 		return model.ToolOutput{}, errors.New("read requires a regular file")
 	}
-	reader := bufio.NewReaderSize(file, maxToolBytes+2)
+	digest := sha256.New()
+	reader := bufio.NewReaderSize(io.TeeReader(file, digest), maxToolBytes+2)
 	header, err := reader.Peek(512)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return model.ToolOutput{}, err
@@ -169,9 +174,13 @@ func (t readTool) Execute(ctx context.Context, cwd string, raw json.RawMessage) 
 		return model.ToolOutput{}, errors.New("unsupported binary file; read accepts UTF-8 text or supported images")
 	}
 	selected := boundedOutput{ctx: ctx, openOutput: t.openOutput}
-	result, err := readText(ctx, reader, path, offset, limit, &selected)
+	var page readCoverage
+	result, err := page.readText(ctx, reader, path, offset, limit, &selected)
 	if err = errors.Join(err, selected.Close()); err != nil {
 		return model.ToolOutput{}, err
+	}
+	if info.Size() <= fileMutationLimit {
+		t.versions.record(path, [sha256.Size]byte(digest.Sum(nil)), offset, page.shown, page.total)
 	}
 	result.OutputFile = selected.OutputPath()
 	return result, nil
@@ -185,7 +194,9 @@ func hasImageExtension(path string) bool {
 	return false
 }
 
-func readText(ctx context.Context, r *bufio.Reader, path string, offset, limit int, output *boundedOutput) (model.ToolOutput, error) {
+type readCoverage struct{ shown, total int }
+
+func (page *readCoverage) readText(ctx context.Context, r *bufio.Reader, path string, offset, limit int, output *boundedOutput) (model.ToolOutput, error) {
 	var body strings.Builder
 	digest := sha256.New()
 	var total, shown, fragment, oversized int
@@ -257,6 +268,7 @@ func readText(ctx context.Context, r *bufio.Reader, path string, offset, limit i
 	if offset > total {
 		return model.ToolOutput{}, fmt.Errorf("offset %d exceeds file length (%d lines)", offset, total)
 	}
+	page.shown, page.total = shown, total
 	content := body.String()
 	text := readPage(content, offset, shown, total)
 	if oversized > 0 {

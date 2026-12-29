@@ -36,6 +36,7 @@ func TestDesktopLocalTranscriptEditLineCounts(t *testing.T) {
 			var requests atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls := []model.Call{
+					{ID: "read-lines", Name: "read", Arguments: fmt.Sprintf(`{"path":%q}`, filename)},
 					{ID: "edit-lines", Name: "edit", Arguments: fmt.Sprintf(`{"path":%q,"edits":[{"oldText":"original\n","newText":%q}]}`, filename, content)},
 					{ID: "write-lines", Name: "write", Arguments: `{"path":"new_file.go","content":"first\nsecond\n"}`},
 				}
@@ -122,7 +123,7 @@ func TestDesktopLocalTranscriptEditLineCounts(t *testing.T) {
 					}
 				}
 			}
-			if groupID == "" || summaryID == "" || requests.Load() != 3 {
+			if groupID == "" || summaryID == "" || requests.Load() != 4 {
 				t.Fatalf("missing completed real tools: group=%q requests=%d", groupID, requests.Load())
 			}
 			if edit, write := changes["edit-lines"], changes["write-lines"]; edit == nil || write == nil ||

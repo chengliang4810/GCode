@@ -1,2 +1,2 @@
 - write: Create or overwrite files
-- Use write only for new files or complete rewrites.
+- Use write only for new files or complete rewrites. Use read on the entire file before overwriting it.

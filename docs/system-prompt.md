@@ -11,9 +11,11 @@
 | `read` | 必填 `path`。文本可指定从 1 开始的 `offset` 和正整数 `limit`。支持 UTF-8 和图片。 |
 | `grep` | 必填正则 `pattern`，`path` 可指定文件或目录，默认工作目录。`output_mode` 默认 `files_with_matches`，可选 `content`（行号和匹配内容，`context` 指定上下文行数）或 `count`（每个文件的匹配行数）。可用 `glob`、`type` 限定文件，用 `-i` 忽略大小写、`multiline` 跨行匹配。 |
 | `glob` | 必填路径模式 `pattern`，如 `**/*.go`，可用 `path` 指定搜索目录，也可单独传绝对模式。仅列文件，按修改时间从新到旧返回。 |
-| `write` | 使用 `path`、`content` 创建或覆盖文件，补齐父目录。 |
-| `edit` | 使用 `path`、非空 `edits` 数组。每项含 `oldText`、`newText`。针对同一原文先精确匹配，必要时规范化匹配。任一项缺失、匹配多处或与其他项重叠时整批失败。 |
+| `write` | 使用 `path`、`content` 创建或覆盖文件，补齐父目录。覆盖已有文件前须用 `read` 完整读取，可分多次读完同一版本的全部行。 |
+| `edit` | 先用 `read` 读取相关片段。使用 `path`、非空 `edits` 数组。每项含 `oldText`、`newText`。针对同一原文先精确匹配，必要时规范化匹配。任一项缺失、匹配多处或与其他项重叠时整批失败。 |
 | `shell` | 必填 `command`，可选 `description`、按秒计的 `timeout`、`run_in_background`。每次调用创建独立进程。[后台任务](subagents.md)完成后自动通知主对话。 |
+
+每个会话和子代理独立记录读取的文件版本。`edit` 和 `write` 在写入前检查磁盘内容。版本变化时拒绝写入，须重新读取后再修改。写入成功后只更新当前会话的版本记录。
 
 Windows 宿主依次探测 Git Bash、PowerShell 7 和 Windows PowerShell。按首次探测结果提供对应语法提示，命令执行失败不会换壳重跑。Git Bash 首次执行时在用户主目录按 `.bash_profile`、`.bash_login`、`.profile`、`.bashrc` 的顺序只加载第一份可读的启动脚本（登录配置可自行引入 `.bashrc`），按会话缓存 PATH、函数、别名与 Shell 选项，跳过补全函数、winpty 别名和 rg 覆盖。不批量复制凭据环境变量。后续进程使用 `--noprofile --norc` 加载快照，再读取当轮的 Hook 环境文件。快照缺失会重新生成，释放会话任务资源时删除。PowerShell 使用 `-NoProfile -NonInteractive` 和 UTF-8，不执行 Bash 的 Hook 环境文件。Linux 与 macOS 保持 Bash。工作目录及临时变量不跨命令继承。
 

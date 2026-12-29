@@ -439,7 +439,12 @@ func TestLegionAssaultUsesIndependentWorktrees(t *testing.T) {
 				t.Errorf("missing candidate identity in %q", input)
 				break
 			}
-			if messages[len(messages)-1].(map[string]any)["role"] != "tool" {
+			last := messages[len(messages)-1].(map[string]any)
+			if last["role"] != "tool" {
+				goalResponse(w, model.Chat, "", &model.Call{ID: "read-tracked", Name: "read", Arguments: `{"path":"tracked.txt"}`}, true)
+				return
+			}
+			if last["tool_call_id"] == "read-tracked" {
 				subagentWireCall(w, model.Chat, "write", fmt.Sprintf(`{"path":"tracked.txt","content":%q}`, match[1]))
 				return
 			}

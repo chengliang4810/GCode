@@ -55,7 +55,8 @@ func TestCoreToolsRejectInvalidArguments(t *testing.T) {
 func TestFileToolsCreateReadAndEdit(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "nested", "新建.txt")
-	created, err := (writeTool{}).Execute(t.Context(), root, json.RawMessage(`{"path":"nested/新建.txt","content":"first\nsecond"}`))
+	versions := new(fileVersions)
+	created, err := (writeTool{versions}).Execute(t.Context(), root, json.RawMessage(`{"path":"nested/新建.txt","content":"first\nsecond"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +81,7 @@ func TestFileToolsCreateReadAndEdit(t *testing.T) {
 	if err = errors.Join(err, opened.Close()); err != nil {
 		t.Fatal(err)
 	}
-	edit, err := (editTool{}).Execute(t.Context(), root, json.RawMessage(`{"path":"nested/新建.txt","edits":[{"oldText":"second","newText":"third\nfourth"}]}`))
+	edit, err := (editTool{versions}).Execute(t.Context(), root, json.RawMessage(`{"path":"nested/新建.txt","edits":[{"oldText":"second","newText":"third\nfourth"}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +94,7 @@ func TestFileToolsCreateReadAndEdit(t *testing.T) {
 	if err != nil || os.SameFile(old, now) || old.Mode() != now.Mode() {
 		t.Fatalf("atomic replacement: %v -> %v (%v)", old, now, err)
 	}
-	updated, err := (writeTool{}).Execute(t.Context(), root, json.RawMessage(`{"path":"nested/新建.txt","content":""}`))
+	updated, err := (writeTool{versions}).Execute(t.Context(), root, json.RawMessage(`{"path":"nested/新建.txt","content":""}`))
 	if err != nil || updated.Data.(map[string]any)["type"] != "update" {
 		t.Fatalf("write: %+v %v", updated, err)
 	}
@@ -119,7 +120,7 @@ func TestFileWriteToolsStayInsideWorkingDirectory(t *testing.T) {
 	}
 	paths = append(paths, "hardlink")
 	for _, path := range paths {
-		for _, tool := range []Tool{writeTool{}, editTool{}} {
+		for _, tool := range []Tool{writeTool{new(fileVersions)}, editTool{}} {
 			args := map[string]any{"path": path}
 			if tool.Definition().Name == "write" {
 				args["content"] = "changed"
@@ -135,7 +136,7 @@ func TestFileWriteToolsStayInsideWorkingDirectory(t *testing.T) {
 	if data, err := os.ReadFile(target); err != nil || string(data) != "safe" {
 		t.Fatalf("outside: %q %v", data, err)
 	}
-	if _, err := (writeTool{}).Execute(t.Context(), "", json.RawMessage(`{"path":"file","content":"x"}`)); err == nil {
+	if _, err := (writeTool{new(fileVersions)}).Execute(t.Context(), "", json.RawMessage(`{"path":"file","content":"x"}`)); err == nil {
 		t.Fatal("missing working directory")
 	}
 }
@@ -163,7 +164,8 @@ func TestEditBatchMatchingPreservesUntouchedContent(t *testing.T) {
 			if err := os.WriteFile(path, []byte(test.before), 0600); err != nil {
 				t.Fatal(err)
 			}
-			out, err := (editTool{}).Execute(t.Context(), root, json.RawMessage(`{"path":"file","edits":`+test.edits+`}`))
+			versions := readForMutation(t, root, "file")
+			out, err := (editTool{versions}).Execute(t.Context(), root, json.RawMessage(`{"path":"file","edits":`+test.edits+`}`))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -182,6 +184,7 @@ func TestEditRejectsWholeBatchOnError(t *testing.T) {
 	if err := os.WriteFile(path, []byte(source), 0600); err != nil {
 		t.Fatal(err)
 	}
+	versions := readForMutation(t, root, "file")
 	for _, edits := range []string{
 		`[{"oldText":"alpha","newText":"changed"},{"oldText":"stale","newText":"bad"}]`,
 		`[{"oldText":"alp","newText":"a"},{"oldText":"pha","newText":"b"}]`,
@@ -191,7 +194,7 @@ func TestEditRejectsWholeBatchOnError(t *testing.T) {
 		`[{"oldText":"finish","newText":"\u0000"}]`,
 		`[{"oldText":"finish"}]`,
 	} {
-		_, err := (editTool{}).Execute(t.Context(), root, json.RawMessage(`{"path":"file","edits":`+edits+`}`))
+		_, err := (editTool{versions}).Execute(t.Context(), root, json.RawMessage(`{"path":"file","edits":`+edits+`}`))
 		if err == nil {
 			t.Fatalf("accepted %s", edits)
 		}
@@ -214,9 +217,10 @@ func TestEditSerializesCompetingSessions(t *testing.T) {
 	results := make(chan error, 8)
 	var wg sync.WaitGroup
 	for i := range cap(results) {
+		versions := readForMutation(t, root, "code")
 		wg.Go(func() {
 			raw := fmt.Sprintf(`{"path":"code","edits":[{"oldText":"initial","newText":"result-%d"}]}`, i)
-			_, err := (editTool{}).Execute(t.Context(), root, json.RawMessage(raw))
+			_, err := (editTool{versions}).Execute(t.Context(), root, json.RawMessage(raw))
 			results <- err
 		})
 	}
@@ -278,7 +282,7 @@ func TestFilePatchBoundsPreviewAndPreservesContents(t *testing.T) {
 	dir := t.TempDir()
 	text := strings.Repeat("x\n", 100000)
 	args, _ := json.Marshal(map[string]string{"path": "large.txt", "content": text})
-	output, err := (writeTool{}).Execute(t.Context(), dir, args)
+	output, err := (writeTool{new(fileVersions)}).Execute(t.Context(), dir, args)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -24,7 +24,7 @@ const fileMutationLimit = 32 << 20
 // Two sessions may edit the same file. Hold the same lock from read through rename.
 var fileMutationLocks [128]sync.Mutex
 
-type writeTool struct{}
+type writeTool struct{ versions *fileVersions }
 
 func (writeTool) Definition() model.Tool {
 	return toolDefinition("write", "Create or overwrite a file in the workspace, including missing directories.", map[string]any{
@@ -35,7 +35,7 @@ func (writeTool) Definition() model.Tool {
 
 func (writeTool) Concurrent() bool { return false }
 
-func (writeTool) Execute(ctx context.Context, cwd string, raw json.RawMessage) (model.ToolOutput, error) {
+func (t writeTool) Execute(ctx context.Context, cwd string, raw json.RawMessage) (model.ToolOutput, error) {
 	var args struct {
 		Path    string  `json:"path"`
 		Content *string `json:"content"`
@@ -49,10 +49,10 @@ func (writeTool) Execute(ctx context.Context, cwd string, raw json.RawMessage) (
 	if len(*args.Content) > fileMutationLimit || strings.IndexByte(*args.Content, 0) >= 0 {
 		return model.ToolOutput{}, errors.New("content must be UTF-8 text up to 32 MiB")
 	}
-	return mutateFile(ctx, cwd, args.Path, args.Content, nil)
+	return t.versions.mutateFile(ctx, cwd, args.Path, args.Content, nil)
 }
 
-func mutateFile(ctx context.Context, cwd, path string, write *string, edits []textEdit) (model.ToolOutput, error) {
+func (v *fileVersions) mutateFile(ctx context.Context, cwd, path string, write *string, edits []textEdit) (model.ToolOutput, error) {
 	if err := ctx.Err(); err != nil {
 		return model.ToolOutput{}, err
 	}
@@ -71,10 +71,7 @@ func mutateFile(ctx context.Context, cwd, path string, write *string, edits []te
 	if err != nil || rel == "." || !filepath.IsLocal(rel) || runtime.GOOS == "windows" && strings.Contains(rel, ":") {
 		return model.ToolOutput{}, fmt.Errorf("%s is outside the session working directory", path)
 	}
-	key := target
-	if runtime.GOOS == "windows" {
-		key = strings.ToLower(key)
-	}
+	key := versionKey(target)
 	lock := &fileMutationLocks[crc32.ChecksumIEEE([]byte(key))%uint32(len(fileMutationLocks))]
 	lock.Lock()
 	defer lock.Unlock()
@@ -101,6 +98,10 @@ func mutateFile(ctx context.Context, cwd, path string, write *string, edits []te
 	if err != nil {
 		return model.ToolOutput{}, err
 	}
+	full, err := v.check(key, info != nil, original, write != nil)
+	if err != nil {
+		return model.ToolOutput{}, err
+	}
 	var updated string
 	var hunks []map[string]any
 	if write != nil {
@@ -123,6 +124,7 @@ func mutateFile(ctx context.Context, cwd, path string, write *string, edits []te
 			return model.ToolOutput{}, err
 		}
 	}
+	v.updated(key, updated, full)
 	kind := "update"
 	var previous any = original
 	if info == nil {

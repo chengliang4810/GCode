@@ -36,6 +36,7 @@ const (
 )
 
 type BackgroundTasks struct {
+	versions      fileVersions
 	closeOnce     sync.Once
 	shell         ShellRuntime
 	snapshot      bashSnapshot
@@ -98,7 +99,7 @@ func (r *BackgroundTasks) Tools(envFile string) []Tool {
 		env["GCODE_SESSION_ENV_FILE"] = envFile
 	}
 	return []Tool{
-		readTool{openOutput: r.openOutput}, writeTool{}, editTool{},
+		readTool{versions: &r.versions, openOutput: r.openOutput}, writeTool{&r.versions}, editTool{&r.versions},
 		searchTool{name: "grep", openOutput: r.openOutput}, searchTool{name: "glob", openOutput: r.openOutput},
 		shellTool{owner: r, env: env},
 		webSearchTool{endpoint: webSearchEndpoint}, webFetchTool{},

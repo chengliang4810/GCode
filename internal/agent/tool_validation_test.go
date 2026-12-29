@@ -53,7 +53,7 @@ func TestToolSchemaRequiresBooleanBackground(t *testing.T) {
 
 func TestToolSchemaRejectsHookRewrittenType(t *testing.T) {
 	dir := t.TempDir()
-	_, err := ExecuteHookedTool(t.Context(), writeTool{}, dir, json.RawMessage(`{"path":"result","content":"ok"}`),
+	_, err := ExecuteHookedTool(t.Context(), writeTool{new(fileVersions)}, dir, json.RawMessage(`{"path":"result","content":"ok"}`),
 		func(context.Context, HookInput) (HookResult, error) {
 			return HookResult{UpdatedInput: json.RawMessage(`{"path":"result","content":false}`)}, nil
 		}, "call")

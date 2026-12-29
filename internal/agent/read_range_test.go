@@ -61,11 +61,12 @@ func TestReadAndEditResolveExistingSpellingsOnly(t *testing.T) {
 			t.Fatalf("%q=%q %v", requested, got.Text, err)
 		}
 		args, _ := json.Marshal(map[string]any{"path": requested, "edits": []map[string]string{{"oldText": "existing", "newText": "edited"}}})
-		if _, err = (editTool{}).Execute(t.Context(), root, args); err != nil {
+		versions := readForMutation(t, root, requested)
+		if _, err = (editTool{versions}).Execute(t.Context(), root, args); err != nil {
 			t.Fatal(err)
 		}
 		args, _ = json.Marshal(map[string]string{"path": requested, "content": "new"})
-		if _, err = (writeTool{}).Execute(t.Context(), root, args); err != nil {
+		if _, err = (writeTool{versions}).Execute(t.Context(), root, args); err != nil {
 			t.Fatal(err)
 		}
 		if data, err := os.ReadFile(path); err != nil || string(data) != "edited" {
@@ -144,7 +145,7 @@ func BenchmarkReadLogPage(b *testing.B) {
 	b.SetBytes(int64(len(log)))
 	for b.Loop() {
 		r := bufio.NewReaderSize(strings.NewReader(log), maxToolBytes+2)
-		result, err := readText(b.Context(), r, "log", 1, 100, &boundedOutput{})
+		result, err := new(readCoverage).readText(b.Context(), r, "log", 1, 100, &boundedOutput{})
 		if err != nil || !strings.Contains(result.Text, "1-100 of 500001") {
 			b.Fatalf("bad page: %v %s", err, result.Text)
 		}
@@ -154,7 +155,7 @@ func BenchmarkReadLogPage(b *testing.B) {
 func TestReadPageCountsRemainingLinesAcrossBuffers(t *testing.T) {
 	for _, tail := range []string{"", "\n", "last", strings.Repeat("中文\r\n", 20000), strings.Repeat("x", maxToolBytes*3) + "\nend"} {
 		r := bufio.NewReaderSize(strings.NewReader("skip\npage\n"+tail), maxToolBytes+2)
-		result, err := readText(t.Context(), r, "log", 2, 1, &boundedOutput{})
+		result, err := new(readCoverage).readText(t.Context(), r, "log", 2, 1, &boundedOutput{})
 		want := readPage("page", 2, 1, 3+strings.Count(tail, "\n"))
 		if err != nil || result.Text != want {
 			t.Fatalf("tail length=%d got %q, %v want %q", len(tail), result.Text, err, want)
@@ -192,7 +193,7 @@ func TestReadFullPageKeepsAllLinesAndUnannotatedOutput(t *testing.T) {
 
 func TestReadDeduplicatesIdenticalStreamsOnly(t *testing.T) {
 	dir := t.TempDir()
-	reader := readTool{openOutput: func(context.Context) (io.WriteCloser, string, error) {
+	reader := readTool{versions: new(fileVersions), openOutput: func(context.Context) (io.WriteCloser, string, error) {
 		f, err := os.CreateTemp(dir, "page-")
 		if err != nil {
 			return nil, "", err

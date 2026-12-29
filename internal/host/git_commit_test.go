@@ -106,7 +106,11 @@ exit 1
 	}
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if calls.Add(1) == 1 {
+		switch calls.Add(1) {
+		case 1:
+			goalResponse(w, model.Chat, "", &model.Call{ID: "read-draft", Name: "read", Arguments: `{"path":"draft"}`}, true)
+			return
+		case 2:
 			subagentWireCall(w, model.Chat, "write", `{"path":"draft","content":"from session"}`)
 			return
 		}

@@ -17,7 +17,7 @@ func TestBrowserFailureStopsOnlyLaterBrowserActionsInBatch(t *testing.T) {
 		return nil
 	}}
 	// A detached browser leaves the model's requested tools unavailable.
-	tools := map[string]Tool{"write": writeTool{}, "read": readTool{}}
+	tools := map[string]Tool{"write": writeTool{new(fileVersions)}, "read": readTool{versions: new(fileVersions)}}
 	calls := []model.Call{
 		{ID: "open", Name: "browser_open", Arguments: "{}"},
 		{ID: "click", Name: "browser_click", Arguments: "{}"},

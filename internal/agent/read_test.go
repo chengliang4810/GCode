@@ -296,7 +296,7 @@ func TestReadImageCancellationWhileWaitingForDecoder(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
 	raw, _ := json.Marshal(map[string]any{"path": path})
-	output, err := (readTool{}).Execute(ctx, root, raw)
+	output, err := (readTool{versions: new(fileVersions)}).Execute(ctx, root, raw)
 	if err != context.DeadlineExceeded || len(output.Images) != 0 {
 		t.Fatalf("decoder wait ignored cancellation: %+v %v", output, err)
 	}
@@ -308,7 +308,7 @@ func executeRead(t *testing.T, cwd string, args map[string]any) (model.ToolOutpu
 	if err != nil {
 		t.Fatal(err)
 	}
-	return (readTool{}).Execute(context.Background(), cwd, raw)
+	return (readTool{versions: new(fileVersions)}).Execute(context.Background(), cwd, raw)
 }
 
 func decodeReadImage(t *testing.T, result model.Image) image.Image {
