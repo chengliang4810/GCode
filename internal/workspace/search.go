@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+	"weak"
 
 	"gcode/internal/contracts"
 	"gcode/internal/processutil"
@@ -29,35 +30,44 @@ const (
 	workspaceSearchTimeout   = 2 * time.Second
 )
 
-type workspaceSearchFile struct {
-	contracts.FileSearchMatch
-	project string
-}
-
 type SearchIndex struct {
 	revision uint64
-	files    []workspaceSearchFile
+	files    []contracts.File
 	roots    map[string]string
 }
 
-func IndexFiles(state *contracts.Snapshot, request contracts.WorkspaceSearchRequest) SearchIndex {
-	roots := make(map[string]string, len(state.Projects))
-	for _, p := range state.Projects {
-		roots[p.ID] = p.Path
-	}
-	files := make([]workspaceSearchFile, 0, len(state.Files))
-	for i := range state.Files {
-		f := &state.Files[i]
-		if request.ProjectID != "" && f.ProjectID != request.ProjectID {
-			continue
-		}
-		if !request.IncludeHidden && strings.HasPrefix(f.Name, ".") {
-			continue
-		}
-		files = append(files, workspaceSearchFile{FileSearchMatch: contracts.FileSearchMatch{FileID: f.ID, Path: f.Path, Kind: f.Kind}, project: f.ProjectID})
-	}
+// Keep only bounds for the last project, without retaining an obsolete file
+// list. Linked files may be interleaved, so still check every ID in the range.
+type projectSearchRange struct {
+	list             weak.Pointer[contracts.File]
+	size, start, end int
+}
 
-	return SearchIndex{revision: state.Revision, files: files, roots: roots}
+func (e *Files) searchBounds(files []contracts.File, project string) (int, int) {
+	if project != "" && len(files) > 0 {
+		r := e.searchRange.Load()
+		if r != nil && r.size == len(files) && r.list.Value() == &files[0] && files[r.start].ProjectID == project {
+			return r.start, r.end
+		}
+	}
+	return 0, len(files)
+}
+
+func namesOnly(request contracts.WorkspaceSearchRequest) bool {
+	return request.NamesOnly || request.Query == "" || strings.ContainsAny(request.Query, "\n\x00")
+}
+
+// IndexFiles borrows the host's copy-on-write file list. Project records can
+// change in place, so capture their roots before releasing the state lock.
+func IndexFiles(state *contracts.Snapshot, request contracts.WorkspaceSearchRequest) SearchIndex {
+	index := SearchIndex{revision: state.Revision, files: state.Files}
+	if !namesOnly(request) {
+		index.roots = make(map[string]string, len(state.Projects))
+		for _, p := range state.Projects {
+			index.roots[p.ID] = p.Path
+		}
+	}
+	return index
 }
 
 func (e *Files) Search(ctx context.Context, index SearchIndex, request contracts.WorkspaceSearchRequest) (contracts.WorkspaceSearchResult, error) {
@@ -77,30 +87,49 @@ func (e *Files) search(ctx context.Context, index SearchIndex, request contracts
 
 	result := contracts.WorkspaceSearchResult{Revision: index.revision}
 	files, roots := index.files, index.roots
-
 	query := strings.ToLower(request.Query)
-	namesOnly := request.NamesOnly || query == "" || strings.ContainsAny(query, "\n\x00")
-	eligible := files[:0]
-	for _, file := range files {
+	onlyNames := namesOnly(request)
+	var eligible []*contracts.File
+	lo, hi := e.searchBounds(files, request.ProjectID)
+	first, end := hi, lo
+	for i := lo; i < hi; i++ {
 		if err := ctx.Err(); err != nil {
 			return result, err
 		}
-		if !request.IncludeHidden && hiddenWorkspacePath(file.Path) {
+		file := &files[i]
+		if request.ProjectID != "" && file.ProjectID != request.ProjectID {
 			continue
 		}
-		if strings.Contains(strings.ToLower(file.Path), query) {
-			if len(result.Files) < request.FileLimit {
-				result.Files = append(result.Files, file.FileSearchMatch)
-			} else {
-				result.Truncated = true
-				if namesOnly {
-					break
-				}
-			}
+		first = min(first, i)
+		end = i + 1
+		match := strings.Contains(strings.ToLower(file.Path), query)
+		if onlyNames && !match {
+			continue
 		}
-		if !namesOnly && file.Kind != "directory" && roots[file.project] != "" {
+		if !request.IncludeHidden && (strings.HasPrefix(file.Name, ".") || hiddenWorkspacePath(file.Path)) {
+			continue
+		}
+		if !onlyNames && file.Kind != "directory" && roots[file.ProjectID] != "" {
 			eligible = append(eligible, file)
 		}
+		if !match {
+			continue
+		}
+		if len(result.Files) == request.FileLimit {
+			result.Truncated = true
+			if onlyNames {
+				end = hi // The unvisited suffix may contain more files from this project.
+				break
+			}
+			continue
+		}
+		if result.Files == nil {
+			result.Files = make([]contracts.FileSearchMatch, 0, min(request.FileLimit, hi-lo, 200))
+		}
+		result.Files = append(result.Files, contracts.FileSearchMatch{FileID: file.ID, Path: file.Path, Kind: file.Kind})
+	}
+	if request.ProjectID != "" && first < end && (first != lo || end != hi) {
+		e.searchRange.Store(&projectSearchRange{list: weak.Make(&files[0]), size: len(files), start: first, end: end})
 	}
 	if len(eligible) == 0 {
 		return result, nil
@@ -124,7 +153,7 @@ func (e *Files) search(ctx context.Context, index SearchIndex, request contracts
 
 type workspaceSearchSpan struct{ index, end int }
 
-func (e *Files) searchIndexedText(ctx context.Context, request contracts.WorkspaceSearchRequest, files []workspaceSearchFile, roots map[string]string, byteBudget int64, result *contracts.WorkspaceSearchResult) error {
+func (e *Files) searchIndexedText(ctx context.Context, request contracts.WorkspaceSearchRequest, files []*contracts.File, roots map[string]string, byteBudget int64, result *contracts.WorkspaceSearchResult) error {
 	executable, err := ripgrep.Path()
 	if err != nil {
 		return err
@@ -184,7 +213,7 @@ func (e *Files) searchIndexedText(ctx context.Context, request contracts.Workspa
 	return feed.err
 }
 
-func (e *Files) streamSearchFiles(ctx context.Context, input io.Writer, spans chan<- workspaceSearchSpan, files []workspaceSearchFile, roots map[string]string, budget int64) (bool, error) {
+func (e *Files) streamSearchFiles(ctx context.Context, input io.Writer, spans chan<- workspaceSearchSpan, files []*contracts.File, roots map[string]string, budget int64) (bool, error) {
 	const batchSize = 4
 	credentials := e.credentialFiles()
 	opened := map[string]*os.Root{}
@@ -214,10 +243,10 @@ func (e *Files) streamSearchFiles(ctx context.Context, input io.Writer, spans ch
 		var sizes [batchSize]int64
 		var group sync.WaitGroup
 		for index, file := range files[start:min(start+batchSize, len(files))] {
-			root, ok := opened[file.project]
+			root, ok := opened[file.ProjectID]
 			if !ok {
-				root, _ = os.OpenRoot(roots[file.project])
-				opened[file.project] = root
+				root, _ = os.OpenRoot(roots[file.ProjectID])
+				opened[file.ProjectID] = root
 			}
 			name := filepath.FromSlash(file.Path)
 			if root == nil || !filepath.IsLocal(name) || runtime.GOOS == "windows" && strings.Contains(name, ":") {
@@ -259,7 +288,7 @@ func (e *Files) streamSearchFiles(ctx context.Context, input io.Writer, spans ch
 	return truncated, nil
 }
 
-func collectSearchMatches(ctx context.Context, output io.Reader, spans <-chan workspaceSearchSpan, files []workspaceSearchFile, request contracts.WorkspaceSearchRequest, result *contracts.WorkspaceSearchResult) error {
+func collectSearchMatches(ctx context.Context, output io.Reader, spans <-chan workspaceSearchSpan, files []*contracts.File, request contracts.WorkspaceSearchRequest, result *contracts.WorkspaceSearchResult) error {
 	scanner := bufio.NewScanner(output)
 	scanner.Buffer(make([]byte, 32<<10), workspaceSearchFileBytes+64)
 	// Preserve CR bytes in the original line, including a match on the CR itself.
@@ -306,7 +335,7 @@ func collectSearchMatches(ctx context.Context, output io.Reader, spans <-chan wo
 			end += width
 		}
 		file := files[span.index]
-		result.Content = append(result.Content, contracts.ContentSearchMatch{FileID: file.FileID, Path: file.Path, Line: line - startLine, Column: column, Text: string(text), Ranges: []contracts.MatchRange{{Start: column, End: end}}})
+		result.Content = append(result.Content, contracts.ContentSearchMatch{FileID: file.ID, Path: file.Path, Line: line - startLine, Column: column, Text: string(text), Ranges: []contracts.MatchRange{{Start: column, End: end}}})
 		matches++
 		if len(result.Content) >= request.ContentLimit {
 			break
