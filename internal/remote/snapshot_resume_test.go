@@ -244,3 +244,76 @@ func TestSnapshotResumeRejectsUnconfirmedFrame(t *testing.T) {
 		}
 	}
 }
+
+func TestSnapshotResumeInterruptedInitialTransfer(t *testing.T) {
+	const id = "session00007"
+	data := domainData()
+	text := strings.Repeat("a", partBytes+1)
+	data.Messages[id][0].Blocks[0].Text = text
+	fixture := serveTestHost(t, openSnapshotHost(t, data))
+	var attempts atomic.Int32
+	edited := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/events" {
+			n := attempts.Add(1)
+			if n == 3 {
+				select {
+				case <-edited:
+				case <-r.Context().Done():
+					return
+				}
+			}
+			if n <= 2 {
+				if r.Header.Get("Last-Event-ID") != "" || r.Header.Get(snapshotTagHeader) != "want" {
+					t.Error("incomplete initial snapshot was advertised")
+				}
+				if n == 1 {
+					w = &interruptProjection{ResponseWriter: w}
+				}
+			}
+		}
+		fixture.handler.ServeHTTP(w, r)
+	}))
+	defer server.Close()
+	client, err := NewClient(server.URL, fixture.tokens[hostauth.Read])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	client.http.Transport.(*http.Transport).DisableCompression = true
+	events, err := client.Subscribe(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := streamEvents(t, events)
+	if next().Kind != contracts.EventConnectionDisconnected || next().Kind != contracts.EventConnectionConnected {
+		t.Fatal("expected a single recovery after the partial transfer")
+	}
+	full := next()
+	if full.Snapshot == nil || len(full.Snapshot.Messages[id]) != 1 || full.Snapshot.Messages[id][0].Blocks[0].Text != text {
+		t.Fatal("initial snapshot not restored in full")
+	}
+	server.CloseClientConnections()
+	if next().Kind != contracts.EventConnectionDisconnected {
+		t.Fatal("expected offline")
+	}
+	title := "changed offline"
+	if err := fixture.core.UpdateSession(t.Context(), contracts.UpdateSession{ID: id, Title: &title}); err != nil {
+		t.Fatal(err)
+	}
+	close(edited)
+	if next().Kind != contracts.EventConnectionConnected {
+		t.Fatal("missing reconnect")
+	}
+	for {
+		f := next()
+		if f.Snapshot == nil {
+			continue
+		}
+		i := f.Snapshot.SessionIndex(id)
+		if i < 0 || f.Snapshot.Sessions[i].Title != title || len(f.Snapshot.Messages[id]) != 1 || f.Snapshot.Messages[id][0].Blocks[0].Text != text {
+			t.Fatal("reused stale snapshot after an offline edit")
+		}
+		break
+	}
+}
