@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"gcode/internal/contracts"
 	"gcode/internal/model"
 )
 
@@ -17,19 +18,16 @@ func encodeRows(t *testing.T, rows ...Node) []json.RawMessage {
 	}
 	out := make([]json.RawMessage, len(rows))
 	for i, row := range rows {
-		data, err := json.Marshal(row)
+		data, err := json.Marshal(contracts.Message{
+			ID: row.ID, Role: row.Role, CreatedAt: row.CreatedAt,
+			Blocks: []contracts.Block{{Kind: "text", Text: row.Text}},
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
 		out[i] = data
 	}
 	return out
-}
-
-func decodeNode(raw json.RawMessage) (Node, error) {
-	var node Node
-	err := json.Unmarshal(raw, &node)
-	return node, err
 }
 
 func encodeHistory(t *testing.T, nodes ...Node) []json.RawMessage {
@@ -79,7 +77,7 @@ func TestJournalSelectionAndMutableLeaves(t *testing.T) {
 	if doc.Header.ParentSession != "source" || doc.Header.ParentEntry != "base" || doc.Header.CWD != "workspace" {
 		t.Fatal("missing fork identity")
 	}
-	view, anchors, err := doc.View(decodeNode)
+	view, anchors, err := doc.View(t.Context())
 	if err != nil || view.LeafID != "c" || anchors["a"].Count != 1 || anchors["b"].Head != first.Head {
 		t.Fatal("batch entries lost their positions", view, anchors, err)
 	}
@@ -96,7 +94,7 @@ func TestJournalSelectionAndMutableLeaves(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	view, anchors, err = doc.View(decodeNode)
+	view, anchors, err = doc.View(t.Context())
 	if err != nil || view.LeafID != "c" || len(view.Nodes) != 4 || view.Nodes[3].Text != d.Text || view.Nodes[3].ParentID != "a" || anchors["d"].Head != left.Head {
 		t.Fatalf("branch view = %+v, anchors = %+v, error %v", view, anchors, err)
 	}
@@ -199,8 +197,8 @@ func TestJournalStreamedMessageDeltas(t *testing.T) {
 		if err != nil || len(rows[Message]) != 1 || !bytes.Equal(rows[Message][0], encodeRows(t, row)[0]) {
 			t.Fatal("message delta did not reproduce its bytes", err)
 		}
-		view, _, err := doc.View(decodeNode)
-		if err != nil || len(view.Nodes) != 1 || view.Nodes[0].Text != text {
+		view, _, err := doc.View(t.Context())
+		if err != nil || len(view.Nodes) != 1 || view.Nodes[0].Text != strings.Join(strings.Fields(string([]rune(text)[:120])+"…"), " ") {
 			t.Fatal("streamed view differs", err)
 		}
 		rev = next
