@@ -15,6 +15,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.*
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 // Leave the leading half to the page gesture. A swipe never executes an action.
@@ -74,5 +75,30 @@ internal fun SwipeActions(
             }
         }
         Box(Modifier.offset { IntOffset(current.value.roundToInt(), 0) }) { content() }
+    }
+}
+
+@Composable
+internal fun projectSwipe(id: String, enabled: Boolean, switch: (Boolean) -> Unit): Modifier {
+    val onSwipe by rememberUpdatedState(switch)
+    if (!enabled) return Modifier
+    return Modifier.pointerInput(id) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val edge = 24.dp.toPx()
+            if (down.position.x !in edge..(size.width - edge)) return@awaitEachGesture
+            val slop = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ ->
+                val delta = change.position - down.position
+                if (abs(delta.x) > 1.5f * abs(delta.y)) change.consume()
+            } ?: return@awaitEachGesture
+            var delta = slop.position - down.position
+            val ended = horizontalDrag(slop.id) { change ->
+                delta = change.position - down.position
+                change.consume()
+            }
+            if (ended && abs(delta.x) >= 64.dp.toPx() && abs(delta.x) > 1.5f * abs(delta.y)) {
+                onSwipe(delta.x < 0)
+            }
+        }
     }
 }

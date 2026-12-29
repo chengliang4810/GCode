@@ -40,7 +40,7 @@ func IsPairingQR(raw string) bool {
 	return err == nil && strings.HasPrefix(target.Origin, "https://") && (!target.Relay || strings.HasPrefix(target.RelayURL, "wss://"))
 }
 
-func Connect(address, code, password, saved string) (*Client, error) {
+func Connect(address, code, password, deviceName, saved string) (*Client, error) {
 	auth := credential{Address: strings.TrimSpace(address), Password: password}
 	if saved != "" {
 		if json.Unmarshal([]byte(saved), &auth) != nil || auth.Token == "" {
@@ -67,7 +67,7 @@ func Connect(address, code, password, saved string) (*Client, error) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		defer cancel()
-		paired, err := relaydial.Pair(ctx, target, strings.TrimSpace(code), "GCode Mobile")
+		paired, err := relaydial.Pair(ctx, target, strings.TrimSpace(code), deviceName)
 		// Native bindings retain the error text, not the Go error chain.
 		if errors.Is(err, remote.ErrPairingCode) {
 			return nil, remote.ErrPairingCode
@@ -87,6 +87,7 @@ func Connect(address, code, password, saved string) (*Client, error) {
 
 // Credential must only be written to the platform's protected credential store.
 func (c *Client) Credential() string { b, _ := json.Marshal(c.auth); return string(b) }
+func (c *Client) DeviceID() string   { return c.client.DeviceID() }
 func (c *Client) Close()             { c.cancel(); _ = c.client.Close() }
 
 // NetworkChanged is called when the phone switches its default route.
@@ -130,6 +131,8 @@ type workAgent struct {
 	ReadOnly  bool
 }
 type item struct {
+	VisualRef                        string `json:",omitempty"`
+	VisualHeight                     int    `json:",omitempty"`
 	Browser                          bool   `json:",omitempty"`
 	Activity                         []item `json:",omitempty"`
 	Glyph, Status, Caption, Duration string `json:",omitempty"`
@@ -334,6 +337,8 @@ func (v *view) appendMessages(messages []contracts.Message, compact, autoExpand 
 						pages = append(pages, page.Question)
 					}
 					out.Text = strings.Join(pages, "\n")
+				case b.Kind == "html-render" && b.Attachment != nil:
+					out.Role, out.VisualRef, out.VisualHeight = "html-render", b.Attachment.AssetRef, b.Attachment.Height
 				case b.Attachment != nil:
 					out.Role = "attachment"
 					out.Text = b.Attachment.Name

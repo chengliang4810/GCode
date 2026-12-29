@@ -285,7 +285,7 @@ private fun History(host:Client,id:String){
         }catch(e:Exception){error=e.message.orEmpty()}finally{loading=false}
     }
     LazyColumn(verticalArrangement=Arrangement.spacedBy(12.dp)){
-        items(rows){ MessageContent(it) }
+        items(rows){ MessageContent(host, it) }
         item {
             when {
                 loading -> CircularProgressIndicator()

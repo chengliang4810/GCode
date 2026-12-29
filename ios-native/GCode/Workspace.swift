@@ -200,7 +200,7 @@ struct MessageHistory: View {
     @State private var loading = true
     var body: some View {
         List {
-            ForEach(rows) { message in MessageContent(item: message).textSelection(.enabled) }
+            ForEach(rows) { message in MessageContent(client: client, item: message).textSelection(.enabled) }
             if loading { ProgressView() }
             else if !failure.isEmpty { Text(failure) }
             else if !next.isEmpty { Button("下一页") { cursor = next } }
@@ -400,13 +400,18 @@ struct QueueCard: View {
 }
 
 struct MessageContent: View {
+    let client: HostkitClient
     let item: Message
     @Environment(\.computerBrowser) private var browser
     var body: some View {
         switch item.Role {
+        case "html-render":
+            if let ref = item.VisualRef {
+                ConversationVisual(client: client, ref: ref, title: item.Text, initialHeight: item.VisualHeight ?? 360)
+            }
         case "activity":
             ActivityDisclosure(automaticallyExpanded: item.Expanded == true) {
-                ForEach(item.Activity ?? []) { step in MessageContent(item: step) }
+                ForEach(item.Activity ?? []) { step in MessageContent(client: client, item: step) }
             } label: { Text(verbatim: item.Text) }
         case "user": LinkedText(item.Text)
         case "reasoning": Label(item.Text, systemImage: "brain").foregroundStyle(.secondary)

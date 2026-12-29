@@ -25,6 +25,18 @@ internal fun JSONObject.catalog(project: String): ModelCatalog {
 }
 
 internal fun List<JSONObject>.mainThreads() = filter { it.optBoolean("TopLevel") }
+    .sortedByDescending { it.optBoolean("Pinned") }
+
+internal fun List<JSONObject>.swipeTarget(id: String, project: String, left: Boolean): String? {
+    if (project.isEmpty()) return null
+    val ids = filter { it.optString("Project") == project && !it.optBoolean("Archived") }
+        .map { it.getString("ID") }
+    if (id.isEmpty()) return if (left) null else ids.firstOrNull()
+    val index = ids.indexOf(id)
+    if (index < 0) return null
+    if (left && index == 0) return ""
+    return ids.getOrNull(if (left) index - 1 else index + 1)
+}
 
 internal fun JSONObject.answerTargets(id: String) =
     if (id.isNotEmpty() && optString("SessionID") == id) rows("AnswerTargets") else emptyList()

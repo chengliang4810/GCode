@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.graphics.graphicsLayer
+import android.os.Build
 import android.os.Bundle
 import androidx.compose.ui.layout.layoutId
 import android.provider.OpenableColumns
@@ -116,7 +117,7 @@ private fun GCode(link: String) {
             try {
                 val host = withContext(Dispatchers.IO) {
                     val saved=if(account==null)"" else requireNotNull(Keychain.get(account)){"设备凭据不可用，请重新扫码"}
-                    Hostkit.connect(target, submittedCode, relayPassword, saved).also {
+                    Hostkit.connect(target, submittedCode, relayPassword, Build.MODEL, saved).also {
                         try {
                             val key=account?:Computers.save(it.credential(),target)
                             Computers.select(key)
@@ -148,7 +149,8 @@ private fun GCode(link: String) {
         }, onCancel={scanning=false})
         return
     }
-    val currentTab = remember(client) { mutableStateOf(HostTab.Chat) }
+    val desktop = rememberSaveable { mutableStateOf<String?>(null) }
+    val currentTab = remember(client) { mutableStateOf(if (desktop.value == Computers.active) HostTab.Me else HostTab.Chat) }
     val grouped = currentTab.value == HostTab.Me
     Surface(color = if (grouped) Theme.Surface.grouped else MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal=if (grouped) 0.dp else 14.dp),
@@ -250,7 +252,7 @@ private fun GCode(link: String) {
                     }
                 }
                 key(host){
-                    Conversations(host,currentTab,computers,{pc->
+                    Conversations(host,currentTab,desktop,computers,{pc->
                         if(!busy){
                             client=null
                             if(pc!=null)connect(pc.key)
@@ -269,12 +271,20 @@ private fun GCode(link: String) {
 
 // A restored session draft must keep the submission that owns its attachment and receipt.
 internal class ChatDraft<T> {
+    val project = mutableStateOf("")
+    val model = mutableStateOf("")
     val text = mutableStateOf("")
     val followUp = mutableStateOf(false)
     val file = mutableStateOf<Pair<String, ByteArray>?>(null)
     val readingFile = mutableStateOf(false)
     val unconfirmed = mutableStateOf<PreparedSend<T>?>(null)
     val hasInput get() = text.value.isNotBlank() || file.value != null
+
+    fun selectProject(id: String) {
+        if (project.value == id) return
+        project.value = id
+        model.value = ""
+    }
 
     fun save(session: String, drafts: MutableMap<String, ChatDraft<T>>) {
         if (session.isEmpty()) return
@@ -287,8 +297,8 @@ internal class ChatDraft<T> {
 }
 
 @Composable
-private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<HostTab>, computers:List<Computer>,switch:(Computer?)->Unit, forget: () -> Unit) {
-    var desktop by remember { mutableStateOf(false) }
+private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<HostTab>, desktop: MutableState<String?>,
+    computers:List<Computer>,switch:(Computer?)->Unit, forget: () -> Unit) {
     var selected by remember { mutableStateOf<String?>(null) }
     var snapshot by remember { mutableStateOf(JSONObject()) }
     var work by remember { mutableStateOf(false) }
@@ -303,7 +313,10 @@ private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<Hos
     val conversation = workSession ?: selected
     val activeSession = answering ?: conversation
     val drafts = remember { mutableStateMapOf<String, ChatDraft<Submission>>() }
-    val page = remember(conversation) { drafts[conversation.orEmpty()] ?: ChatDraft<Submission>() }
+    val projectDraft = remember(selected == null) { ChatDraft<Submission>() }
+    val page = remember(conversation) {
+        if (conversation == "") projectDraft else drafts[conversation.orEmpty()] ?: ChatDraft<Submission>()
+    }
     val currentPage by rememberUpdatedState(page)
     val id = activeSession.orEmpty()
     val sessions = remember(snapshot) { snapshot.rows("Sessions") }
@@ -329,8 +342,8 @@ private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<Hos
         }
     }
     val draftID = conversation.orEmpty()
-    var project by remember(page) { mutableStateOf("") }
-    var model by remember(page, project) { mutableStateOf("") }
+    val project by page.project
+    var model by page.model
     val catalog = remember(snapshot, project) { snapshot.catalog(project) }
     var draft by page.text
     var followUp by page.followUp
@@ -363,8 +376,8 @@ private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<Hos
             else -> selected = null
         }
     }
-    if (desktop) {
-        RemoteDesktop(host) { desktop = false }
+    if (desktop.value == Computers.active) {
+        RemoteDesktop(host) { desktop.value = null }
         return
     }
     BackHandler(tab != HostTab.Chat || selected != null) {
@@ -391,7 +404,8 @@ private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<Hos
                         })
                 }
             } else {
-                SettingsView(snapshot.optBoolean("Peer"), offline, computers, switch, { desktop = true }, forget, { work = true })
+                SettingsView(snapshot.optBoolean("Peer"), offline, remember(host) { host.deviceID() },
+                    computers, switch, { desktop.value = Computers.active }, forget, { work = true })
             }
             return@Column
         }
@@ -466,8 +480,16 @@ private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<Hos
                 list.scrollToItem(messages.lastIndex, 1000000)
             }
         }
+        val swipe = projectSwipe(id, workSession == null && answering == null && !busy && !readingFile) { left ->
+            val scope = session?.optString("Project") ?: project
+            val target = threads.swipeTarget(id, scope, left)
+            if (target != null) {
+                if (target.isEmpty()) projectDraft.selectProject(scope)
+                selected = target
+            }
+        }
         if (messages.isEmpty() && (id.isEmpty() || snapshot.optString("SessionID") == id)) {
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().then(swipe), contentAlignment = Alignment.Center) {
                 if (maxHeight >= 80.dp) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Image(androidx.compose.ui.res.painterResource(R.drawable.gcode), null, Modifier.size(36.dp))
@@ -475,7 +497,7 @@ private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<Hos
                     }
                 }
             }
-        } else Box(Modifier.weight(1f).fillMaxWidth()) {
+        } else Box(Modifier.weight(1f).fillMaxWidth().then(swipe)) {
             LazyColumn(Modifier.fillMaxSize().touchRipple().sendRipple(ripple), state = list, verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap)) {
             items(messages, key = { it.getString("ID") }) { msg ->
                 if(msg.optString("Role")=="queue"){
@@ -489,7 +511,7 @@ private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<Hos
                             modifier = Modifier.fillMaxWidth(.85f).wrapContentWidth(Alignment.End),
                             shape = RoundedCornerShape(Theme.Radius.bubble), color = Theme.Bubble.user,
                         ) { SelectionContainer { UserMessage(msg.getString("Text")) } }
-                    } else MessageContent(msg)
+                    } else MessageContent(host, msg)
                 }
             }
             }
@@ -533,7 +555,7 @@ private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<Hos
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 val global = JSONObject().put("ID", "").put("Title", "默认项目")
-                Choice("默认项目", listOf(global) + snapshot.rows("Projects"), project, "folder") { project = it }
+                Choice("默认项目", listOf(global) + snapshot.rows("Projects"), project, "folder", page::selectProject)
                 when {
                     retry != null && selectedModel !in catalog.names -> Text(selectedModel)
                     catalog.failed -> Text("模型加载失败", color = Theme.Status.failed)

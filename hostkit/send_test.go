@@ -50,7 +50,7 @@ func mobileHost(t *testing.T, wrap func(http.Handler) http.Handler) (*host.Host,
 	server := httptest.NewTLSServer(wrap(handler))
 	t.Cleanup(server.Close)
 	pin := sha256.Sum256(server.Certificate().RawSubjectPublicKeyInfo)
-	client, err := Connect(fmt.Sprintf("%s#sha256=%x", server.URL, pin), code, "", "")
+	client, err := Connect(fmt.Sprintf("%s#sha256=%x", server.URL, pin), code, "", "iPad", "")
 	if err != nil {
 		t.Fatal(err)
 	}

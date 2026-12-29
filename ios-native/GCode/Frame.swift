@@ -54,6 +54,8 @@ struct WorkAgent: Decodable, Identifiable {
 }
 
 struct Message: Decodable, Identifiable {
+    let VisualRef: String?
+    let VisualHeight: Int?
     let Activity: [Message]?
     let Expanded: Bool?
     let Browser: Bool?
@@ -106,6 +108,15 @@ struct Frame: Decodable {
 
 extension Frame {
     var mainThreads: [Entry] { (Sessions ?? []).filter { $0.TopLevel == true } }
+
+    func swipeTarget(id: String, project: String, left: Bool) -> String? {
+        guard !project.isEmpty else { return nil }
+        let ids = mainThreads.filter { $0.Project == project && !$0.Archived }.map(\.id)
+        if id.isEmpty { return left ? nil : ids.first }
+        guard let index = ids.firstIndex(of: id) else { return nil }
+        if left { return index == 0 ? "" : ids[index - 1] }
+        return index + 1 < ids.count ? ids[index + 1] : nil
+    }
 
     func answerTargets(in id: String) -> [Entry] {
         !id.isEmpty && SessionID == id ? AnswerTargets ?? [] : []

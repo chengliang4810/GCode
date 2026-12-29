@@ -106,6 +106,39 @@ class WorkCommandsTest {
         check(drafts.isEmpty())
     }
 
+    @Test fun projectDraftKeepsInputAndResetsModelOnlyWhenProjectChanges() {
+        val draft = ChatDraft<java.util.UUID>()
+        draft.selectProject("p")
+        draft.text.value = "尚未发送"
+        draft.model.value = "p/model"
+        draft.selectProject("p")
+        check(draft.model.value == "p/model")
+        draft.selectProject("q")
+        check(draft.project.value == "q" && draft.model.value.isEmpty())
+        check(draft.text.value == "尚未发送")
+    }
+
+    @Test fun swipeWithinProjectUsesListOrderAndAnUnsentPage() {
+        val threads = JSONObject("""
+            {"Sessions":[
+                {"ID":"second","Project":"p","TopLevel":true},
+                {"ID":"other","Project":"q","TopLevel":true},
+                {"ID":"first","Project":"p","TopLevel":true,"Pinned":true},
+                {"ID":"old","Project":"p","TopLevel":true,"Archived":true},
+                {"ID":"child","Project":"p","TopLevel":false}
+            ]}
+        """).rows("Sessions").mainThreads()
+        check(threads.swipeTarget("second", "p", true) == "first")
+        check(threads.swipeTarget("first", "p", false) == "second")
+        check(threads.swipeTarget("first", "p", true) == "")
+        check(threads.swipeTarget("", "p", false) == "first")
+        check(threads.swipeTarget("", "p", true) == null)
+        check(threads.swipeTarget("second", "p", false) == null)
+        check(threads.swipeTarget("old", "p", true) == null)
+        check(threads.swipeTarget("other", "p", false) == null)
+        check(threads.swipeTarget("", "", false) == null)
+    }
+
     @Test fun onlyTopLevelThreadsAreListedAndManagedDetailRemainsReachable() {
         val frame = JSONObject("""
             {"SessionID":"agent","Sessions":[

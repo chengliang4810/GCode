@@ -16,7 +16,7 @@ object Appearance {
 }
 
 @Composable
-fun SettingsView(peer:Boolean,offline:Boolean,computers:List<Computer>,switch:(Computer?)->Unit,desktop:()->Unit,forget:()->Unit,openWork:()->Unit){
+fun SettingsView(peer:Boolean,offline:Boolean,deviceID:String,computers:List<Computer>,switch:(Computer?)->Unit,desktop:()->Unit,forget:()->Unit,openWork:()->Unit){
     var confirm by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(Theme.Surface.grouped)){
         NavBar(title={NavTitle("我的")})
@@ -31,6 +31,9 @@ fun SettingsView(peer:Boolean,offline:Boolean,computers:List<Computer>,switch:(C
                         Row(verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                             BreathingDot(if (offline) Theme.Status.failed else Theme.Status.done, 7.dp, false)
                             T(if(offline)"离线" else if(peer)"WebRTC 直连" else "已连接", IosFont.footnote, Sys.secondaryLabel)
+                        }
+                        if (deviceID.isNotEmpty()) {
+                            T("本机配对编号 $deviceID", IosFont.footnote, Sys.secondaryLabel)
                         }
                     }
                 }

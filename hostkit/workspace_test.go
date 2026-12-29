@@ -50,7 +50,8 @@ func TestNativeWorkspace(t *testing.T) {
 	must(err)
 	approved, token, err := devices.Pair(code, "test")
 	must(err)
-	handler, err := (remote.Server{Core: core, Devices: devices, TerminalDevices: map[string]bool{approved.ID: true}}).Handler()
+	devices.SetTerminalDevices(map[string]bool{approved.ID: true})
+	handler, err := (remote.Server{Core: core, Devices: devices}).Handler()
 	must(err)
 	server := httptest.NewTLSServer(handler)
 	defer server.Close()
@@ -58,9 +59,15 @@ func TestNativeWorkspace(t *testing.T) {
 	address := server.URL + "#sha256=" + hex.EncodeToString(pin[:])
 	saved, err := json.Marshal(credential{Address: address, Token: token})
 	must(err)
-	c, err := Connect("", "", "", string(saved))
+	c, err := Connect("", "", "", "test", string(saved))
 	must(err)
 	defer c.Close()
+	if c.DeviceID() != approved.ID {
+		t.Fatal("the original device ID must also be available from a saved credential")
+	}
+	if _, err := c.OpenScreen(); err == nil || err.Error() != "这台电脑暂不支持远程桌面。" {
+		t.Fatalf("unexpected mobile message for a headless host: %v", err)
+	}
 	listing, err := c.Files(project, "src")
 	must(err)
 	var result contracts.ProjectFilesResult
@@ -201,6 +208,10 @@ func TestNativeWorkspace(t *testing.T) {
 		if row.ID == session {
 			t.Fatal("session deleted from phone still exists on host")
 		}
+	}
+	must(devices.Revoke(approved.ID))
+	if _, err := c.OpenScreen(); err == nil || err.Error() != "配对已失效，请在电脑「远程访问」中重新配对。" {
+		t.Fatalf("unexpected mobile message after unpairing: %v", err)
 	}
 }
 

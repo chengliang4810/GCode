@@ -10,7 +10,28 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/htmlrender"
 )
+
+// VisualPage is used only for published visuals. Project HTML previews stay static.
+func (c *Client) VisualPage(ref string, dark bool) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(c.ctx, 20*time.Second)
+	defer cancel()
+	data, err := c.client.ReadResource(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	page, err := htmlrender.Document(string(data), dark)
+	return []byte(page), err
+}
+
+func VisualHeight(title string) int {
+	size, ok := htmlrender.ParseSize(title)
+	if !ok {
+		return 0
+	}
+	return htmlrender.ClampHeight(size.Height)
+}
 
 func (c *Client) Files(projectID, path string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(c.ctx, 20*time.Second)

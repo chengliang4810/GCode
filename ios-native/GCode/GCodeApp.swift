@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import Hostkit
 import Network
 import UniformTypeIdentifiers
@@ -37,12 +38,13 @@ final class Connection: ObservableObject {
         guard !busy else { return }
         busy = true
         problem = ""
+        let deviceName = UIDevice.current.model
         Task {
             defer { busy = false }
             do {
                 let host = try await Task.detached {
                     var failure: NSError?
-                    guard let result = HostkitConnect(address, code, password, saved, &failure) else {
+                    guard let result = HostkitConnect(address, code, password, deviceName, saved, &failure) else {
                         throw failure ?? NSError(domain: "GCode", code: 1)
                     }
                     do { try Keychain.set(result.credential(), for: "device") }
@@ -112,6 +114,8 @@ struct HostView: View {
     @State private var password = ""
     @State private var selected: String?
     @State private var newChatPage = UUID()
+    @State private var drafts: [String: ChatInput] = [:]
+    @State private var newDraft = ChatInput()
     @State private var work = false
     @State private var screen = false
     @State private var confirmForget = false
@@ -211,8 +215,23 @@ struct HostView: View {
                                 }
                             }
                         }
-                        .navigationDestination(item: $selected) { id in
-                            Chat(host: host, client: client, id: id) { [page = newChatPage] in
+                        .navigationDestination(isPresented: Binding(
+                            get: { selected != nil }, set: { if !$0 { selected = nil } }
+                        )) {
+                            let id = selected ?? ""
+                            let input = id.isEmpty ? newDraft : (drafts[id] ?? ChatInput())
+                            Chat(host: host, client: client, id: id,
+                                 input: input,
+                                 swipe: { target, project, current in
+                                    guard selected == id else { return }
+                                    if id.isEmpty { newDraft = current }
+                                    else { drafts[id] = current }
+                                    if target.isEmpty {
+                                        newChatPage = UUID()
+                                        if newDraft.project != project { newDraft = ChatInput(project: project) }
+                                    }
+                                    selected = target
+                                 }) { [page = newChatPage] in
                                 if selected == id && page == newChatPage { selected = nil }
                             }
                                 .browserLinks(client, session: id)
@@ -265,6 +284,10 @@ struct HostView: View {
                                 }
                                 LabeledContent("当前连接", value: host.frame?.Offline == true ? "离线" :
                                     host.frame?.Peer == true ? "WebRTC" : "已连接")
+                                let deviceID = client.deviceID()
+                                if !deviceID.isEmpty {
+                                    LabeledContent("本机配对编号", value: deviceID)
+                                }
                             }
                             Section {
                                 Button("解除本机配对", role: .destructive) { confirmForget = true }
@@ -288,7 +311,13 @@ struct HostView: View {
                 }) {
                     WorkCenter(host: host, client: client)
                 }
-                .onChange(of: selected) { _, id in if !work { host.watch(id ?? "") } }
+                .onChange(of: selected) { _, id in
+                    if id == nil {
+                        drafts.removeAll()
+                        newDraft = ChatInput()
+                    }
+                    if !work { host.watch(id ?? "") }
+                }
                 .safeAreaInset(edge: .top) {
                     if !host.problem.isEmpty || host.frame?.Offline == true {
                         Button(host.problem.isEmpty ? "连接中断 · 重试" : host.problem + " · 重试") {
@@ -399,36 +428,41 @@ struct HostView: View {
     }
 }
 
+struct ChatInput {
+    var project = ""
+    var model = ""
+    var draft = ""
+    var followUp = false
+    var attachment: Data?
+    var attachmentID: UUID?
+    var fileName = ""
+    var composerID = UUID()
+    var unconfirmed: PreparedSend<HostkitSubmission>?
+}
+
 struct Chat: View {
     @ObservedObject var host: Connection
     let client: HostkitClient
     let id: String
+    @State var input = ChatInput()
+    var swipe: ((String, String, ChatInput) -> Void)? = nil
     let back: () -> Void
-    @State private var project = ""
-    @State private var model = ""
-    @State private var draft = ""
-    @State private var followUp = false
     @State private var importing = false
-    @State private var attachment: Data?
-    @State private var attachmentID: UUID?
     @State private var readingFile = false
-    @State private var fileName = ""
     @State private var pending = false
-    @State private var composerID = UUID()
-    @State private var unconfirmed: PreparedSend<HostkitSubmission>?
     @State private var answering: Entry?
     @FocusState private var editing: Bool
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.computerBrowser) private var browser
     @State private var hiddenPreview: String?
     private var session: Entry? { host.frame?.Sessions?.first { $0.id == id } }
-    private var catalog: ModelCatalog { host.frame?.catalog(project) ?? .unavailable }
+    private var catalog: ModelCatalog { host.frame?.catalog(input.project) ?? .unavailable }
     private var intent: SendIntent {
-        SendIntent(composer: composerID, session: id, project: project, model: model, text: draft,
-                   delivery: followUp ? "follow-up" : "steer", attachment: attachmentID)
+        SendIntent(composer: input.composerID, session: id, project: input.project, model: input.model, text: input.draft,
+                   delivery: input.followUp ? "follow-up" : "steer", attachment: input.attachmentID)
     }
-    private var retry: PreparedSend<HostkitSubmission>? { unconfirmed?.retry(for: intent) }
-    private var selectedModel: String { retry?.modelID ?? (id.isEmpty ? catalog.selection(model) : "") }
+    private var retry: PreparedSend<HostkitSubmission>? { input.unconfirmed?.retry(for: intent) }
+    private var selectedModel: String { retry?.modelID ?? (id.isEmpty ? catalog.selection(input.model) : "") }
     private var messages: [Message] { host.frame?.SessionID == id ? host.frame?.Messages ?? [] : [] }
 
     var body: some View {
@@ -447,7 +481,7 @@ struct Chat: View {
                                 }
                                 .frame(maxWidth: .infinity, alignment: .trailing)
                         } else {
-                            MessageContent(item: item).textSelection(.enabled)
+                            MessageContent(client: client, item: item).textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
@@ -465,6 +499,16 @@ struct Chat: View {
                     }.allowsHitTesting(false)
                 }
             }
+            .contentShape(Rectangle())
+            .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { value in
+                let delta = value.translation
+                guard value.startLocation.x >= 24, abs(delta.width) >= 64,
+                      abs(delta.width) > abs(delta.height) * 1.5,
+                      !pending, !readingFile, !importing, answering == nil, let swipe else { return }
+                let project = session?.Project ?? input.project
+                guard let target = host.frame?.swipeTarget(id: id, project: project, left: delta.width < 0) else { return }
+                swipe(target, project, input)
+            }, including: swipe == nil ? .subviews : .all)
             .overlay(alignment: .topTrailing) {
                 if let turn = host.frame?.browserPreviewTurn(in: id), turn != hiddenPreview, let browser {
                     BrowserPIP(client: client, session: id, open: browser) { hiddenPreview = turn }
@@ -529,10 +573,10 @@ struct Chat: View {
                 defer { readingFile = false }
                 do {
                     let url = try result.get()
-                    attachment = nil
-                    attachmentID = nil
-                    fileName = ""
-                    attachment = try await Task.detached {
+                    input.attachment = nil
+                    input.attachmentID = nil
+                    input.fileName = ""
+                    input.attachment = try await Task.detached {
                         let access = url.startAccessingSecurityScopedResource()
                         defer { if access { url.stopAccessingSecurityScopedResource() } }
                         let handle = try FileHandle(forReadingFrom: url)
@@ -542,8 +586,8 @@ struct Chat: View {
                         guard !content.isEmpty, content.count <= limit else { throw CocoaError(.fileReadTooLarge) }
                         return content
                     }.value
-                    attachmentID = UUID()
-                    fileName = url.lastPathComponent
+                    input.attachmentID = UUID()
+                    input.fileName = url.lastPathComponent
                 } catch { host.problem = error.localizedDescription }
             }
         }
@@ -558,10 +602,10 @@ struct Chat: View {
         }
     }
     @ViewBuilder private var conversationPickers: some View {
-        Picker("项目", selection: $project) {
+        Picker("项目", selection: $input.project) {
             Text("默认项目").tag("")
             ForEach(host.frame?.Projects ?? []) { Text($0.Title).tag($0.id) }
-        }.onChange(of: project) { _, _ in model = "" }
+        }.onChange(of: input.project) { _, _ in input.model = "" }
         if retry != nil && !catalog.allowsOverride(selectedModel) {
             Text(selectedModel)
         } else if !catalog.Error.isEmpty {
@@ -569,7 +613,7 @@ struct Chat: View {
         } else if catalog.options.isEmpty {
             Text("暂无可用模型")
         } else {
-            Picker("模型", selection: Binding(get: { selectedModel }, set: { model = $0 })) {
+            Picker("模型", selection: Binding(get: { selectedModel }, set: { input.model = $0 })) {
                 if selectedModel.isEmpty { Text("选择模型").tag("").disabled(true) }
                 ForEach(catalog.options) { Text($0.Title).tag($0.id) }
             }
@@ -579,7 +623,7 @@ struct Chat: View {
     private func send(stop: Bool) {
         guard !pending && (stop || !readingFile) else { return }
         let sent = intent, mid = selectedModel, connection = client
-        let data = attachment, name = fileName, returnToList = back
+        let data = input.attachment, name = input.fileName, returnToList = back
         let previous = retry
         pending = true
         Task {
@@ -599,25 +643,25 @@ struct Chat: View {
                     }
                     guard let command = operation?.submission else { return }
                     try await Task.detached { try command.submit() }.value
-                    unconfirmed = nil
+                    input.unconfirmed = nil
                     if intent == sent && !readingFile && !importing {
-                        draft = ""
-                        attachment = nil
-                        attachmentID = nil
-                        fileName = ""
+                        input.draft = ""
+                        input.attachment = nil
+                        input.attachmentID = nil
+                        input.fileName = ""
                         if sent.session.isEmpty { returnToList() }
                     }
                 }
                 if host.client === connection { host.problem = "" }
             } catch {
-                if !stop { unconfirmed = operation?.submission.pending() == true ? operation : nil }
+                if !stop { input.unconfirmed = operation?.submission.pending() == true ? operation : nil }
                 if host.client === connection { host.problem = error.localizedDescription }
             }
         }
     }
 
     private var composer: some View {
-        let stop = session?.Status == "working" && draft.isEmpty && attachment == nil
+        let stop = session?.Status == "working" && input.draft.isEmpty && input.attachment == nil
         return VStack(alignment: .leading, spacing: 6) {
             if id.isEmpty {
                 ViewThatFits(in: .horizontal) {
@@ -625,15 +669,15 @@ struct Chat: View {
                     VStack(alignment: .leading, spacing: 4) { conversationPickers }
                 }.lineLimit(1).font(.subheadline)
             }
-            if attachment != nil || session?.Status == "working" {
+            if input.attachment != nil || session?.Status == "working" {
                 HStack {
-                    if attachment != nil {
-                        Button { attachment = nil; attachmentID = nil; fileName = "" } label: {
-                            Label(fileName, systemImage: "xmark.circle.fill").lineLimit(1)
-                        }.disabled(readingFile).accessibilityLabel("移除 " + fileName)
+                    if input.attachment != nil {
+                        Button { input.attachment = nil; input.attachmentID = nil; input.fileName = "" } label: {
+                            Label(input.fileName, systemImage: "xmark.circle.fill").lineLimit(1)
+                        }.disabled(readingFile).accessibilityLabel("移除 " + input.fileName)
                     }
                     if session?.Status == "working" {
-                        Button(followUp ? "排队" : "插话") { followUp.toggle() }.fixedSize()
+                        Button(input.followUp ? "排队" : "插话") { input.followUp.toggle() }.fixedSize()
                     }
                 }.font(.subheadline).buttonStyle(.bordered)
             }
@@ -641,7 +685,7 @@ struct Chat: View {
                 Button("附件", systemImage: "plus") { importing = true }
                     .disabled(readingFile)
                     .labelStyle(.iconOnly).buttonStyle(ComposerPressStyle())
-                LocalDictation(draft: $draft, editing: $editing).id(id)
+                LocalDictation(draft: $input.draft, editing: $editing).id(id)
                 Button {
                     send(stop: stop)
                 } label: {
@@ -654,7 +698,7 @@ struct Chat: View {
                 .buttonStyle(ComposerPressStyle())
                 .accessibilityLabel(stop ? "停止" : retry != nil ? "核对并重试发送" : "发送")
                 .disabled(pending || host.frame?.Offline == true || (id.isEmpty && selectedModel.isEmpty) ||
-                          (!stop && (readingFile || (draft.isEmpty && attachment == nil))))
+                          (!stop && (readingFile || (input.draft.isEmpty && input.attachment == nil))))
             }
             .modifier(ComposerSurface(focused: editing))
         }

@@ -57,6 +57,11 @@ func TestNativeChat(t *testing.T) {
 		prompt := fmt.Sprint(req.Messages[len(req.Messages)-1].Content)
 		reply := "host task completed"
 		switch {
+		case prompt == "hello" && req.Messages[len(req.Messages)-1].Role == "user":
+			args, _ := json.Marshal(`{"title":"访问量","html":"<h1>321</h1>","height":152}`)
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprintf(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"mobile-visual","function":{"name":"html_render","arguments":%s}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n", args)
+			return
 		case strings.Contains(prompt, "Phone review card"):
 			close(started)
 			select {
@@ -109,14 +114,18 @@ func TestNativeChat(t *testing.T) {
 	defer server.Close()
 	pin := sha256.Sum256(server.Certificate().RawSubjectPublicKeyInfo)
 	address := server.URL + "#sha256=" + hex.EncodeToString(pin[:])
-	if _, err := Connect(address, "00000000", "", ""); err == nil || err.Error() != "pairing-code-invalid" {
+	if _, err := Connect(address, "00000000", "", "Pixel 9", ""); err == nil || err.Error() != "pairing-code-invalid" {
 		t.Fatalf("mobile pairing must expose the code, got %v", err)
 	}
-	client, err := Connect("gcode://connect?host="+url.QueryEscape(address)+"&code="+url.QueryEscape(code), "", "", "")
+	client, err := Connect("gcode://connect?host="+url.QueryEscape(address)+"&code="+url.QueryEscape(code), "", "", "Pixel 9", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer client.Close()
+	bound := devices.List()
+	if len(bound) != 1 || bound[0].Name != "Pixel 9" || bound[0].ID != client.DeviceID() {
+		t.Fatal("mobile model and public device ID must match the host list")
+	}
 	token, err := client.OpenScreen()
 	if err != nil || token != "grant" {
 		t.Fatalf("open screen: %v", err)
@@ -193,17 +202,28 @@ func TestNativeChat(t *testing.T) {
 	}
 	saved := client.Credential()
 	client.Close()
-	restored, err := Connect("", "", "", saved)
+	restored, err := Connect("", "", "", "Pixel 9", saved)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer restored.Close()
+	if restored.DeviceID() != bound[0].ID {
+		t.Fatal("mobile client lost its public pairing ID on reopen")
+	}
 	version = restored.Watch(session)
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		v := next(restored, version)
 		for _, m := range v.Messages {
 			if strings.Contains(m.Text, "host task completed") {
+				index := slices.IndexFunc(v.Messages, func(m item) bool { return m.Role == "html-render" })
+				if index < 0 || v.Messages[index].Text != "访问量" || v.Messages[index].VisualHeight != 152 {
+					t.Fatalf("missing HTML after reconnect: %+v", v.Messages)
+				}
+				page, err := restored.VisualPage(v.Messages[index].VisualRef, true)
+				if err != nil || !strings.Contains(string(page), `sandbox="allow-scripts"`) || !strings.Contains(string(page), "color-scheme:dark") {
+					t.Fatalf("remote visual was not isolated: %v", err)
+				}
 				testNativeWorkAfterReconnect(t, restored, next, started, unblock)
 				return
 			}
@@ -238,7 +258,7 @@ func testNativeWorkAfterReconnect(t *testing.T, c *Client, next func(*Client, in
 	saved := c.Credential()
 	c.Close()
 	unblock()
-	reconnected, err := Connect("", "", "", saved)
+	reconnected, err := Connect("", "", "", "Pixel 9", saved)
 	if err != nil {
 		t.Fatal(err)
 	}

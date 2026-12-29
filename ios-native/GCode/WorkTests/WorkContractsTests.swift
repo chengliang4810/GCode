@@ -2,6 +2,26 @@ import Foundation
 import XCTest
 
 final class WorkContractsTests: XCTestCase {
+    func testSwipeWithinProjectUsesListOrderAndAnUnsentPage() throws {
+        let raw = #"""
+        {"SessionID":"first","Offline":false,"Peer":false,"Error":"","Sessions":[
+          {"ID":"first","Title":"","Project":"p","Status":"","Archived":false,"Pinned":true,"TopLevel":true},
+          {"ID":"other","Title":"","Project":"q","Status":"","Archived":false,"Pinned":false,"TopLevel":true},
+          {"ID":"old","Title":"","Project":"p","Status":"","Archived":true,"Pinned":false,"TopLevel":true},
+          {"ID":"child","Title":"","Project":"p","Status":"","Archived":false,"Pinned":false,"TopLevel":false},
+          {"ID":"second","Title":"","Project":"p","Status":"","Archived":false,"Pinned":false,"TopLevel":true}]}
+        """#
+        let frame = try JSONDecoder().decode(Frame.self, from: Data(raw.utf8))
+        XCTAssertEqual(frame.swipeTarget(id: "second", project: "p", left: true), "first")
+        XCTAssertEqual(frame.swipeTarget(id: "first", project: "p", left: false), "second")
+        XCTAssertEqual(frame.swipeTarget(id: "first", project: "p", left: true), "")
+        XCTAssertEqual(frame.swipeTarget(id: "", project: "p", left: false), "first")
+        XCTAssertNil(frame.swipeTarget(id: "", project: "p", left: true))
+        XCTAssertNil(frame.swipeTarget(id: "second", project: "p", left: false))
+        XCTAssertNil(frame.swipeTarget(id: "old", project: "p", left: true))
+        XCTAssertNil(frame.swipeTarget(id: "", project: "", left: false))
+    }
+
     func testProjectModelCatalogControlsChatBoardsAndMembers() throws {
         let raw = #"""
         {"SessionID":"","Offline":false,"Peer":false,"Error":"",

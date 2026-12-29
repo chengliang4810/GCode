@@ -64,8 +64,7 @@ fun ColumnScope.ThreadList(host:Client,sessions:List<JSONObject>,projects:List<J
             it.optString("Title").contains(query, true) ||
                 names[it.optString("Project")].orEmpty().contains(query, true)
         }
-        val (pinned, others) = matches.partition { it.optBoolean("Pinned") }
-        (pinned + others).partition { it.optBoolean("Archived") }
+        matches.partition { it.optBoolean("Archived") }
     }
     if (searching) {
         val requester = remember { FocusRequester() }
