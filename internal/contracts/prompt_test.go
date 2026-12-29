@@ -10,6 +10,8 @@ func TestPromptReferenceRoundTrip(t *testing.T) {
 		{Kind: "command", ID: "init", Label: "Init"},
 		{Kind: "skill", ID: "documents", Label: "文档 🙂"},
 		{Kind: "mcp", ID: "local-tools", Label: "本机工具"},
+		{Kind: "file", ID: "docs/guide.md", Label: "指南"},
+		{Kind: "session", ID: "prior", Label: "前次会话"},
 		{Kind: "skill", ID: "escaped", Label: "[文档]\\ *name* & <正文>"},
 	}
 	text := "你好 "
@@ -26,13 +28,16 @@ func TestPromptReferenceRoundTrip(t *testing.T) {
 			found++
 		}
 	}
-	if found != len(refs) || PlainPrompt(text) != "你好 /init @skill:documents @mcp:local-tools @skill:escaped " {
+	if found != len(refs) || PlainPrompt(text) != "你好 /init @skill:documents @mcp:local-tools @docs/guide.md @session:prior @skill:escaped " {
 		t.Fatalf("lost mixed content: %q %+v", PlainPrompt(text), parts)
 	}
 }
 
 func TestPromptReferencesRejectInvalidDestinations(t *testing.T) {
-	for _, destination := range []string{"gcode://skill/..%2Fsecret", "gcode://unknown/id", "https://example.invalid/id", "gcode://skill/a%20b"} {
+	for _, destination := range []string{
+		"gcode://skill/..%2Fsecret", "gcode://skill/a%20b",
+		"gcode://unknown/id", "gcode://plugin/id", "https://example.invalid/id",
+	} {
 		t.Run(destination, func(t *testing.T) {
 			text := "[label](" + destination + ")"
 			for _, part := range ParsePrompt(text) {
