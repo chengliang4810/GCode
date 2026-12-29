@@ -94,7 +94,7 @@ func TestModelRetryStopGoalDuringNetworkWait(t *testing.T) {
 	if session.Status != contracts.Working || !session.Goal.Running() || session.ModelRetry == nil || session.ModelRetry.Reason != model.RetryWaitingForNetwork {
 		t.Fatalf("network wait lost active goal: %+v", session)
 	}
-	if err := core.StopMessage(t.Context(), contracts.StopMessage{SessionID: session.ID}); err != nil {
+	if err := core.StopMessage(t.Context(), contracts.StopMessage{SessionID: session.ID, RunID: contracts.ActiveRunID(state, session.ID)}); err != nil {
 		t.Fatal(err)
 	}
 	state = waitIdle(t, core, session.ID)
@@ -169,7 +169,7 @@ func TestModelRetryProjectionPreservesCompletedToolAndClearsOnSettlement(t *test
 				t.Fatalf("retry leaked into persistent index: %v", err)
 			}
 			if cancelRun {
-				if err := core.StopMessage(ctx, contracts.StopMessage{SessionID: session.ID}); err != nil {
+				if err := core.StopMessage(ctx, contracts.StopMessage{SessionID: session.ID, RunID: contracts.ActiveRunID(state, session.ID)}); err != nil {
 					t.Fatal(err)
 				}
 			}

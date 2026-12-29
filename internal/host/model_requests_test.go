@@ -199,7 +199,7 @@ func TestModelRequestsRetainPartialUsageOnCancellation(t *testing.T) {
 	if ctx.Err() != nil {
 		t.Fatalf("missing streamed text: %v", ctx.Err())
 	}
-	if err = core.StopMessage(ctx, contracts.StopMessage{SessionID: id}); err != nil {
+	if err = core.StopMessage(ctx, contracts.StopMessage{SessionID: id, RunID: contracts.ActiveRunID(state, id)}); err != nil {
 		t.Fatal(err)
 	}
 	state = waitIdle(t, core, id)

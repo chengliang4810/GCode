@@ -179,7 +179,7 @@ func settleOnFullDisk(t *testing.T, stop bool) {
 	}
 	want := contracts.RunStatusCompleted
 	if stop {
-		if err := client.StopMessage(ctx, contracts.StopMessage{SessionID: id}); err != nil {
+		if err := client.StopMessage(ctx, contracts.StopMessage{SessionID: id, RunID: contracts.ActiveRunID(remoteState, id)}); err != nil {
 			t.Fatal(err)
 		}
 		waitIdle(t, core, id)
@@ -344,7 +344,7 @@ func runOnFullDisk(t *testing.T, scenario string) {
 	}
 	stop := scenario == "stop-goal" || scenario == "stop-stream"
 	if stop {
-		if err := core.StopMessage(ctx, contracts.StopMessage{SessionID: id}); err != nil {
+		if err := core.StopMessage(ctx, contracts.StopMessage{SessionID: id, RunID: contracts.ActiveRunID(state, id)}); err != nil {
 			t.Fatal(err)
 		}
 		state = waitIdle(t, core, id)

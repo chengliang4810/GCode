@@ -160,10 +160,16 @@ func (c *Client) RemoveQueued(session, id string) error {
 	return c.client.RemoveQueuedMessage(ctx, contracts.RemoveQueuedMessage{SessionID: session, ID: id})
 }
 
-func (c *Client) SteerQueued(session, id string) error {
+func (c *Client) SteerQueued(session, id, runID string) error {
 	ctx, cancel := context.WithTimeout(c.ctx, 15*time.Second)
 	defer cancel()
-	return c.client.SteerQueuedMessage(ctx, contracts.SteerQueuedMessage{SessionID: session, ID: id})
+	return c.client.SteerQueuedMessage(ctx, contracts.SteerQueuedMessage{SessionID: session, ID: id, RunID: runID})
+}
+
+func (c *Client) RunQueued(session, id string) error {
+	ctx, cancel := context.WithTimeout(c.ctx, 15*time.Second)
+	defer cancel()
+	return c.client.RunQueuedMessage(ctx, contracts.RunQueuedMessage{SessionID: session, ID: id})
 }
 
 func (c *Client) MoveQueued(session, id string, target string, after bool) error {

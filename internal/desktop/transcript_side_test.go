@@ -186,6 +186,8 @@ func TestSideComposerStopAndEscapeOnlyTargetChild(t *testing.T) {
 	snapshot.Revision++
 	for i := range snapshot.Sessions {
 		if snapshot.Sessions[i].ID == child.ID || snapshot.Sessions[i].ID == a.sessionID {
+			id := snapshot.Sessions[i].ID
+			snapshot.Runs = append(snapshot.Runs, contracts.Run{ID: "active-" + id, SessionID: id, Status: contracts.RunStatusRunning})
 			snapshot.Sessions[i].Status = contracts.Working
 		}
 	}
@@ -203,7 +205,7 @@ func TestSideComposerStopAndEscapeOnlyTargetChild(t *testing.T) {
 		t.Fatalf("stop commands %+v", queuedOperations[contracts.Operation](a))
 	}
 	for _, command := range queuedOperations[contracts.Operation](a) {
-		if command, ok := command.(contracts.StopMessage); !ok || command.SessionID != child.ID {
+		if command, ok := command.(contracts.StopMessage); !ok || command.SessionID != child.ID || command.RunID != "active-"+child.ID {
 			t.Fatalf("side stop leaked to central session: %+v", command)
 		}
 	}

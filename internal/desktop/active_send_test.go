@@ -8,6 +8,9 @@ import (
 )
 
 func setSessionStatus(a *App, status contracts.SessionStatus) {
+	if status == contracts.Working {
+		a.state.Runs = append(a.state.Runs, contracts.Run{ID: "active", SessionID: a.sessionID, Status: contracts.RunStatusRunning})
+	}
 	for i := range a.state.Sessions {
 		if a.state.Sessions[i].ID == a.sessionID {
 			a.state.Sessions[i].Status = status
@@ -43,7 +46,11 @@ func TestActiveTurnSendFollowsTheSetting(t *testing.T) {
 			if len(queuedOperations[contracts.SendMessage](a)) != 1 {
 				t.Fatalf("dispatched %d sends, want 1", len(queuedOperations[contracts.SendMessage](a)))
 			}
-			if got := queuedOperations[contracts.SendMessage](a)[0].Delivery; got != tc.delivery {
+			command := queuedOperations[contracts.SendMessage](a)[0]
+			if (tc.delivery == contracts.DeliverySteer) != (command.RunID == "active") {
+				t.Fatalf("delivery=%s, target=%s", tc.delivery, command.RunID)
+			}
+			if got := command.Delivery; got != tc.delivery {
 				t.Fatalf("delivery = %q, want %q", got, tc.delivery)
 			}
 		})

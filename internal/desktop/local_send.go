@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -26,6 +27,7 @@ type localSend struct {
 	draftText string
 	epoch     uint64
 	failure   string
+	expired   bool
 	completed bool
 	presented bool
 }
@@ -143,7 +145,8 @@ func (a *App) localSendFinished(operation contracts.Operation, err error) {
 		return
 	}
 	if send := a.localSendByRequest(command.RequestID); send != nil {
-		send.failure = err.Error()
+		send.failure = a.serviceError(err)
+		send.expired = errors.Is(err, contracts.ErrRunChanged)
 		a.publishTranscriptUpdates()
 	}
 }
@@ -201,7 +204,7 @@ func (a *App) reconcileLocalSends() {
 
 func (a *App) retryLocalSend(id string) {
 	send := a.localSendByRequest(id)
-	if send == nil || send.failure == "" {
+	if send == nil || send.failure == "" || send.expired {
 		return
 	}
 	req := send.command
@@ -264,7 +267,9 @@ func (a *App) localSendActions(message contracts.Message) {
 		ui.Row().Key("send-status:"+message.RequestID).Style(s.Margin(4, 0, 0, 0), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(tr("Send failed")).Tooltip(failure).
 				Style(s.FontSize(design.TextSize(design.TextSmall)), s.TextColor(a.palette.Readable(a.palette.Danger)))
-			textButton(tr("Retry")).Key("retry-send:" + message.RequestID).OnClick(func() { a.retryLocalSend(message.RequestID) })
+			if send := a.localSendByRequest(message.RequestID); send != nil && !send.expired {
+				textButton(tr("Retry")).Key("retry-send:" + message.RequestID).OnClick(func() { a.retryLocalSend(message.RequestID) })
+			}
 			iconButton("close", tr("Dismiss")).Key("dismiss-send:" + message.RequestID).OnClick(func() {
 				send := a.localSendByRequest(message.RequestID)
 				if send == nil || send.failure == "" {

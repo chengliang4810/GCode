@@ -400,3 +400,25 @@ func TestSendFailureKeepsLiteralAnnotationSuffix(t *testing.T) {
 		t.Fatal("retry cleared a different draft")
 	}
 }
+
+func TestLocalSendExpiredSteeringKeepsDraftAndDoesNotRetarget(t *testing.T) {
+	a := testApp(t)
+	a.selectSession(a.state.Sessions[0].ID)
+	setSessionStatus(a, contracts.Working)
+	holdDesktopJobs(t, a)
+	a.draft = "Only for the first run"
+	a.attachments = []contracts.Attachment{{ID: "retained", Name: "notes.txt"}}
+	a.send(a.draft, contracts.DeliverySteer)
+	cmd := nextSendJob(t, a)
+	a.state.Runs[len(a.state.Runs)-1].Status = contracts.RunStatusCompleted
+	a.state.Runs = append(a.state.Runs, contracts.Run{SessionID: a.sessionID, ID: "second", Status: contracts.RunStatusRunning})
+	a.commandFinished(cmd, contracts.ErrRunChanged)
+	if cmd.RunID != "active" || a.draft != cmd.Text || !slices.Equal(a.attachments, cmd.Attachments) {
+		t.Fatal("a delayed refusal lost the original draft or target")
+	}
+	holdDesktopJobs(t, a)
+	a.retryLocalSend(cmd.RequestID)
+	if len(queuedOperations[contracts.SendMessage](a)) != 0 {
+		t.Fatal("expired steering was retried")
+	}
+}

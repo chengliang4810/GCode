@@ -162,14 +162,14 @@ func TestGoalInterruptionRequiresExplicitResume(t *testing.T) {
 	}
 	state, _ := core.Snapshot(t.Context())
 	sid := state.Sessions[0].ID
-	if err := core.StopMessage(t.Context(), contracts.StopMessage{SessionID: sid}); err != nil {
+	if err := core.StopMessage(t.Context(), contracts.StopMessage{SessionID: sid, RunID: contracts.ActiveRunID(state, sid)}); err != nil {
 		t.Fatal(err)
 	}
 	state = waitSubagentState(t, core, runsFinished, sid)
 	if state.Sessions[0].Goal.Status != contracts.GoalPaused || calls.Load() != 1 {
 		t.Fatal(state.Sessions[0].Goal)
 	}
-	if err := core.RetryMessage(t.Context(), contracts.RetryMessage{SessionID: sid}); err != nil {
+	if err := core.RetryMessage(t.Context(), contracts.RetryMessage{SessionID: sid, RunID: contracts.RetryableRunID(state, sid)}); err != nil {
 		t.Fatal(err)
 	}
 	state = waitSubagentState(t, core, runsFinished, sid)

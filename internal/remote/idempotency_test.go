@@ -108,7 +108,17 @@ func setupCommandProvider(t *testing.T, core *gcodehost.Host, question bool) {
 		t.Fatal(err)
 	}
 	config := model.Provider{ID: "test", Name: "Test", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "model"}}}
-	if err = core.SaveProvider(t.Context(), contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
+	providers, err := core.ProviderConfigurations(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var version uint64
+	for _, existing := range providers {
+		if existing.Provider.ID == config.ID {
+			version = contracts.ProviderConfigurationVersion(existing.Provider, existing.HasAPIKey)
+		}
+	}
+	if err = core.SaveProvider(t.Context(), contracts.SaveProvider{Version: version, Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -927,7 +937,11 @@ func TestRemoteQueuedEditAndSteering(t *testing.T) {
 	if err := host.client.SubmitWithID(ctx, "edit-once", changed); err == nil {
 		t.Fatal("same operation ID accepted a different edit")
 	}
-	if err := host.client.SteerQueuedMessage(ctx, contracts.SteerQueuedMessage{ID: row.ID, SessionID: sessionID}); err != nil {
+	state, err := host.client.Snapshot(ctx, sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := host.client.SteerQueuedMessage(ctx, contracts.SteerQueuedMessage{ID: row.ID, SessionID: sessionID, RunID: contracts.ActiveRunID(state, sessionID)}); err != nil {
 		t.Fatal(err)
 	}
 	if err := host.client.EditQueuedMessage(ctx, changed); err == nil {
@@ -935,5 +949,114 @@ func TestRemoteQueuedEditAndSteering(t *testing.T) {
 	}
 	if got := read(); got.ID != row.ID || got.SessionID != sessionID || !got.Steering() || got.Text != edit.Text {
 		t.Fatalf("unexpected steering message: %+v", got)
+	}
+}
+
+func TestRunChangedReceiptsDoNotRetargetCommands(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	h, id, _ := startRemoteQuestion(t, ctx)
+	snapshot := func() contracts.Snapshot {
+		t.Helper()
+		state, err := h.client.Snapshot(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return state
+	}
+	first := contracts.ActiveRunID(snapshot(), id)
+	if first == "" {
+		t.Fatal("missing active run while waiting for input")
+	}
+	events, err := h.core.Subscribe(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor := func(kind contracts.EventKind) {
+		t.Helper()
+		for {
+			select {
+			case ev, ok := <-events:
+				if !ok {
+					t.Fatal("event stream closed")
+				}
+				if ev.SessionID == id && ev.Kind == kind {
+					return
+				}
+			case <-ctx.Done():
+				t.Fatalf("waiting for %s: %v", kind, ctx.Err())
+			}
+		}
+	}
+	stop := contracts.StopMessage{SessionID: id, RunID: first}
+	if err := h.client.StopMessage(ctx, stop); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(contracts.EventRunFinished)
+	if contracts.RetryableRunID(snapshot(), id) != first {
+		t.Fatal("stopped run is not resumable")
+	}
+	setupCommandProvider(t, h.core, true)
+	if err := h.client.SendMessage(ctx, contracts.SendMessage{SessionID: id, Text: "Ask again", RequestID: "second"}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(contracts.EventInputRequested)
+	second := contracts.ActiveRunID(snapshot(), id)
+	if second == "" || second == first {
+		t.Fatal("missing second run")
+	}
+	if err := h.client.SendMessage(ctx, contracts.SendMessage{SessionID: id, Text: "Later", Delivery: contracts.DeliveryFollowUp, RequestID: "queued"}); err != nil {
+		t.Fatal(err)
+	}
+	state := snapshot()
+	if len(state.Queue) != 1 {
+		t.Fatalf("queue=%d", len(state.Queue))
+	}
+	row := state.Queue[0].ID
+	retry := contracts.RetryMessage{SessionID: id, RunID: first}
+	steer := contracts.SendMessage{SessionID: id, RunID: first, Delivery: contracts.DeliverySteer, Text: "Only for first", RequestID: "steer"}
+	for i, cmd := range []contracts.Operation{
+		stop, retry, steer,
+		contracts.SteerQueuedMessage{SessionID: id, ID: row, RunID: first},
+		contracts.RunQueuedMessage{SessionID: id, ID: row},
+	} {
+		for range 2 {
+			err := h.client.SubmitWithID(ctx, fmt.Sprintf("expired-%d", i), cmd)
+			if !errors.Is(err, contracts.ErrRunChanged) {
+				t.Fatalf("%T returned %v", cmd, err)
+			}
+			var rejected *SendRejected
+			if _, sending := cmd.(contracts.SendMessage); sending && !errors.As(err, &rejected) {
+				t.Fatal("a refused send was treated as unconfirmed")
+			}
+		}
+	}
+	state = snapshot()
+	if contracts.ActiveRunID(state, id) != second || len(state.Queue) != 1 || state.Queue[0].ID != row || state.Queue[0].Steering() {
+		t.Fatal("a stale command changed the new run or its follow-up")
+	}
+	if err := h.client.RemoveQueuedMessage(ctx, contracts.RemoveQueuedMessage{SessionID: id, ID: row}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.client.StopMessage(ctx, contracts.StopMessage{SessionID: id, RunID: second}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(contracts.EventRunFinished)
+	if err := h.client.RetryMessage(ctx, retry); !errors.Is(err, contracts.ErrRunChanged) {
+		t.Fatalf("retried the wrong interruption: %v", err)
+	}
+	if err := h.client.RetryMessage(ctx, contracts.RetryMessage{SessionID: id, RunID: second}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(contracts.EventRunFinished)
+	if err := h.client.SendMessage(ctx, steer); !errors.Is(err, contracts.ErrRunChanged) {
+		t.Fatalf("late steering: %v", err)
+	}
+	if err := h.client.RetryMessage(ctx, retry); !errors.Is(err, contracts.ErrRunChanged) {
+		t.Fatalf("retried after success: %v", err)
+	}
+	state = snapshot()
+	if len(state.Runs) != 3 || state.Runs[2].Status != contracts.RunStatusCompleted || len(state.Queue) != 0 {
+		t.Fatalf("unexpected runs after retry: %+v", state.Runs)
 	}
 }

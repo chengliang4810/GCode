@@ -1,6 +1,7 @@
 package contracts
 
 import (
+	"errors"
 	"slices"
 	"strings"
 )
@@ -68,31 +69,42 @@ func MessageText(message Message) string {
 	return strings.Join(parts, "\n\n")
 }
 
-func RetryableRunID(state Snapshot, sessionID string) string {
-	if sessionID == "" {
-		return ""
+var ErrRunChanged = errors.New("the target run is no longer available")
+
+func (s Snapshot) LatestRun(sessionID string) (Run, bool) {
+	var latest Run
+	for _, run := range s.Runs {
+		if run.SessionID == sessionID && (latest.ID == "" || !run.StartedAt.Before(latest.StartedAt)) {
+			latest = run
+		}
 	}
-	i := slices.IndexFunc(state.Sessions, func(session Session) bool { return session.ID == sessionID })
-	if i < 0 {
+	return latest, latest.ID != ""
+}
+
+func ActiveRunID(state Snapshot, sessionID string) string {
+	if run, ok := state.LatestRun(sessionID); ok && run.Status == RunStatusRunning {
+		return run.ID
+	}
+	return ""
+}
+
+func (c *SendMessage) SetActiveDelivery(state Snapshot, choice string) {
+	c.Delivery = state.Settings.General.ActiveDelivery(choice)
+	if c.Delivery == DeliverySteer {
+		c.RunID = ActiveRunID(state, c.SessionID)
+	}
+}
+
+func RetryableRunID(state Snapshot, sessionID string) string {
+	i := state.SessionIndex(sessionID)
+	if sessionID == "" || i < 0 {
 		return ""
 	}
 	session := state.Sessions[i]
 	if session.ManagedExecution() || session.Archived || session.Status == Working || session.Status == AwaitingInput {
 		return ""
 	}
-	var latest Run
-	for _, run := range state.Runs {
-		if run.SessionID != sessionID {
-			continue
-		}
-		switch run.Status {
-		case RunStatusRunning, RunStatusStopping:
-			return ""
-		}
-		if latest.ID == "" || !run.StartedAt.Before(latest.StartedAt) {
-			latest = run
-		}
-	}
+	latest, _ := state.LatestRun(sessionID)
 	if latest.Status == RunStatusFailed || latest.Status == RunStatusInterrupted {
 		return latest.ID
 	}

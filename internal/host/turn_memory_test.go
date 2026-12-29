@@ -70,7 +70,7 @@ func TestMemorySteeringAfterGeneratedBoardInput(t *testing.T) {
 	}
 	state, _ = core.Snapshot(t.Context())
 	sessionID := state.Boards[0].Cards[0].SessionID
-	if err := core.SendMessage(t.Context(), contracts.SendMessage{SessionID: sessionID, Delivery: "steer", Text: "请记住：" + preference}); err != nil {
+	if err := core.SendMessage(t.Context(), contracts.SendMessage{SessionID: sessionID, RunID: contracts.ActiveRunID(state, sessionID), Delivery: "steer", Text: "请记住：" + preference}); err != nil {
 		t.Fatal(err)
 	}
 	unblock()

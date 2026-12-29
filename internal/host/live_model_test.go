@@ -92,9 +92,11 @@ func TestEachQueuedUserInputRetainsItsSubmittedSelection(t *testing.T) {
 			state, _ = core.Snapshot(t.Context())
 			sid := state.Sessions[0].ID
 			for _, selected := range []string{"goal/two", "goal/three"} {
-				if err := core.SendMessage(t.Context(), contracts.SendMessage{
-					SessionID: sid, Text: "Task for " + selected, Delivery: delivery, ModelID: selected,
-				}); err != nil {
+				cmd := contracts.SendMessage{
+					SessionID: sid, Text: "Task for " + selected, ModelID: selected,
+				}
+				cmd.SetActiveDelivery(state, delivery)
+				if err := core.SendMessage(t.Context(), cmd); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -353,9 +355,11 @@ func TestLiveModelChangesApplyAtUserInputBoundaries(t *testing.T) {
 					wantKey = "new-fixture-key"
 				}
 				if change == "steer" || change == "follow-up" {
-					if err := core.SendMessage(t.Context(), contracts.SendMessage{
-						SessionID: sid, Text: "Keep going", ModelID: wantModel, ReasoningLevel: wantReason, Delivery: change,
-					}); err != nil {
+					cmd := contracts.SendMessage{
+						SessionID: sid, Text: "Keep going", ModelID: wantModel, ReasoningLevel: wantReason,
+					}
+					cmd.SetActiveDelivery(state, change)
+					if err := core.SendMessage(t.Context(), cmd); err != nil {
 						t.Fatalf("live send was rejected: %v", err)
 					}
 				} else if err := core.UpdateSession(t.Context(), contracts.UpdateSession{
@@ -508,7 +512,7 @@ func TestSteeringCarriesFileSummaryToFinalReply(t *testing.T) {
 	state, _ := core.Snapshot(t.Context())
 	sessionID := state.Sessions[0].ID
 	if err := core.SendMessage(t.Context(), contracts.SendMessage{
-		SessionID: sessionID, Delivery: "steer", Text: "Write the corrected version",
+		SessionID: sessionID, RunID: contracts.ActiveRunID(state, sessionID), Delivery: "steer", Text: "Write the corrected version",
 	}); err != nil {
 		t.Fatal(err)
 	}

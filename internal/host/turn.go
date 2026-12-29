@@ -289,16 +289,19 @@ func (t *turn) idle(ctx context.Context, _ model.Request) ([]model.Message, erro
 	e, run := t.live.core, t.live.run
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if child := run.Subagent; child != nil {
-		// A coordinator can send during the stop hook. Drain or close admission
-		// under the same lock as send_message so an accepted message isn't stranded.
-		pending, err := e.pendingInputsLocked(t.session.ID)
-		if len(pending) == 0 {
-			child.Closing = true
-		}
+	// A user or coordinator may have sent input while the stop hook ran.
+	// Drain it or close admission under the same transaction as the sender.
+	pending, err := e.pendingInputsLocked(t.session.ID)
+	if err != nil || len(pending) != 0 {
 		return pending, err
 	}
-	return e.continueGoalLocked(run), ctx.Err()
+	if child := run.Subagent; child != nil {
+		child.Closing = true
+	} else {
+		pending = e.continueGoalLocked(run)
+	}
+	run.InputClosed = len(pending) == 0
+	return pending, ctx.Err()
 }
 
 func (t *turn) finish(runCtx context.Context, runErr error) {
@@ -308,6 +311,7 @@ func (t *turn) finish(runCtx context.Context, runErr error) {
 		run.Stop()
 	}
 	e.mu.Lock()
+	run.InputClosed = true
 	e.finishBrowserLocked(t.browser)
 	if child != nil {
 		child.Closing = true
@@ -352,7 +356,7 @@ func (t *turn) finish(runCtx context.Context, runErr error) {
 		e.finishSubagentLocked(session, run, runErr)
 	}
 	e.refreshProjectFilesLocked(session.ProjectID)
-	queueChanged := runErr != nil && queue.RestoreFollowUps(e.state.Queue, session.ID)
+	queueChanged := queue.RestoreFollowUps(e.state.Queue, session.ID)
 	persistErr := e.saveFinishedRunLocked(session.ID, run)
 	if retryableStorageError(persistErr) {
 		if errors.Is(persistErr, context.Canceled) {

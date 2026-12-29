@@ -432,7 +432,7 @@ func TestSubagentMessageStopDiscardsPendingInstructionAndPreventsRestart(t *test
 	if err := send(workerID); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.StopMessage(t.Context(), contracts.StopMessage{SessionID: workerID}); err != nil {
+	if err := core.StopMessage(t.Context(), contracts.StopMessage{SessionID: workerID, RunID: contracts.ActiveRunID(state, workerID)}); err != nil {
 		t.Fatal(err)
 	}
 	waitSubagentState(t, core, func(s contracts.Snapshot) bool {

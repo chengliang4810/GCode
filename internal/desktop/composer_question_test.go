@@ -262,7 +262,7 @@ func TestQuestionComposerTextOverrideFailureAndSessionIsolation(t *testing.T) {
 
 func TestQuestionComposerPassiveHistoryAndStoppedRun(t *testing.T) {
 	app := pagedQuestionApp(t)
-	desktopExecute(t, app.service, contracts.StopMessage{SessionID: app.sessionID})
+	desktopExecute(t, app.service, contracts.StopMessage{SessionID: app.sessionID, RunID: contracts.ActiveRunID(app.state, app.sessionID)})
 	app.apply(awaitDesktopSnapshot(t, app.service, app.sessionID, func(s contracts.Snapshot) bool {
 		for _, session := range s.Sessions {
 			if session.ID == app.sessionID {

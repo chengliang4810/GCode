@@ -46,6 +46,7 @@ type Execution struct {
 	Edits        map[string]workspace.Before
 	ReplyChanges workspace.ReplyChanges
 	Compacting   bool
+	InputClosed  bool
 	Output       string
 	OutputFile   string
 	Subagent     *delegation.Child
@@ -90,6 +91,31 @@ func (x *Execution) AcceptModel() {
 }
 
 func (r *Runtime) FirstTurn() bool { return !r.started.Swap(true) }
+
+func (x *Execution) CheckTarget(runID string) error {
+	if x == nil || x.ID != runID || runID == "" {
+		return contracts.ErrRunChanged
+	}
+	select {
+	case <-x.stopping:
+		return contracts.ErrRunChanged
+	default:
+		return nil
+	}
+}
+
+func (x *Execution) CheckSteering(runID string) error {
+	if err := x.CheckTarget(runID); err != nil {
+		return err
+	}
+	if x.InputClosed {
+		return contracts.ErrRunChanged
+	}
+	if x.Compacting {
+		return errors.New("wait for context compaction to finish before sending")
+	}
+	return nil
+}
 
 func (x *Execution) Stopping() <-chan struct{} { return x.stopping }
 func (x *Execution) Stop()                     { x.cancel() }

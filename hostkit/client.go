@@ -102,6 +102,7 @@ type row struct {
 type sessionRow struct {
 	row
 	TopLevel, CanSend bool
+	RunID             string `json:",omitempty"`
 }
 type projectRow struct {
 	row
@@ -186,7 +187,11 @@ func project(s contracts.Snapshot, id string, offline, peer, work bool) string {
 	for _, r := range s.Sessions {
 		entry := row{ID: r.ID, Title: r.Title, UpdatedAt: r.UpdatedAt.UnixMilli(), Project: r.ProjectID,
 			Status: string(r.Status), Pinned: r.Pinned, Archived: r.Archived}
-		v.Sessions = append(v.Sessions, sessionRow{row: entry, TopLevel: r.TopLevel(), CanSend: !r.ManagedExecution()})
+		item := sessionRow{row: entry, TopLevel: r.TopLevel(), CanSend: !r.ManagedExecution()}
+		if id != "" && r.ID == id {
+			item.RunID = contracts.ActiveRunID(s, id)
+		}
+		v.Sessions = append(v.Sessions, item)
 		if id != "" && r.ParentSessionID == id && r.ManagedExecution() && r.Status == contracts.AwaitingInput {
 			v.AnswerTargets = append(v.AnswerTargets, entry)
 		}
@@ -254,7 +259,9 @@ func (c *Client) watchState(id string, work bool) int64 {
 				}
 				if e.Kind == contracts.EventCommandApplied {
 					c.observeReceipt(e)
-					continue
+					if e.OK == nil || *e.OK {
+						continue
+					}
 				}
 				if e.Kind == contracts.EventError && e.Error != "" {
 					data, _ := json.Marshal(view{Error: e.Error})
@@ -300,10 +307,10 @@ func (c *Client) Next(version int64) string {
 	return <-ch
 }
 
-func (c *Client) Stop(id string) error {
+func (c *Client) Stop(id, runID string) error {
 	ctx, cancel := context.WithTimeout(c.ctx, 15*time.Second)
 	defer cancel()
-	return c.client.StopMessage(ctx, contracts.StopMessage{SessionID: id})
+	return c.client.StopMessage(ctx, contracts.StopMessage{SessionID: id, RunID: runID})
 }
 
 func (c *Client) Answer(id, questionID, answers string) error {

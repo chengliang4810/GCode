@@ -173,7 +173,7 @@ func (a *App) sessionAgentRow(child sessionAgent) {
 	status := sessionAgentStatus(child.Session)
 	var stop func()
 	if sessionAgentActive(child.Session) {
-		stop = func() { a.stopSideMessage(child.ID) }
+		stop = func() { a.stopSessionRun(child.ID) }
 	}
 	a.sessionActivityRow("session-agent:"+child.ID, child.ID, child.Title, status, child.elapsedLabel(),
 		func() { a.workspace.OpenSession(child.ID) }, stop)

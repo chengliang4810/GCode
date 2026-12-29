@@ -471,7 +471,7 @@ struct Chat: View {
                 LazyVStack(spacing: Theme.Spacing.messageGap) {
                     ForEach(messages) { item in
                         if item.Role == "queue" {
-                            QueueCard(host: host, client: client, session: id, item: item, queue: messages.filter { $0.Role == "queue" })
+                            QueueCard(host: host, client: client, session: id, runID: session?.RunID, item: item, queue: messages.filter { $0.Role == "queue" })
                         } else if item.Role == "user" {
                             LinkedText(item.Text)
                                 .font(.message).foregroundStyle(Theme.Bubble.userText).textSelection(.enabled)
@@ -623,6 +623,8 @@ struct Chat: View {
     private func send(stop: Bool) {
         guard !pending && (stop || !readingFile) else { return }
         let sent = intent, mid = selectedModel, connection = client
+        let runID = session?.RunID ?? ""
+        let delivery = session?.Status == "working" ? sent.delivery : ""
         let data = input.attachment, name = input.fileName, returnToList = back
         let previous = retry
         pending = true
@@ -631,12 +633,12 @@ struct Chat: View {
             var operation = previous
             do {
                 if stop {
-                    try await Task.detached { try connection.stop(sent.session) }.value
+                    try await Task.detached { try connection.stop(sent.session, runID: runID) }.value
                 } else {
                     if operation == nil {
                         let command: HostkitSubmission? = try await Task.detached {
                             try connection.prepareSend(sent.session, projectID: sent.project, modelID: mid,
-                                                       text: sent.text, delivery: sent.delivery, name: name, file: data)
+                                                       text: sent.text, delivery: delivery, runID: runID, name: name, file: data)
                         }.value
                         guard let command else { throw CocoaError(.coderInvalidValue) }
                         operation = PreparedSend(intent: sent, modelID: mid, submission: command)

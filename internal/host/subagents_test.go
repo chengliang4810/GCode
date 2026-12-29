@@ -268,7 +268,7 @@ func TestSynchronousSubagentInheritsAndCancelsWithParent(t *testing.T) {
 	state, _ := core.Snapshot(context.Background())
 	for _, session := range state.Sessions {
 		if session.SubagentType == "" {
-			if err := core.StopMessage(context.Background(), contracts.StopMessage{SessionID: session.ID}); err != nil {
+			if err := core.StopMessage(context.Background(), contracts.StopMessage{SessionID: session.ID, RunID: contracts.ActiveRunID(state, session.ID)}); err != nil {
 				t.Fatal(err)
 			}
 		} else if session.ModelID != "parent/parent-model" || session.ReasoningLevel != "High" {

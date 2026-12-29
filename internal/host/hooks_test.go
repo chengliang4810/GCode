@@ -243,7 +243,11 @@ func TestSteeringHookDenialDoesNotRequestAnotherReply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := core.SendMessage(t.Context(), contracts.SendMessage{SessionID: sessionID, Text: "DENIED QUEUED", Delivery: contracts.DeliverySteer}); err != nil {
+	before, err := core.Snapshot(t.Context(), sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := core.SendMessage(t.Context(), contracts.SendMessage{SessionID: sessionID, RunID: contracts.ActiveRunID(before, sessionID), Text: "DENIED QUEUED", Delivery: contracts.DeliverySteer}); err != nil {
 		t.Fatal(err)
 	}
 	resume()

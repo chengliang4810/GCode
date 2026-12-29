@@ -182,7 +182,7 @@ private fun ThreadPicker(pager: PagerState, onSwitch: () -> Unit) {
 }
 
 @Composable
-fun QueueCard(host:Client,session:String,id:String,text:String,queue:List<String>,fail:(String)->Unit){
+fun QueueCard(host:Client,session:String,runID:String,id:String,text:String,queue:List<String>,fail:(String)->Unit){
     var edit by remember{mutableStateOf(false)}
     var draft by remember{mutableStateOf(text)}
     var menu by remember{mutableStateOf(false)}
@@ -199,7 +199,11 @@ fun QueueCard(host:Client,session:String,id:String,text:String,queue:List<String
     OutlinedCard(Modifier.fillMaxWidth()){
         Row(Modifier.padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically){
             Text("排队中 · ${index+1}",Modifier.weight(1f),style=MaterialTheme.typography.labelMedium)
-            TextButton(onClick={run{host.steerQueued(session,id)}}){Text("插话")}
+            if (runID.isNotEmpty()) {
+                TextButton(onClick = { run { host.steerQueued(session, id, runID) } }) { Text("插话") }
+            } else {
+                TextButton(onClick = { run { host.runQueued(session, id) } }) { Text("单独执行") }
+            }
             Box{
                 IconButton(onClick={menu=true}){Sym("ellipsis",17.dp,Sys.secondaryLabel,contentDescription="更多")}
                 DropdownMenu(expanded=menu,onDismissRequest={menu=false}){

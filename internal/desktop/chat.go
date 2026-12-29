@@ -505,7 +505,7 @@ func (a *App) composerView(view paneFrame, hero func() bool, frame func() compos
 							})
 						})
 					},
-					onResume: func() { a.resumeTurn(sessionID) }, onSend: a.send, onStop: func() { a.dispatch(contracts.StopMessage{SessionID: sessionID}) },
+					onResume: func() { a.resumeTurn(sessionID) }, onSend: a.send, onStop: func() { a.stopSessionRun(sessionID) },
 					onChooseAttach: controls.chooseAttachments, onPaste: controls.pasteAttachments,
 					onFilesDrop: controls.dropAttachments,
 				})
@@ -641,7 +641,7 @@ func (a *App) attachmentChipWithRemove(item contracts.Attachment, remove func())
 }
 
 func (a *App) resumeTurn(sessionID string) {
-	if a.state.HasSessionModel(sessionID) && contracts.RetryableRunID(a.state, sessionID) != "" {
-		a.dispatch(contracts.RetryMessage{SessionID: sessionID})
+	if runID := contracts.RetryableRunID(a.state, sessionID); a.state.HasSessionModel(sessionID) && runID != "" {
+		a.dispatch(contracts.RetryMessage{SessionID: sessionID, RunID: runID})
 	}
 }

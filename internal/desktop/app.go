@@ -1917,7 +1917,7 @@ func (a *App) send(text, delivery string) bool {
 	cmd.RequestID = "primary:" + rand.Text()
 	busy := a.currentSession().Status == contracts.Working || a.currentSession().Status == contracts.AwaitingInput
 	if busy {
-		cmd.Delivery = a.state.Settings.General.ActiveDelivery(delivery)
+		cmd.SetActiveDelivery(a.state, delivery)
 	}
 	if a.pendingSends == nil {
 		a.pendingSends = make(map[string]primaryPendingSend)

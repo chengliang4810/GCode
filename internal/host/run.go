@@ -36,11 +36,23 @@ func (e *Host) sendWithCheckoutLocked(send contracts.SendMessage, checkout *gitw
 	if err := gitworkspace.CheckBranch(e.state.RepoRefs, send.ProjectID); err != nil {
 		return err
 	}
-	if !replacing && strings.TrimSpace(contracts.PlainPrompt(send.Text)) == "/compact" {
-		return e.compactLocked(send.SessionID, send.RequestID)
-	}
 	if e.library.Submitted(send.RequestID) {
 		return nil
+	}
+	if send.SessionID != "" && send.RequestID != "" {
+		for _, message := range e.state.Messages[send.SessionID] {
+			if message.RequestID == send.RequestID {
+				return nil
+			}
+		}
+	}
+	if send.Delivery == contracts.DeliverySteer {
+		if err := e.runs[send.SessionID].CheckSteering(send.RunID); err != nil {
+			return err
+		}
+	}
+	if !replacing && strings.TrimSpace(contracts.PlainPrompt(send.Text)) == "/compact" {
+		return e.compactLocked(send.SessionID, send.RequestID)
 	}
 	if !replacing {
 		if handled, err := e.goalTextLocked(send, checkout); handled {
@@ -72,11 +84,6 @@ func (e *Host) sendWithCheckoutLocked(send contracts.SendMessage, checkout *gitw
 	if index >= 0 {
 		if err := e.journal.EnsureLoaded(sessionID); err != nil {
 			return err
-		}
-		for _, message := range e.state.Messages[sessionID] {
-			if send.RequestID != "" && message.RequestID == send.RequestID {
-				return nil
-			}
 		}
 		session = e.state.Sessions[index]
 		if session.ManagedExecution() {
@@ -141,6 +148,11 @@ func (e *Host) sendWithCheckoutLocked(send contracts.SendMessage, checkout *gitw
 		}
 		if len(files) > 0 {
 			if err := e.withStateUnlocked(false, func() error { return e.uploads().Check(files) }); err != nil {
+				return err
+			}
+		}
+		if send.Delivery == contracts.DeliverySteer {
+			if err := run.CheckSteering(send.RunID); err != nil {
 				return err
 			}
 		}

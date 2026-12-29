@@ -141,7 +141,7 @@ func TestSendGuardEscapeOnlyStopsWhileRunning(t *testing.T) {
 	stops := func() int {
 		count := 0
 		for _, command := range queuedOperations[contracts.StopMessage](a) {
-			if command.SessionID == a.sessionID {
+			if command.SessionID == a.sessionID && command.RunID == "active" {
 				count++
 			}
 		}

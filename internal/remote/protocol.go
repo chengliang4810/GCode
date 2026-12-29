@@ -14,7 +14,7 @@ import (
 // that may omit it: a client that cannot state its version must not act.
 const ProtocolHeader = "X-GCode-Protocol"
 
-const ProtocolVersion = 4
+const ProtocolVersion = 5
 
 // maxDevices is the protocol ceiling on paired clients. The seventeenth device
 // is refused with 429 and nothing is written, so the device table cannot grow

@@ -85,7 +85,7 @@ func testMessageReplacement(t *testing.T, fail bool) {
 			t.Fatalf("expected failed turn, got %s", state.Sessions[0].Status)
 		}
 	} else {
-		execute(contracts.StopMessage{SessionID: sid})
+		execute(contracts.StopMessage{SessionID: sid, RunID: contracts.ActiveRunID(state, sid)})
 		waitSideChatSession(t, core, sid, contracts.Idle)
 	}
 	state, _ = core.Snapshot(ctx, sid)

@@ -82,6 +82,10 @@ func (c *Client) SteerQueuedMessage(ctx context.Context, input contracts.SteerQu
 	return c.submit(ctx, input)
 }
 
+func (c *Client) RunQueuedMessage(ctx context.Context, input contracts.RunQueuedMessage) error {
+	return c.submit(ctx, input)
+}
+
 func (c *Client) EditQueuedMessage(ctx context.Context, input contracts.EditQueuedMessage) error {
 	return c.submit(ctx, input)
 }

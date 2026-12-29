@@ -38,24 +38,26 @@ func (e *Host) StopMessage(ctx context.Context, command contracts.StopMessage) e
 		return err
 	}
 	return e.mutate(ctx, mutationScope{sessionID: command.SessionID}, func(tx *mutation) error {
-		if run := e.runs[command.SessionID]; run != nil {
-			if goal := e.goalLocked(run.Goal); run.Goal.SessionID == command.SessionID && goal.Running() {
-				return e.goalCommandLocked(contracts.UpdateGoal{
-					Action: contracts.GoalPause, SessionID: command.SessionID, ID: goal.ID,
-				})
-			}
-			for i := len(e.state.Runs) - 1; i >= 0; i-- {
-				record := &e.state.Runs[i]
-				if record.ID != run.ID {
-					continue
-				}
-				record.FinishReason = contracts.FinishReasonUserStop
-				record.Status = contracts.RunStatusStopping
-				e.publishLocked(contracts.Event{Kind: contracts.EventRunStopping, SessionID: command.SessionID, RunID: run.ID})
-				break
-			}
-			run.Stop()
+		run := e.runs[command.SessionID]
+		if err := run.CheckTarget(command.RunID); err != nil {
+			return err
 		}
+		if goal := e.goalLocked(run.Goal); run.Goal.SessionID == command.SessionID && goal.Running() {
+			return e.goalCommandLocked(contracts.UpdateGoal{
+				Action: contracts.GoalPause, SessionID: command.SessionID, ID: goal.ID,
+			})
+		}
+		for i := len(e.state.Runs) - 1; i >= 0; i-- {
+			record := &e.state.Runs[i]
+			if record.ID != run.ID {
+				continue
+			}
+			record.FinishReason = contracts.FinishReasonUserStop
+			record.Status = contracts.RunStatusStopping
+			e.publishLocked(contracts.Event{Kind: contracts.EventRunStopping, SessionID: command.SessionID, RunID: run.ID})
+			break
+		}
+		run.Stop()
 		return nil
 	})
 }
@@ -65,26 +67,23 @@ func (e *Host) RetryMessage(ctx context.Context, command contracts.RetryMessage)
 		return err
 	}
 	return e.mutate(ctx, mutationScope{sessionID: command.SessionID}, func(tx *mutation) error {
-		if e.runs[command.SessionID] != nil {
-			return errors.New("session is already running")
+		if e.library.Submitted(command.RequestID) {
+			return nil
 		}
-		index := e.state.SessionIndex(command.SessionID)
-		if index < 0 {
-			return errors.New("session not found")
+		session, err := e.library.RetryTarget(command)
+		if err != nil {
+			return err
 		}
-		if e.state.Sessions[index].ManagedExecution() {
-			return errors.New("managed execution sessions are read-only")
-		}
-		if goal := e.state.Sessions[index].Goal; goal != nil && (goal.Running() || (goal.Status == contracts.GoalPaused || goal.Status == contracts.GoalUsageLimited) && (e.state.Sessions[index].LastOutcome == "interrupted" || e.state.Sessions[index].LastOutcome == "failed")) {
+		if goal := session.Goal; goal != nil && (goal.Running() || (goal.Status == contracts.GoalPaused || goal.Status == contracts.GoalUsageLimited) && (session.LastOutcome == contracts.RunStatusInterrupted || session.LastOutcome == contracts.RunStatusFailed)) {
 			return e.goalCommandLocked(contracts.UpdateGoal{Action: contracts.GoalResume, SessionID: command.SessionID, ID: goal.ID, RequestID: command.RequestID})
 		}
 		history := e.journal.Transcripts[command.SessionID].History
-		if len(history) == 0 || (e.state.Sessions[index].SideChat && !slices.ContainsFunc(history, func(message model.Message) bool {
+		if len(history) == 0 || (session.SideChat && !slices.ContainsFunc(history, func(message model.Message) bool {
 			return message.UserInput
 		})) {
 			return errors.New("no execution history to retry")
 		}
-		return e.resumeTurnLocked(e.state.Sessions[index], command.RequestID)
+		return e.resumeTurnLocked(session, command.RequestID)
 	})
 }
 
@@ -113,11 +112,28 @@ func (e *Host) SteerQueuedMessage(ctx context.Context, command contracts.SteerQu
 			return errors.New("queued message not found")
 		}
 
-		if e.runs[e.state.Queue[index].SessionID] == nil {
-			return e.handoffQueuedLocked(index)
+		run := e.runs[command.SessionID]
+		if err := run.CheckSteering(command.RunID); err != nil {
+			return err
 		}
 		e.state.Queue[index].Delivery = contracts.DeliverySteer
 		return tx.commit(contracts.Event{Kind: contracts.EventQueueChanged})
+	})
+}
+
+func (e *Host) RunQueuedMessage(ctx context.Context, command contracts.RunQueuedMessage) error {
+	if err := command.Validate(); err != nil {
+		return err
+	}
+	return e.mutate(ctx, mutationScope{sessionID: command.SessionID}, func(tx *mutation) error {
+		if e.runs[command.SessionID] != nil {
+			return contracts.ErrRunChanged
+		}
+		i := e.queuedIndexLocked(command.ID, command.SessionID)
+		if i < 0 || e.state.Queue[i].Steering() {
+			return errors.New("queued message not found")
+		}
+		return e.handoffQueuedLocked(i)
 	})
 }
 

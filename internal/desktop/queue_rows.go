@@ -45,8 +45,17 @@ func (a *App) queueRows(sessionID string) {
 					}
 					return queuedLabel(q)
 				}).Style(s.Grow(1), s.SingleLine(true), s.TextColor(a.palette.Muted))
-				iconButton("arrow-up", tr("Send as steering")).Key("queue-steer:" + q.ID).OnClick(func() {
-					a.dispatch(contracts.SteerQueuedMessage{ID: q.ID, SessionID: sessionID})
+				ui.Dynamic(func() {
+					a.transcriptUpdates().Get()
+					if runID := contracts.ActiveRunID(a.state, sessionID); runID != "" {
+						iconButton("arrow-up", tr("Send as steering")).Key("queue-steer:" + q.ID).OnClick(func() {
+							a.dispatch(contracts.SteerQueuedMessage{ID: q.ID, SessionID: sessionID, RunID: runID})
+						})
+						return
+					}
+					iconButton("play", tr("Run this message")).Key("queue-run:" + q.ID).Disabled(a.sessionRunInFlight(sessionID)).OnClick(func() {
+						a.dispatch(contracts.RunQueuedMessage{ID: q.ID, SessionID: sessionID})
+					})
 				})
 				iconButton("pen", tr("Edit queued message")).Key("queue-edit:" + q.ID).OnClick(func() {
 					for _, item := range a.composerQueueRows(sessionID) {

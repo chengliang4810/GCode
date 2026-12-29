@@ -26,18 +26,7 @@ type primaryPendingSend struct {
 
 // latestRun is the session's most recent run, whose turn the trailer describes.
 func (a *App) latestRun(sessionID string) (contracts.Run, bool) {
-	var run contracts.Run
-	found := false
-	for _, candidate := range a.state.Runs {
-		if candidate.SessionID != sessionID {
-			continue
-		}
-		if !found || !candidate.StartedAt.Before(run.StartedAt) {
-			run = candidate
-			found = true
-		}
-	}
-	return run, found
+	return a.state.LatestRun(sessionID)
 }
 
 // sessionRunStopping reports whether the session's run is already being

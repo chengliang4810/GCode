@@ -116,7 +116,7 @@ func TestMobileSendTruncatedReceipt(t *testing.T) {
 	refresh()
 	prepare := func(session, content string) *Submission {
 		t.Helper()
-		p, err := phone.PrepareSend(session, "", "", "same text", contracts.DeliveryFollowUp, "a.txt", []byte(content))
+		p, err := phone.PrepareSend(session, "", "", "same text", contracts.DeliveryFollowUp, "", "a.txt", []byte(content))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -177,7 +177,7 @@ func TestMobileSendTruncatedReceipt(t *testing.T) {
 		t.Fatalf("missing first request: %v", err)
 	}
 	before := <-bodies
-	if err := core.StopMessage(ctx, contracts.StopMessage{SessionID: id}); err != nil {
+	if err := core.StopMessage(ctx, contracts.StopMessage{SessionID: id, RunID: contracts.ActiveRunID(state, id)}); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(5 * time.Second)
@@ -340,7 +340,7 @@ func TestMobileProjectCatalogAndSessionScope(t *testing.T) {
 	blocked := func(session, project, model string) {
 		t.Helper()
 		n := commands.Load()
-		if _, err := phone.PrepareSend(session, project, model, "blocked", "", "file.txt", []byte("data")); err == nil || commands.Load() != n || uploads.Load() != 0 {
+		if _, err := phone.PrepareSend(session, project, model, "blocked", "", "", "file.txt", []byte("data")); err == nil || commands.Load() != n || uploads.Load() != 0 {
 			t.Fatalf("invalid send crossed the mobile boundary: %v", err)
 		}
 	}
@@ -360,7 +360,7 @@ func TestMobileProjectCatalogAndSessionScope(t *testing.T) {
 	if chat.Projects[0].Catalog.Preferred != "p/private" {
 		t.Fatal("chat lost project model")
 	}
-	submission, err := phone.PrepareSend("", pid, "", "start", "", "", nil)
+	submission, err := phone.PrepareSend("", pid, "", "start", "", "", "", nil)
 	must(err)
 	must(submission.Submit())
 	chat = clientView(version, func(v view) bool { return len(v.Sessions) == 2 })
@@ -502,7 +502,7 @@ func TestMobileSendReceiptCorrelation(t *testing.T) {
 	delay.Store(true)
 	prepare := func() *Submission {
 		t.Helper()
-		p, err := phone.PrepareSend("", "", "test/chat", "identical message", "", "", nil)
+		p, err := phone.PrepareSend("", "", "test/chat", "identical message", "", "", "", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -567,7 +567,7 @@ func TestMobileSendSettledRejection(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := nextView(t, phone, phone.Watch("")).Sessions[0].ID
-	p, err := phone.PrepareSend(id, "", "", "stale draft", "", "", nil)
+	p, err := phone.PrepareSend(id, "", "", "stale draft", "", "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -583,5 +583,32 @@ func TestMobileSendSettledRejection(t *testing.T) {
 	}
 	if err := p.Submit(); !errors.As(err, &refused) {
 		t.Fatalf("settled refusal not retained: %v", err)
+	}
+}
+
+func TestMobileSteeringIsBoundBeforePreparingAttachments(t *testing.T) {
+	state := contracts.Snapshot{Sessions: []contracts.Session{{ID: "s", Status: contracts.Working}}, Runs: []contracts.Run{{SessionID: "s", ID: "first", Status: contracts.RunStatusRunning}}}
+	var frame view
+	if err := json.Unmarshal([]byte(project(state, "s", false, false, false)), &frame); err != nil {
+		t.Fatal(err)
+	}
+	runID := frame.Sessions[0].RunID
+	if runID != "first" {
+		t.Fatal("current run was missing from the frame")
+	}
+	cmd, err := prepareCommand(state, "s", "", "", "correct", contracts.DeliverySteer, runID)
+	if err != nil || cmd.RunID != runID {
+		t.Fatalf("steering target=%q: %v", cmd.RunID, err)
+	}
+	state.Runs[0].Status = contracts.RunStatusCompleted
+	state.Sessions[0].Status = contracts.Idle
+	for _, busy := range []bool{false, true} {
+		if busy {
+			state.Sessions[0].Status = contracts.Working
+			state.Runs = append(state.Runs, contracts.Run{SessionID: "s", ID: "second", Status: contracts.RunStatusRunning})
+		}
+		if _, err := prepareCommand(state, "s", "", "", "correct", contracts.DeliverySteer, runID); !errors.Is(err, contracts.ErrRunChanged) {
+			t.Fatalf("expired steering accepted when busy=%v: %v", busy, err)
+		}
 	}
 }

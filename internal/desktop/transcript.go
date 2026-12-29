@@ -805,10 +805,11 @@ func (a *App) transcriptFooter(message contracts.Message, hovered func() bool) {
 			copyVisible = transcriptCopyButton(message)
 			metricsOpen = a.replyMetricsView(message)
 			if a.replyRetryable(message) {
+				runID := contracts.RetryableRunID(a.state, message.SessionID)
 				iconButton("refresh", tr("Retry response")).Disabled(func() bool {
 					a.transcriptUpdates().Get()
-					return a.sessionRunInFlight(message.SessionID) || !a.state.HasSessionModel(message.SessionID)
-				}).OnClick(func() { a.resumeTurn(message.SessionID) })
+					return runID == "" || contracts.RetryableRunID(a.state, message.SessionID) != runID || !a.state.HasSessionModel(message.SessionID)
+				}).OnClick(func() { a.dispatch(contracts.RetryMessage{SessionID: message.SessionID, RunID: runID}) })
 			}
 			ui.Text(date(message.CreatedAt.Local(), "Jan 2, 3:04 PM")).Key("message-date:"+message.ID).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted))
 		})

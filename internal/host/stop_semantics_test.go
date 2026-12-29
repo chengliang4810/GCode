@@ -89,7 +89,7 @@ func TestStopSemanticsUserStopPublishesStoppingThenInterrupted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := core.StopMessage(ctx, contracts.StopMessage{SessionID: sid}); err != nil {
+	if err := core.StopMessage(ctx, contracts.StopMessage{SessionID: sid, RunID: contracts.ActiveRunID(state, sid)}); err != nil {
 		t.Fatal(err)
 	}
 	timer := time.NewTimer(10 * time.Second)

@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -213,10 +214,10 @@ func (c *Client) newRequest(ctx context.Context, method, path string, body any) 
 }
 
 func (c *Client) send(request *http.Request) (*http.Response, error) {
-	return c.sendAcceptingStatus(request, 0)
+	return c.sendAcceptingStatus(request)
 }
 
-func (c *Client) sendAcceptingStatus(request *http.Request, extraStatus int) (*http.Response, error) {
+func (c *Client) sendAcceptingStatus(request *http.Request, extraStatus ...int) (*http.Response, error) {
 	if c.token != "" {
 		request.Header.Set("Authorization", "Bearer "+c.token)
 		request.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
@@ -229,7 +230,7 @@ func (c *Client) sendAcceptingStatus(request *http.Request, extraStatus int) (*h
 	if err != nil {
 		return nil, err
 	}
-	if response.StatusCode != extraStatus && (response.StatusCode < 200 || response.StatusCode >= 300) {
+	if !slices.Contains(extraStatus, response.StatusCode) && (response.StatusCode < 200 || response.StatusCode >= 300) {
 		return nil, remoteFailure(request.URL.Path, response)
 	}
 	return response, nil
@@ -504,7 +505,16 @@ var ErrCommandOutcomeUnknown = errors.New("command outcome unknown; verify the r
 // SendRejected is a settled refusal, unlike a transport error or an unconfirmed outcome.
 type SendRejected struct{ Reason string }
 
-func (e *SendRejected) Error() string { return e.Reason }
+func (e *SendRejected) Error() string {
+	if e.Reason == runChangedCode {
+		return contracts.ErrRunChanged.Error()
+	}
+	return e.Reason
+}
+
+func (e *SendRejected) Is(target error) bool {
+	return target == contracts.ErrRunChanged && e.Reason == runChangedCode
+}
 
 // SendReceiptResult interprets a matching HTTP or command.applied receipt.
 func SendReceiptResult(ok bool, reason string) error {
@@ -531,17 +541,18 @@ func (c *Client) SubmitWithID(ctx context.Context, commandID string, operation c
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	submission := commandSubmission{CommandID: commandID, Operation: operation}
-	var extraStatus int
+	var extraStatus []int
 	switch request := operation.(type) {
 	case contracts.SendMessage:
-		extraStatus = http.StatusBadRequest
-	case contracts.SaveProvider, contracts.DeleteProvider, contracts.AnswerQuestion:
-		extraStatus = http.StatusConflict
+		extraStatus = []int{http.StatusBadRequest, http.StatusConflict}
+	case contracts.SaveProvider, contracts.DeleteProvider, contracts.AnswerQuestion,
+		contracts.StopMessage, contracts.RetryMessage, contracts.SteerQueuedMessage, contracts.RunQueuedMessage:
+		extraStatus = []int{http.StatusConflict}
 	case contracts.UpdateSettings:
 		if request.Settings == nil {
 			return errors.New("settings payload is required")
 		}
-		extraStatus = http.StatusConflict
+		extraStatus = []int{http.StatusConflict}
 		settings := *request.Settings
 		submission.ExpectedRevision, settings.Revision = settings.Revision, 0
 		request.Settings = &settings
@@ -551,7 +562,7 @@ func (c *Client) SubmitWithID(ctx context.Context, commandID string, operation c
 	if err != nil {
 		return err
 	}
-	response, err := c.sendAcceptingStatus(request, extraStatus)
+	response, err := c.sendAcceptingStatus(request, extraStatus...)
 	if err != nil {
 		return err
 	}
@@ -575,6 +586,9 @@ func (c *Client) SubmitWithID(ctx context.Context, commandID string, operation c
 	if !reply.OK || response.StatusCode == http.StatusConflict {
 		if reply.Error == unknownOutcomeCode {
 			return ErrCommandOutcomeUnknown
+		}
+		if reply.Error == runChangedCode {
+			return contracts.ErrRunChanged
 		}
 		if reply.Error == questionClosedCode {
 			return contracts.ErrQuestionClosed

@@ -25,7 +25,7 @@ type Submission struct {
 	receipt                      *contracts.Event
 }
 
-func prepareCommand(s contracts.Snapshot, id, projectID, modelID, text, delivery string) (contracts.SendMessage, error) {
+func prepareCommand(s contracts.Snapshot, id, projectID, modelID, text, delivery, runID string) (contracts.SendMessage, error) {
 	send := contracts.SendMessage{RequestID: "mobile:" + rand.Text(), SessionID: id, Text: text}
 	if id != "" {
 		i := s.SessionIndex(id)
@@ -36,8 +36,15 @@ func prepareCommand(s contracts.Snapshot, id, projectID, modelID, text, delivery
 		if session.ManagedExecution() {
 			return send, errors.New("受托会话不能发送普通消息")
 		}
-		if session.Status == contracts.Working {
-			send.Delivery = s.Settings.General.ActiveDelivery(delivery)
+		send.Delivery = delivery
+		if delivery == contracts.DeliverySteer {
+			send.RunID = runID
+			if runID == "" || contracts.ActiveRunID(s, id) != runID {
+				return send, contracts.ErrRunChanged
+			}
+		}
+		if err := send.Validate(); err != nil {
+			return send, err
 		}
 		send.ProjectID, send.ModelID, send.ReasoningLevel = session.ProjectID, session.ModelID, session.ReasoningLevel
 		return send, nil
@@ -60,14 +67,14 @@ func prepareCommand(s contracts.Snapshot, id, projectID, modelID, text, delivery
 }
 
 // PrepareSend freezes the selected model and imports attachments exactly once.
-func (c *Client) PrepareSend(id, projectID, modelID, text, delivery, name string, file []byte) (*Submission, error) {
+func (c *Client) PrepareSend(id, projectID, modelID, text, delivery, runID, name string, file []byte) (*Submission, error) {
 	if strings.TrimSpace(text) == "" && len(file) == 0 {
 		return nil, errors.New("消息不能为空")
 	}
 	if len(file) > contracts.MaxAttachmentBytes {
 		return nil, errors.New("附件最大 24 MiB")
 	}
-	command, err := prepareCommand(c.client.LocalSnapshot(), id, projectID, modelID, text, delivery)
+	command, err := prepareCommand(c.client.LocalSnapshot(), id, projectID, modelID, text, delivery, runID)
 	if err != nil {
 		return nil, err
 	}

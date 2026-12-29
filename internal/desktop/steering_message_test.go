@@ -24,6 +24,7 @@ func steeringApp(t *testing.T) *App {
 	firstID := a.state.Sessions[0].ID
 	a.selectSession(firstID)
 	a.state.Runtime = &contracts.RuntimeInfo{}
+	a.state.Runs = append(a.state.Runs, contracts.Run{ID: "running", SessionID: firstID, Status: contracts.RunStatusRunning, StartedAt: time.Now()})
 	start := time.Date(2026, 11, 1, 8, 0, 0, 0, time.UTC)
 	a.state.Queue = []contracts.QueuedMessage{
 		{ID: "queue-next", SessionID: firstID, Text: "Waits for the next turn", Delivery: "follow-up", CreatedAt: start},

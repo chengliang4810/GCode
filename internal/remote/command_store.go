@@ -31,6 +31,7 @@ const (
 	claimStaleSettings
 	claimStaleProvider
 	claimQuestionClosed
+	claimRunChanged
 )
 
 func (d *Devices) commandLedger(now func() time.Time) (*idempotencyLedger, error) {
@@ -91,6 +92,8 @@ func (l *idempotencyLedger) load() error {
 			entry.outcome.err = staleProviderCode
 		case claimQuestionClosed:
 			entry.outcome.err = questionClosedCode
+		case claimRunChanged:
+			entry.outcome.err = runChangedCode
 		default:
 			return invalid
 		}

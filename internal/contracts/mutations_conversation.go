@@ -27,6 +27,7 @@ type ConversationMutations interface {
 	AnswerQuestion(context.Context, AnswerQuestion) error
 	RemoveQueuedMessage(context.Context, RemoveQueuedMessage) error
 	SteerQueuedMessage(context.Context, SteerQueuedMessage) error
+	RunQueuedMessage(context.Context, RunQueuedMessage) error
 	EditQueuedMessage(context.Context, EditQueuedMessage) error
 	MoveQueuedMessage(context.Context, MoveQueuedMessage) error
 	StopTask(context.Context, StopTask) error
@@ -326,6 +327,7 @@ func (c ReorderGroup) Validate() error {
 }
 
 type SendMessage struct {
+	RunID            string        `json:"runId,omitempty"`
 	ReplaceMessageID string        `json:"replaceMessageId,omitempty"`
 	Delivery         string        `json:"delivery"`
 	Checkout         *CheckoutPlan `json:"checkout,omitempty"`
@@ -356,6 +358,13 @@ func (c SendMessage) Freeze() Operation { return c.Clone() }
 func (c SendMessage) TargetSessionID() string { return c.SessionID }
 
 func (c SendMessage) Validate() error {
+	if c.Delivery == DeliverySteer {
+		if c.SessionID == "" || c.RunID == "" {
+			return ErrRunChanged
+		}
+	} else if c.RunID != "" {
+		return errors.New("only steering can target a run")
+	}
 	if c.Delivery != "" && c.Delivery != DeliveryFollowUp && c.Delivery != DeliverySteer {
 		return errors.New("invalid message delivery")
 	}
@@ -371,6 +380,7 @@ func (c SendMessage) Validate() error {
 }
 
 type StopMessage struct {
+	RunID     string `json:"runId,omitempty"`
 	SessionID string `json:"sessionId,omitempty"`
 }
 
@@ -381,13 +391,14 @@ func (c StopMessage) Freeze() Operation { return c }
 func (c StopMessage) TargetSessionID() string { return c.SessionID }
 
 func (c StopMessage) Validate() error {
-	if c.SessionID == "" {
-		return errors.New("session ID is required")
+	if c.RunID == "" || c.SessionID == "" {
+		return ErrRunChanged
 	}
 	return nil
 }
 
 type RetryMessage struct {
+	RunID     string `json:"runId,omitempty"`
 	SessionID string `json:"sessionId,omitempty"`
 	RequestID string `json:"requestId,omitempty"`
 }
@@ -399,8 +410,8 @@ func (c RetryMessage) Freeze() Operation { return c }
 func (c RetryMessage) TargetSessionID() string { return c.SessionID }
 
 func (c RetryMessage) Validate() error {
-	if c.SessionID == "" {
-		return errors.New("session ID is required")
+	if c.RunID == "" || c.SessionID == "" {
+		return ErrRunChanged
 	}
 	return nil
 }
@@ -452,6 +463,7 @@ func (c RemoveQueuedMessage) Validate() error {
 }
 
 type SteerQueuedMessage struct {
+	RunID     string `json:"runId,omitempty"`
 	ID        string `json:"id,omitempty"`
 	SessionID string `json:"sessionId,omitempty"`
 }
@@ -465,8 +477,30 @@ func (c SteerQueuedMessage) Freeze() Operation { return c }
 func (c SteerQueuedMessage) TargetSessionID() string { return c.SessionID }
 
 func (c SteerQueuedMessage) Validate() error {
+	if c.RunID == "" || c.SessionID == "" {
+		return ErrRunChanged
+	}
 	if c.ID == "" {
 		return errors.New("object ID is required")
+	}
+	return nil
+}
+
+type RunQueuedMessage struct {
+	ID        string `json:"id"`
+	SessionID string `json:"sessionId"`
+}
+
+func (c RunQueuedMessage) Apply(ctx context.Context, to Mutations) error {
+	return to.RunQueuedMessage(ctx, c)
+}
+
+func (c RunQueuedMessage) Freeze() Operation       { return c }
+func (c RunQueuedMessage) TargetSessionID() string { return c.SessionID }
+
+func (c RunQueuedMessage) Validate() error {
+	if c.SessionID == "" || c.ID == "" {
+		return errors.New("session and queued message IDs are required")
 	}
 	return nil
 }

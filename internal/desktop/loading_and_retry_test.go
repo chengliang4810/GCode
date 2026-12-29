@@ -90,7 +90,11 @@ func settledReply(t *testing.T, status string) (*App, contracts.Message) {
 		case <-time.After(10 * time.Second):
 			t.Fatal("follow-up model request did not start")
 		}
-		desktopExecute(t, a.service, contracts.StopMessage{SessionID: id})
+		state, err := a.service.Snapshot(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		desktopExecute(t, a.service, contracts.StopMessage{SessionID: id, RunID: contracts.ActiveRunID(state, id)})
 	}
 	snapshot := awaitDesktopSnapshot(t, a.service, id, func(state contracts.Snapshot) bool { return state.Sessions[0].LastOutcome == status })
 	a.apply(snapshot)

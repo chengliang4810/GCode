@@ -276,7 +276,7 @@ func TestCommittedSeamKeepsItsRatioAndEscapeStopsTheRun(t *testing.T) {
 	}
 	stopped := false
 	for _, command := range queuedOperations[contracts.StopMessage](a) {
-		if command.SessionID != "" {
+		if command.SessionID == a.sessionID && command.RunID == "active" {
 			stopped = true
 		}
 	}

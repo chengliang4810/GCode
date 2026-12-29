@@ -432,6 +432,7 @@ func TestSubagentFooterWrapAndStop(t *testing.T) {
 		a.state.Runs = []contracts.Run{{ID: "turn", SessionID: child.ID, StartedAt: finished.Add(-time.Second), FinishedAt: &finished, Status: "completed"}}
 		a.state.Messages[child.ID] = nil
 		accounting.Refresh(&a.state, attempts, []string{child.ID})
+		a.state.Runs = append(a.state.Runs, contracts.Run{ID: "current", SessionID: child.ID, Status: contracts.RunStatusRunning, StartedAt: finished})
 		holdDesktopJobs(t, a)
 		for _, width := range []int{720, int(design.RightMin)} {
 			tt := ui.NewTester(func() {
@@ -473,7 +474,7 @@ func TestSubagentFooterWrapAndStop(t *testing.T) {
 			t.Fatalf("expected two stop commands, got %+v", queuedOperations[contracts.StopMessage](a))
 		}
 		for _, command := range queuedOperations[contracts.StopMessage](a) {
-			if command.SessionID != child.ID {
+			if command.SessionID != child.ID || command.RunID != "current" {
 				t.Fatalf("wrong stop target: %+v", command)
 			}
 		}

@@ -52,7 +52,7 @@ func (a *App) splitComposer(leaf worklayout.Leaf, view paneFrame) {
 					a.activatePane(leaf.ID)
 					return a.sessionID == id && a.send(text, delivery)
 				},
-				onStop:         func() { a.stopSideMessage(id) },
+				onStop:         func() { a.stopSessionRun(id) },
 				onResume:       func() { a.resumeTurn(id) },
 				onChooseAttach: func() { controls.forInteraction().chooseAttachments() },
 				onFilesDrop:    func(paths []string) { controls.forInteraction().dropAttachments(paths) },

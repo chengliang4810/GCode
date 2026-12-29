@@ -4,6 +4,7 @@ struct Entry: Decodable, Identifiable {
     let ID, Title, Project, Status: String
     let Archived, Pinned: Bool
     let TopLevel, CanSend: Bool?
+    let RunID: String?
     let Catalog: ModelCatalog?
     var id: String { self.ID }
 }

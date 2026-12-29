@@ -113,7 +113,7 @@ func TestQueueActionsRespectExplicitSession(t *testing.T) {
 	core.mu.Unlock()
 	for _, command := range []contracts.Operation{
 		contracts.RemoveQueuedMessage{ID: "a", SessionID: other},
-		contracts.SteerQueuedMessage{ID: "a", SessionID: other},
+		contracts.SteerQueuedMessage{ID: "a", SessionID: other, RunID: "other-run"},
 		contracts.MoveQueuedMessage{Reorder: &contracts.ReorderInput{SourceID: "b", TargetID: "a"}, SessionID: other},
 		contracts.EditQueuedMessage{ID: "a", SessionID: other, Text: "changed"},
 	} {
@@ -211,7 +211,7 @@ func TestQueueSteeringJoinsTurnAndFollowUpsRunSeparately(t *testing.T) {
 	if err := core.EditQueuedMessage(ctx, contracts.EditQueuedMessage{ID: state.Queue[0].ID, SessionID: sessionID, Text: "edited one"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.SteerQueuedMessage(ctx, contracts.SteerQueuedMessage{ID: state.Queue[1].ID, SessionID: sessionID}); err != nil {
+	if err := core.SteerQueuedMessage(ctx, contracts.SteerQueuedMessage{ID: state.Queue[1].ID, SessionID: sessionID, RunID: contracts.ActiveRunID(state, sessionID)}); err != nil {
 		t.Fatal(err)
 	}
 	state, _ = core.Snapshot(ctx, sessionID)
@@ -285,15 +285,18 @@ func waitQueueDone(t *testing.T, core *Host, sessionID string) contracts.Snapsho
 func TestStopRestoresSteeringAsEditableFollowUps(t *testing.T) {
 	core, sid := startBlockingShell(t)
 	ctx := t.Context()
+	state, _ := core.Snapshot(ctx, sid)
 	for _, delivery := range []string{"follow-up", "steer"} {
-		if err := core.SendMessage(ctx, contracts.SendMessage{Text: delivery, SessionID: sid, Delivery: delivery}); err != nil {
+		cmd := contracts.SendMessage{Text: delivery, SessionID: sid}
+		cmd.SetActiveDelivery(state, delivery)
+		if err := core.SendMessage(ctx, cmd); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := core.StopMessage(ctx, contracts.StopMessage{SessionID: sid}); err != nil {
+	if err := core.StopMessage(ctx, contracts.StopMessage{SessionID: sid, RunID: contracts.ActiveRunID(state, sid)}); err != nil {
 		t.Fatal(err)
 	}
-	state := waitRunSettled(t, core, sid)
+	state = waitRunSettled(t, core, sid)
 	if len(state.Queue) != 2 || state.Queue[0].Text != "follow-up" || state.Queue[1].Text != "steer" || state.Queue[1].Steering() {
 		t.Fatalf("undelivered messages: %+v", state.Queue)
 	}
@@ -374,7 +377,8 @@ func TestQueueValidatesAttachmentsBeforeAcceptance(t *testing.T) {
 	}
 
 	for _, delivery := range []string{contracts.DeliverySteer, contracts.DeliveryFollowUp} {
-		send := contracts.SendMessage{SessionID: id, Text: "queued " + delivery, Delivery: delivery, RequestID: delivery, Attachments: []contracts.Attachment{{ID: "missing"}}}
+		send := contracts.SendMessage{SessionID: id, Text: "queued " + delivery, RequestID: delivery, Attachments: []contracts.Attachment{{ID: "missing"}}}
+		send.SetActiveDelivery(state, delivery)
 		if err = core.SendMessage(ctx, send); err == nil || !strings.Contains(err.Error(), "attachment not found") {
 			t.Errorf("unknown attachment accepted for %s: %v", delivery, err)
 		}

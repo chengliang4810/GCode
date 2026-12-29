@@ -165,7 +165,7 @@ func TestBackgroundShellReturnsToOriginalConversation(t *testing.T) {
 			state, _ := core.Snapshot(t.Context())
 			sid := state.Sessions[0].ID
 			if tc.stop {
-				if err := core.StopMessage(t.Context(), contracts.StopMessage{SessionID: sid}); err != nil {
+				if err := core.StopMessage(t.Context(), contracts.StopMessage{SessionID: sid, RunID: contracts.ActiveRunID(state, sid)}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -190,13 +190,13 @@ func TestBackgroundShellReturnsToOriginalConversation(t *testing.T) {
 			}
 			close(ready)
 			if tc.compact {
-				waitSubagentState(t, core, func(s contracts.Snapshot) bool {
+				state = waitSubagentState(t, core, func(s contracts.Snapshot) bool {
 					core.mu.Lock()
 					defer core.mu.Unlock()
 					return len(core.state.Queue) == 1 && core.state.Queue[0].Source == "background"
 				}, sid)
 				if tc.stopCompact {
-					if err := core.StopMessage(t.Context(), contracts.StopMessage{SessionID: sid}); err != nil {
+					if err := core.StopMessage(t.Context(), contracts.StopMessage{SessionID: sid, RunID: contracts.ActiveRunID(state, sid)}); err != nil {
 						t.Fatal(err)
 					}
 					state = waitSubagentState(t, core, runsFinished, sid)
@@ -221,7 +221,7 @@ func TestBackgroundShellReturnsToOriginalConversation(t *testing.T) {
 				if calls.Load() != 2 {
 					t.Fatal("stopped turn restarted")
 				}
-				if err := core.RetryMessage(t.Context(), contracts.RetryMessage{SessionID: sid}); err != nil {
+				if err := core.RetryMessage(t.Context(), contracts.RetryMessage{SessionID: sid, RunID: contracts.RetryableRunID(state, sid)}); err != nil {
 					t.Fatal(err)
 				}
 			}

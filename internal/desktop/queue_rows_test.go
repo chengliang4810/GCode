@@ -57,6 +57,7 @@ func queueRowApp(t *testing.T) *App {
 	firstID := a.state.Sessions[0].ID
 	a.selectSession(firstID)
 	a.state.Runtime = &contracts.RuntimeInfo{}
+	a.state.Runs = append(a.state.Runs, contracts.Run{ID: "running", SessionID: firstID, Status: contracts.RunStatusRunning, StartedAt: time.Now()})
 	a.state.Queue = []contracts.QueuedMessage{
 		{ID: "queue-1", SessionID: firstID, Text: "First queued message"},
 		{ID: "queue-2", SessionID: firstID, Text: "Second queued message"},
@@ -75,7 +76,7 @@ func TestQueueRowSteers(t *testing.T) {
 	if err := tt.Click("Send as steering"); err != nil {
 		t.Fatal(err)
 	}
-	if len(queuedOperations[contracts.SteerQueuedMessage](a)) != 1 || queuedOperations[contracts.SteerQueuedMessage](a)[0].ID != "queue-1" {
+	if len(queuedOperations[contracts.SteerQueuedMessage](a)) != 1 || queuedOperations[contracts.SteerQueuedMessage](a)[0].ID != "queue-1" || queuedOperations[contracts.SteerQueuedMessage](a)[0].RunID != "running" {
 		t.Fatalf("queue commands = %+v", queuedOperations[contracts.SteerQueuedMessage](a))
 	}
 }

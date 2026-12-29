@@ -52,6 +52,13 @@ func (e Library) Submitted(requestID string) bool {
 	return false
 }
 
+func (e Library) RetryTarget(command contracts.RetryMessage) (contracts.Session, error) {
+	if command.RunID == "" || contracts.RetryableRunID(*e.state, command.SessionID) != command.RunID {
+		return contracts.Session{}, contracts.ErrRunChanged
+	}
+	return e.state.Sessions[e.state.SessionIndex(command.SessionID)], nil
+}
+
 func (e Library) GroupIndex(id string) int {
 	return slices.IndexFunc(e.state.SessionGroups, func(g contracts.SessionGroup) bool { return g.ID == id })
 }

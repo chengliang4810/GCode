@@ -60,6 +60,7 @@ func TestDraftImportBlocksSendWithoutChangingAction(t *testing.T) {
 					controls = a.sideControls(id, side)
 				}
 				a.state.Sessions[a.state.SessionIndex(id)].Status = contracts.Working
+				a.state.Runs = append(a.state.Runs, contracts.Run{SessionID: id, ID: "active", Status: contracts.RunStatusRunning})
 				a.state.Settings.General.ActiveTurnSendBehavior = delivery
 				a.syncComposerSendPreference()
 				label := "Steer the running response"
@@ -109,7 +110,7 @@ func TestDraftImportBlocksSendWithoutChangingAction(t *testing.T) {
 				if err := tt.Click(stop); err != nil {
 					t.Fatal(err)
 				}
-				if stops := queuedOperations[contracts.StopMessage](a); len(stops) != 1 || stops[0].SessionID != id {
+				if stops := queuedOperations[contracts.StopMessage](a); len(stops) != 1 || stops[0].SessionID != id || stops[0].RunID != "active" {
 					t.Fatalf("empty composer could not stop: %v", stops)
 				}
 				finish(nil, nil)

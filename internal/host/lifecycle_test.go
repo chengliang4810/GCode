@@ -286,7 +286,7 @@ func TestRemoveQueuedMessagePreventsExecutionAndStopCancels(t *testing.T) {
 	if err := remove.Apply(ctx, core); err == nil {
 		t.Fatal("a stale removal must not transfer a message back to a client's draft")
 	}
-	if err := core.StopMessage(ctx, contracts.StopMessage{SessionID: sid}); err != nil {
+	if err := core.StopMessage(ctx, contracts.StopMessage{SessionID: sid, RunID: contracts.ActiveRunID(state, sid)}); err != nil {
 		t.Fatal(err)
 	}
 	state = waitIdle(t, core, sid)

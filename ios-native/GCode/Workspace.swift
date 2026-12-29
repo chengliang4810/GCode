@@ -345,6 +345,7 @@ struct QueueCard: View {
     @ObservedObject var host: Connection
     let client: HostkitClient
     let session: String
+    let runID: String?
     let item: Message
     let queue: [Message]
     @State private var editing = false
@@ -362,7 +363,11 @@ struct QueueCard: View {
             HStack {
                 Label("排队中", systemImage: "clock").font(.caption.weight(.medium)).foregroundStyle(Theme.Text.secondary)
                 Spacer()
-                Button("插话") { run { try client.steerQueued(session, id_: key) } }
+                if let runID {
+                    Button("插话") { run { try client.steerQueued(session, id_: key, runID: runID) } }
+                } else {
+                    Button("单独执行") { run { try client.runQueued(session, id_: key) } }
+                }
                 Menu {
                     Button("编辑") { draft = item.Text; editing = true }
                     if let n = queue.firstIndex(where: { $0.id == item.id }) {

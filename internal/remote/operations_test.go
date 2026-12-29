@@ -34,7 +34,10 @@ func TestOperationRouteRoundTrip(t *testing.T) {
 		contracts.ChangeFile{Action: contracts.FileSave, ID: "f", Text: "世界", Version: 3},
 		contracts.UpdateGoal{Action: contracts.GoalPause, SessionID: "s", ID: "g"},
 		contracts.EditQueuedMessage{ID: "queued", SessionID: "s", Text: "edited"},
-		contracts.SteerQueuedMessage{ID: "queued", SessionID: "s"},
+		contracts.SteerQueuedMessage{ID: "queued", SessionID: "s", RunID: "r"},
+		contracts.RunQueuedMessage{ID: "queued", SessionID: "s"},
+		contracts.StopMessage{SessionID: "s", RunID: "r"},
+		contracts.RetryMessage{SessionID: "s", RunID: "r"},
 		contracts.AnswerQuestion{ID: "request", SessionID: "session", QuestionAnswers: []contracts.QuestionAnswer{{Options: []string{"A", "B"}}}},
 	} {
 		data, err := encodeOperation(op)

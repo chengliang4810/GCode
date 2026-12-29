@@ -4,7 +4,8 @@
 
 ## 版本和设备
 
-- 版本由 `internal/remote.ProtocolVersion` 定义。当前为 4，路由前缀为 `/v1`。受保护请求同时携带 `X-GCode-Protocol: 4` 和 `Authorization: Bearer <设备令牌>`。缺少、重复或错误的版本返回 HTTP 426，响应中的 `accept` 仅列出当前版本。宿主存储格式在 `internal/session/store` 单独定义。
+- 版本由 `internal/remote.ProtocolVersion` 定义。当前为 5，路由前缀为 `/v1`。受保护请求同时携带 `X-GCode-Protocol: 5` 和 `Authorization: Bearer <设备令牌>`。缺少、重复或错误的版本返回 HTTP 426，响应中的 `accept` 仅列出当前版本。宿主存储格式在 `internal/session/store` 单独定义。
+- 停止、继续、插话及队列转插话必须携带用户发起操作时的 `runId`。过期操作返回 HTTP 409 和 `run-changed`，命令回执重放保留冲突结果。客户端保留未发送内容并更新会话，不得把旧操作改投新任务。空闲时单独运行一条排队输入使用 `queue.run`。
 - `GET /v1/handshake` 返回宿主标识、应用和协议版本、配对、TLS 和请求上限。`POST /v1/pair` 用 `code`、`deviceName` 换取设备及令牌。这两个接口均允许无凭据、无版本头的请求。中继的配对流只允许配对请求。
 - 首次引导签发管理员设备，已配对管理员经 `POST /v1/pair/code` 签发控制设备。配对码长 8 个字符，有效期 10 分钟，成功使用后失效。最多 16 台有效设备。撤销设备时终止对应的活动订阅和文件传输。
 - 宿主依据 `routeScopes` 和操作绑定检查读、控制、管理权限。远程交互终端还要求宿主授权该设备。认证失败返回 401，权限不足返回 403。客户端对已知错误码做本地化，保留未识别错误的具体原因。

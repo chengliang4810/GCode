@@ -35,6 +35,8 @@ func ServiceError(language string, err error) string {
 		default:
 			return ""
 		}
+	case errors.Is(err, contracts.ErrRunChanged):
+		message = contracts.ErrRunChanged.Error()
 	case errors.Is(err, remote.ErrPairingCode):
 		message = "The pairing code is invalid or expired. Get a new code from the host."
 	case errors.Is(err, remote.ErrUnauthorized):

@@ -183,7 +183,7 @@ func TestNativeChat(t *testing.T) {
 	if switched := next(client, version); switched.Memory != nil || switched.Legion != nil || switched.Boards != nil || switched.Agents != nil {
 		t.Fatal("work management data retained after leaving the screen")
 	}
-	submission, err := client.PrepareSend("", "", "test/model", "hello", "", "", nil)
+	submission, err := client.PrepareSend("", "", "test/model", "hello", "", "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

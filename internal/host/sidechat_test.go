@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	sessions "gcode/internal/session"
 	"io"
@@ -132,7 +133,7 @@ func TestSideChatSnapshotIsHiddenIndependentAndPersistent(t *testing.T) {
 			t.Fatal("inherited history retained parent input ownership")
 		}
 	}
-	if err = core.RetryMessage(ctx, contracts.RetryMessage{SessionID: side.ID}); err == nil {
+	if err = core.RetryMessage(ctx, contracts.RetryMessage{SessionID: side.ID, RunID: "absent"}); err == nil {
 		t.Fatal("empty side chat may not retry the inherited parent task")
 	}
 	beforeHistory := model.CloneMessages(core.journal.Transcripts[side.ID].History)
@@ -257,7 +258,7 @@ func TestSideChatRunningParentBoundaryAndProtocolRequests(t *testing.T) {
 					}
 				}
 			}
-			if err = core.StopMessage(ctx, contracts.StopMessage{SessionID: parent.ID}); err != nil {
+			if err = core.StopMessage(ctx, contracts.StopMessage{SessionID: parent.ID, RunID: contracts.ActiveRunID(snapshot, parent.ID)}); err != nil {
 				t.Fatal(err)
 			}
 			waitSideChatSession(t, core, parent.ID, contracts.Idle)
@@ -308,7 +309,10 @@ func TestSideChatRunningParentBoundaryAndProtocolRequests(t *testing.T) {
 func TestSideChatRetryRequiresOwnHumanInputAfterCompaction(t *testing.T) {
 	var requests atomic.Int32
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests.Add(1)
+		if requests.Add(1) == 4 {
+			http.Error(w, "intentional failure after compaction", http.StatusBadRequest)
+			return
+		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		writeSideChatResponse(w, model.Chat, false)
 	}))
@@ -361,7 +365,7 @@ func TestSideChatRetryRequiresOwnHumanInputAfterCompaction(t *testing.T) {
 	if len(snapshot.Messages[sideID]) != 1 || snapshot.Messages[sideID][0].Role != "assistant" || requests.Load() != 1 {
 		t.Fatal("compaction did not produce the expected assistant-only status message")
 	}
-	if err = core.RetryMessage(ctx, contracts.RetryMessage{SessionID: sideID}); err == nil {
+	if err = core.RetryMessage(ctx, contracts.RetryMessage{SessionID: sideID, RunID: snapshot.Runs[len(snapshot.Runs)-1].ID}); err == nil {
 		t.Fatal("compaction status message allowed retrying inherited parent history")
 	}
 	if requests.Load() != 1 {
@@ -388,6 +392,10 @@ func TestSideChatRetryRequiresOwnHumanInputAfterCompaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitSideChatSession(t, core, sideID, contracts.Idle)
+	snapshot, err = core.Snapshot(ctx, sideID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	core.mu.Lock()
 	compacted := core.journal.Transcripts[sideID].Context
 	contextHasInput := slices.ContainsFunc(compacted, func(message model.Message) bool {
@@ -404,11 +412,18 @@ func TestSideChatRetryRequiresOwnHumanInputAfterCompaction(t *testing.T) {
 	if !hasSummary || !contextHasInput || !historyHasInput {
 		t.Fatal("compaction lost the summary or the accepted human input")
 	}
-	if err = core.RetryMessage(ctx, contracts.RetryMessage{SessionID: sideID}); err != nil {
+	if err = core.RetryMessage(ctx, contracts.RetryMessage{SessionID: sideID, RunID: snapshot.Runs[len(snapshot.Runs)-1].ID}); !errors.Is(err, contracts.ErrRunChanged) {
+		t.Fatalf("completed compaction was retryable: %v", err)
+	}
+	if err = core.SendMessage(ctx, contracts.SendMessage{SessionID: sideID, Text: "next side chat question"}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot = waitIdle(t, core, sideID)
+	if err = core.RetryMessage(ctx, contracts.RetryMessage{SessionID: sideID, RunID: contracts.RetryableRunID(snapshot, sideID)}); err != nil {
 		t.Fatalf("compaction incorrectly removed the side chat's retry eligibility: %v", err)
 	}
 	waitSideChatSession(t, core, sideID, contracts.Idle)
-	if requests.Load() != 4 {
+	if requests.Load() != 5 {
 		t.Fatalf("unexpected model requests: %d", requests.Load())
 	}
 }

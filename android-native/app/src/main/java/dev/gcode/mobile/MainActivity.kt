@@ -322,6 +322,8 @@ private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<Hos
     val sessions = remember(snapshot) { snapshot.rows("Sessions") }
     val threads = remember(sessions) { sessions.mainThreads() }
     val session = sessions.find { it.optString("ID") == id }
+    val runID = session?.optString("RunID").orEmpty()
+    val running = session?.optString("Status") == "working"
     val offline = snapshot.optBoolean("Offline")
     LaunchedEffect(id, attempt, watchingWork) {
         error = ""
@@ -501,7 +503,7 @@ private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<Hos
             LazyColumn(Modifier.fillMaxSize().touchRipple().sendRipple(ripple), state = list, verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap)) {
             items(messages, key = { it.getString("ID") }) { msg ->
                 if(msg.optString("Role")=="queue"){
-                    QueueCard(host,id,msg.getString("ID").removePrefix("queue:"),msg.getString("Text"),queue){error=it}
+                    QueueCard(host,id,runID,msg.getString("ID").removePrefix("queue:"),msg.getString("Text"),queue){error=it}
                     return@items
                 }
                 val user = msg.optString("Role") == "user"
@@ -569,7 +571,7 @@ private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<Hos
         ComposerBar(true, Modifier.fillMaxWidth().padding(bottom = 8.dp, top = 6.dp).heightIn(min = 52.dp)
             .softShadow(shape, if (LocalDark.current) .16f else .065f, 12.dp, 3.dp)
             .floatingChrome(shape).fieldFocus(editing, shape).padding(8.dp)) {
-            val stop = session?.optString("Status") == "working" && draft.isBlank() && file == null
+            val stop = running && draft.isBlank() && file == null
             key(id) {
                 LocalDictation(draft, { draft = it }, onFocus = { editing = it }) {
                     IconButton(modifier=Modifier.layoutId(ComposerBarLayout.LEADING).size(ComposerBarLayout.actionSize),enabled = !readingFile, onClick={picker.launch(arrayOf("*/*"))}){
@@ -593,12 +595,12 @@ private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<Hos
                     var operation = retry
                     try {
                         if (stop) {
-                            withContext(Dispatchers.IO) { host.stop(id) }
+                            withContext(Dispatchers.IO) { host.stop(id, runID) }
                         } else {
                             val send = retry ?: withContext(Dispatchers.IO) {
                                 val attachment = intent.attachment
                                 val submission: Submission = host.prepareSend(intent.session, intent.project, selectedModel, intent.text,
-                                    intent.delivery, attachment?.first.orEmpty(), attachment?.second)
+                                    if (running) intent.delivery else "", runID, attachment?.first.orEmpty(), attachment?.second)
                                 PreparedSend(intent, selectedModel, submission)
                             }
                             operation = send

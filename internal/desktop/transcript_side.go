@@ -111,16 +111,15 @@ func (a *App) sendSideMessage(session contracts.Session, state *sideComposerStat
 	}
 	id := "side:" + rand.Text()
 	busy := sideSessionBusy(session)
-	delivery := ""
-	if busy {
-		delivery = a.state.Settings.General.ActiveDelivery(choice)
-	}
 	state.Pending = &sidePendingSend{RequestID: id, Queued: busy}
 	state.Failure = ""
 	command := contracts.SendMessage{
 		RequestID: id, SessionID: session.ID, ProjectID: session.ProjectID,
-		ModelID: state.modelID, ReasoningLevel: state.reasoning, Delivery: delivery,
+		ModelID: state.modelID, ReasoningLevel: state.reasoning,
 		Text: strings.TrimSpace(text), Attachments: append([]contracts.Attachment(nil), state.Attachments...),
+	}
+	if busy {
+		command.SetActiveDelivery(a.state, choice)
 	}
 	a.stageLocalSend(command, text)
 	a.dispatchLocalSend(command, state, text, true)
@@ -245,7 +244,7 @@ func (a *App) subagentTranscriptFooter(session contracts.Session) {
 			return sideSessionBusy(a.sideSessionSnapshot(session.ID))
 		}, func() {
 			a.controlStopButton(tr("Stop response in ") + session.Title).
-				OnClick(func() { a.stopSideMessage(session.ID) })
+				OnClick(func() { a.stopSessionRun(session.ID) })
 		})
 	})
 }
@@ -307,7 +306,7 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 					onResume: func() { a.resumeTurn(session.ID) }, onSend: func(text, delivery string) bool {
 						current := currentSession()
 						return current.ID != "" && a.sendSideMessage(current, state, text, delivery)
-					}, onStop: func() { a.stopSideMessage(session.ID) },
+					}, onStop: func() { a.stopSessionRun(session.ID) },
 					onChooseAttach: controls.chooseAttachments, onPaste: controls.pasteAttachments,
 					onFilesDrop: controls.dropAttachments,
 				})
@@ -327,8 +326,8 @@ func (a *App) sideComposerView(session contracts.Session, state *sideComposerSta
 	})
 }
 
-func (a *App) stopSideMessage(id string) {
-	if sideSessionBusy(a.sideSessionSnapshot(id)) {
-		a.dispatch(contracts.StopMessage{SessionID: id})
+func (a *App) stopSessionRun(id string) {
+	if runID := contracts.ActiveRunID(a.state, id); runID != "" {
+		a.dispatch(contracts.StopMessage{SessionID: id, RunID: runID})
 	}
 }
