@@ -8,7 +8,10 @@ type MessageStarted struct{}
 type MessageRetry struct{}
 type MessageDelta struct{ Text, Reasoning string }
 type MessageDisplay struct{ Text string }
-type MessageEnded struct{ Usage model.Usage }
+type MessageEnded struct {
+	Usage             model.Usage
+	CachedToolHandoff bool
+}
 type ToolStarted struct {
 	Call        model.Call
 	DisplayName string

@@ -255,7 +255,7 @@ func Run(ctx context.Context, options Options) (runErr error) {
 			return err
 		}
 		request.ContextChange = ""
-		if err := options.Emit(MessageEnded{Usage: result.Usage}); err != nil {
+		if err := options.Emit(MessageEnded{Usage: result.Usage, CachedToolHandoff: result.CachedToolHandoff()}); err != nil {
 			return err
 		}
 		if result.Message.Text != "" {

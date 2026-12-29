@@ -42,7 +42,7 @@ func Estimate(request model.Request) int {
 
 func RecordUsage(request model.Request, result *model.Result, key string) {
 	u := result.Usage
-	if !u.Known || u.Input+u.Output <= 0 {
+	if !u.Known || u.Input+u.Output <= 0 || result.CachedToolHandoff() {
 		return
 	}
 	history := request.History

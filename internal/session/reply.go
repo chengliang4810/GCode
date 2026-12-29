@@ -52,15 +52,18 @@ func (r *Reply) Append(message *contracts.Message, delta agent.MessageDelta, pub
 	}
 }
 
-func FinishReply(message *contracts.Message, usage model.Usage, m model.Model, current contracts.ContextUsage) contracts.ContextUsage {
+func FinishReply(message *contracts.Message, event agent.MessageEnded, m model.Model, current contracts.ContextUsage) contracts.ContextUsage {
 	message.FinishThinking(time.Now())
-	message.Usage = contracts.Usage{InputTokens: usage.Input, OutputTokens: usage.Output, CachedTokens: usage.Cached, ContextTokens: usage.Input, ContextLimit: m.ContextWindow, Cost: m.Estimate(usage)}
-	reported := usage.Known || usage.Input > 0
+	usage := event.Usage
+	message.Usage = contracts.Usage{InputTokens: usage.Input, OutputTokens: usage.Output, CachedTokens: usage.Cached, ContextLimit: m.ContextWindow, Cost: m.Estimate(usage)}
+	reported := !event.CachedToolHandoff && (usage.Known || usage.Input > 0)
 	if !reported && current.Tokens != nil {
+		message.Usage.ContextTokens = int(*current.Tokens)
 		return current
 	}
 	var next contracts.ContextUsage
 	if reported {
+		message.Usage.ContextTokens = usage.Input
 		tokens := uint64(max(usage.Input, 0))
 		next.Tokens = &tokens
 	}

@@ -89,7 +89,7 @@ func (e *Host) applyAgentEventLocked(sessionID, runID string, event agent.Event,
 		e.journal.MarkDirty(sessionID)
 		return nil
 	case agent.MessageEnded:
-		e.state.ContextUsage[sessionID] = sessions.FinishReply(message, event.Usage, run.Model, e.state.ContextUsage[sessionID])
+		e.state.ContextUsage[sessionID] = sessions.FinishReply(message, event, run.Model, e.state.ContextUsage[sessionID])
 	case agent.ToolStarted, agent.ToolInputChanged:
 		tool := prepared.tool
 		if tool.Kind == contracts.ToolTaskOutput || tool.Kind == contracts.ToolTaskStop || tool.Kind == contracts.ToolTaskStatus {

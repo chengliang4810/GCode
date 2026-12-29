@@ -358,6 +358,13 @@ type Result struct {
 	Stop    StopReason
 }
 
+// Some gateways report a single cached token when handing off another tool
+// call from the same generation. This is billing data, not a window size.
+func (r Result) CachedToolHandoff() bool {
+	u := r.Usage
+	return len(r.Message.Calls) > 0 && u.Known && u.CacheKnown && u.Input == 1 && u.Cached == 1 && u.Output == 0
+}
+
 // StopReason describes execution semantics, independent of provider finish strings.
 type StopReason string
 

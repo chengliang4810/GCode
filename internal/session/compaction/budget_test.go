@@ -82,6 +82,30 @@ func TestContextPressureUsesReportedInputIncludingCacheOnlyOnce(t *testing.T) {
 	}
 }
 
+func TestCachedToolHandoffDoesNotReplaceContextMeasurement(t *testing.T) {
+	req := model.Request{History: []model.Message{{Role: "user", Summary: true, Text: strings.Repeat("summary", 800)}}}
+	usage := model.Usage{Known: true, CacheKnown: true, Input: 1, Cached: 1}
+	handoff := model.Result{Message: model.Message{Role: "assistant", Calls: []model.Call{{ID: "read1", Name: "read", Arguments: "{}"}}}, Usage: usage}
+	RecordUsage(req, &handoff, "m")
+	req.History = append(req.History, handoff.Message, model.Message{Role: "tool", CallID: "read1", Text: "file contents"})
+	limits := Limits{ModelKey: "m"}
+	if !NeedsBaseline(req.History) || pressure(req, limits) != Estimate(req) || handoff.Usage != usage {
+		t.Fatalf("handoff changed baseline or billing: %+v", handoff)
+	}
+	for _, result := range []model.Result{
+		{Message: model.Message{Role: "assistant", Text: "answer"}, Usage: usage},
+		{Message: handoff.Message, Usage: model.Usage{Known: true, Input: 1}},
+		{Message: handoff.Message, Usage: model.Usage{Known: true, CacheKnown: true, Input: 1, Cached: 1, Output: 1}},
+		{Message: handoff.Message, Usage: model.Usage{Known: true, CacheKnown: true, Input: 500, Cached: 500}},
+	} {
+		RecordUsage(req, &result, "m")
+		next := model.Request{History: append(req.History, result.Message)}
+		if NeedsBaseline(next.History) || pressure(next, limits) != result.Usage.Input+result.Usage.Output {
+			t.Fatalf("real measurement ignored: %+v", result)
+		}
+	}
+}
+
 func TestCompactionBaselineResetsOnlyUntilNewResponse(t *testing.T) {
 	history := []model.Message{{Role: "user", Summary: true}, {Role: "assistant", ContextUsage: &model.ContextUsage{HistoryLength: 9}}}
 	if !NeedsBaseline(history) {

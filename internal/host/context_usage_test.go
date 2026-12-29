@@ -146,6 +146,7 @@ func TestContextUsageKeepsPreviousWindowUntilNewModelReportsInput(t *testing.T) 
 		{agent.MessageStarted{}, 1000000, 0, "unknown"},
 		{agent.MessageEnded{}, 1000000, 1000000, "unknown"},
 		{agent.MessageEnded{Usage: model.Usage{Known: true, Input: 329000}}, 1000000, 1000000, "329000"},
+		{agent.MessageEnded{Usage: model.Usage{Known: true, CacheKnown: true, Input: 1, Cached: 1}, CachedToolHandoff: true}, 1000000, 1000000, "329000"},
 		{nil, 200000, 1000000, "329000"},
 		{agent.MessageStarted{}, 200000, 1000000, "329000"},
 		{agent.MessageEnded{Usage: model.Usage{Output: 10}}, 200000, 1000000, "329000"},
