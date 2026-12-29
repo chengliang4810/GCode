@@ -129,7 +129,7 @@ func (e *Host) sendWithCheckoutLocked(send contracts.SendMessage, checkout *gitw
 	if prepared != nil {
 		prompt = prepared.prompt
 	} else {
-		promptCWD, err := e.sessionPromptDirectoryLocked(session)
+		promptCWD, err := e.sessionPromptDirectoryLocked(session, send.Text)
 		if err != nil {
 			return err
 		}

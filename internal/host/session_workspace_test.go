@@ -18,6 +18,31 @@ import (
 	"gcode/internal/model"
 )
 
+func TestPlainInputDefersWorkspaceCheckToRun(t *testing.T) {
+	core, _ := resourceCore(t)
+	core.mu.Lock()
+	defer core.mu.Unlock()
+	session := contracts.Session{ID: "id", CWD: t.TempDir(), WorktreeID: "replaced"}
+	for _, text := range []string{"plain", "See [docs](https://example.org/a) or src/main.go"} {
+		if cwd, err := core.sessionPromptDirectoryLocked(session, text); err != nil || cwd != session.CWD {
+			t.Fatalf("plain input performed a workspace probe: cwd=%q err=%v", cwd, err)
+		}
+	}
+	for _, text := range []string{
+		"/review task",
+		contracts.PromptReference{Kind: "command", ID: "review", Label: "Review"}.Markdown(),
+		"Use " + contracts.PromptReference{Kind: "skill", ID: "docs", Label: "Docs"}.Markdown(),
+		"Ask " + contracts.PromptReference{Kind: "mcp", ID: "tools", Label: "Tools"}.Markdown(),
+	} {
+		if _, err := core.sessionPromptDirectoryLocked(session, text); !errors.Is(err, gitworkspace.ErrWorktreeChanged) {
+			t.Fatalf("expanded input did not validate its workspace: %q: %v", text, err)
+		}
+	}
+	if _, err := core.prepareSessionWorkspaceLocked(t.Context(), session, true); !errors.Is(err, gitworkspace.ErrWorktreeChanged) {
+		t.Fatalf("run preparation accepted a replaced workspace: %v", err)
+	}
+}
+
 func TestRemovedWorktreeReturnsOnNextTask(t *testing.T) {
 	repository := temporaryGitRepository(t)
 	var requests atomic.Int32
@@ -302,6 +327,9 @@ func TestSessionWorktreeIdentityAcrossBranchSwitchAndReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	current := after.Sessions[0]
+	if len(before.Messages[session.ID]) == 0 || len(after.Messages[session.ID]) != len(before.Messages[session.ID]) {
+		t.Fatal("rejected input changed the conversation")
+	}
 	if len(after.Runs) != len(before.Runs) || requests.Load() != 2 || current.WorktreeID != session.WorktreeID ||
 		current.SourceContext == nil || !current.SourceContext.ObservedAt.Equal(session.SourceContext.ObservedAt) {
 		t.Fatal("rejected replacement started a run or changed the last observation")

@@ -2,9 +2,10 @@ package host
 
 import (
 	"context"
-	"gcode/internal/gitworkspace"
 
 	"gcode/internal/contracts"
+	"gcode/internal/gitworkspace"
+	"gcode/internal/resources"
 )
 
 // Views observe availability without changing the last execution location.
@@ -63,8 +64,8 @@ func (e *Host) prepareSessionWorkspaceLocked(ctx context.Context, session contra
 
 // Prompt substitutions must use the same destination as the upcoming task.
 // Queued/steering inputs still belong to the running task until its boundary.
-func (e *Host) sessionPromptDirectoryLocked(session contracts.Session) (string, error) {
-	if e.runs[session.ID] != nil || gitworkspace.SessionBinding(session).ID == "" {
+func (e *Host) sessionPromptDirectoryLocked(session contracts.Session, text string) (string, error) {
+	if e.runs[session.ID] != nil || gitworkspace.SessionBinding(session).ID == "" || !resources.NeedsPromptExpansion(text) {
 		return session.CWD, nil
 	}
 	next, err := e.prepareSessionWorkspaceLocked(context.Background(), session, !session.ManagedExecution())

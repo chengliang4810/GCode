@@ -8,12 +8,19 @@ import (
 	"gcode/internal/mcp"
 )
 
+func NeedsPromptExpansion(text string) bool {
+	return strings.HasPrefix(text, "/") || strings.Contains(text, "gcode://")
+}
+
 func ExpandPrompt(root, cwd, text string) (string, error) {
 	prompt, additions, err := ResolvePrompt(root, cwd, text)
 	return JoinContext(prompt, additions), err
 }
 
 func ResolvePrompt(root, cwd, text string) (string, string, error) {
+	if !NeedsPromptExpansion(text) {
+		return text, "", nil
+	}
 	plain := contracts.PlainPrompt(text)
 	var catalog Catalog
 	if strings.HasPrefix(plain, "/") || strings.Contains(text, "gcode://skill/") {
