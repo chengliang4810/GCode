@@ -23,7 +23,8 @@ import (
 )
 
 func TestWorkspaceSnapshotAcrossFileBudget(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	// The race build repeatedly serializes 65 MiB for both warm and cold clients.
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
 	core := openTestHost(t)
 	dir := t.TempDir()
