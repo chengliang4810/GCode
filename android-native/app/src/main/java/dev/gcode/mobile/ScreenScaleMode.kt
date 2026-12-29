@@ -14,7 +14,7 @@ enum class ScreenScaleMode(val title: String) {
     Fit("适应"), Fill("填充"), Original("1:1");
 
     /** Base picture size at `zoom.scale == 1f` inside [room] (dp). Always
-     *  preserves [aspect] so both JPEG stills and WebRTC video fill the
+     *  preserves [aspect] so screen fill the
      *  picture box edge to edge without distortion or inner bars. */
     fun contentSize(aspect: Float, room: Size, displaySize: Size): Size {
         if (room.width <= 0f || room.height <= 0f || aspect <= 0f || !aspect.isFinite()) return Size.Zero

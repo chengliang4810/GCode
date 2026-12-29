@@ -49,9 +49,6 @@ func (e *HandshakeError) Error() string {
 type DialOptions struct {
 	// Password is sent to the relay over WSS, independently of the device token.
 	Password string
-	// Token is the paired device token. It travels in the Authorization header,
-	// never in the query string, so it cannot land in an access log.
-	Token string
 	// HostID defaults to the host id taken from the URL.
 	HostID string
 	// TLSConfig overrides the default verification. A self-signed relay needs
@@ -156,7 +153,7 @@ func DialClient(ctx context.Context, baseURL, hostID, token string, options Dial
 // DialPair connects to the relay as a device that has no token yet. It is the
 // only connection the relay accepts without a credential, and it exists for one
 // exchange: the host's pairing code turns this device into a real one, and every
-// later connection presents the token that exchange returned.
+// later connection presents a relay credential derived from the issued device token.
 //
 // The returned Conn is already switched to the pairing stream: the host serves
 // POST /v1/pair there and nothing else, so run the host's TLS inside it and

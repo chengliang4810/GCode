@@ -100,7 +100,7 @@ func verifyDeployed(relayURL, hostID, tokenFile, serverName, pairCode string) er
 	defer cancel()
 
 	client := tunnelClient(relayURL, hostID, strings.TrimSpace(string(token)), nil, serverName)
-	body, err := tunnelGet(ctx, client, "https://"+serverName+"/v1/handshake", "")
+	body, err := hostGet(ctx, client, "https://"+serverName+"/v1/handshake", "")
 	if err != nil {
 		return err
 	}
@@ -114,7 +114,7 @@ func verifyDeployed(relayURL, hostID, tokenFile, serverName, pairCode string) er
 		return fmt.Errorf("the tunnel answered as host %q, want %q", handshake.HostID, hostID)
 	}
 	step("tunnel reached host %s over %s and its certificate verified against the system store", hostID, relayURL)
-	status, err := tunnelStatus(ctx, client, "https://"+serverName+"/v1/snapshot", strings.TrimSpace(string(token)))
+	status, err := hostStatus(ctx, client, "https://"+serverName+"/v1/snapshot", strings.TrimSpace(string(token)))
 	if err != nil {
 		return err
 	}
@@ -144,7 +144,7 @@ func verifyDeployed(relayURL, hostID, tokenFile, serverName, pairCode string) er
 	step("a new device paired through the deployed relay and the host issued it device %s", paired.Device.ID)
 	newToken := paired.Token
 	pairedClient := tunnelClient(relayURL, hostID, newToken, nil, serverName)
-	status, err = tunnelStatus(ctx, pairedClient, "https://"+serverName+"/v1/snapshot", newToken)
+	status, err = hostStatus(ctx, pairedClient, "https://"+serverName+"/v1/snapshot", newToken)
 	if err != nil {
 		return err
 	}
@@ -268,15 +268,29 @@ func run(relayBinary, hostBinary, workDirectory string, keep bool) (err error) {
 	if err := waitForHostRegistration(ctx, relayHTTP, hostID); err != nil {
 		return fmt.Errorf("the host never registered with the relay: %w", err)
 	}
-	step("host registered with the relay; the public entry is the tunnel, not a local port")
+	step("host registered with the relay")
 
 	// 5. 客户端那一侧：拨中继、开流、在流里完成到宿主的 TLS 握手，再发真实请求。
 	roots, err := hostRoots(hostDirectory)
 	if err != nil {
 		return err
 	}
+	probe := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}}}
+	defer probe.CloseIdleConnections()
+	localURL := "https://127.0.0.1:" + hostPort
+	if _, err := hostGet(ctx, probe, localURL+"/v1/handshake", ""); err != nil {
+		return fmt.Errorf("local health probe: %w", err)
+	}
+	localStatus, err := hostStatus(ctx, probe, localURL+"/v1/snapshot", clientToken)
+	if err != nil {
+		return err
+	}
+	if localStatus != http.StatusNotFound {
+		return fmt.Errorf("authenticated snapshot via local probe = %d, want 404", localStatus)
+	}
+	step("loopback handshake returned 200, authenticated snapshot returned 404")
 	client := tunnelClient(relayOrigin, hostID, clientToken, roots, "127.0.0.1")
-	handshake, err := tunnelGet(ctx, client, "https://127.0.0.1/v1/handshake", "")
+	handshake, err := hostGet(ctx, client, "https://127.0.0.1/v1/handshake", "")
 	if err != nil {
 		return err
 	}
@@ -292,7 +306,7 @@ func run(relayBinary, hostBinary, workDirectory string, keep bool) (err error) {
 	step("client completed TLS with the host inside a relay stream and read /v1/handshake")
 
 	// 6. 带令牌的请求走同一条路径：证明鉴权与协议版本也在隧道里成立。
-	status, err := tunnelStatus(ctx, client, "https://127.0.0.1/v1/snapshot", clientToken)
+	status, err := hostStatus(ctx, client, "https://127.0.0.1/v1/snapshot", clientToken)
 	if err != nil {
 		return err
 	}
@@ -308,7 +322,7 @@ func run(relayBinary, hostBinary, workDirectory string, keep bool) (err error) {
 		return err
 	}
 	newClient := tunnelClient(relayOrigin, hostID, newToken, roots, "127.0.0.1")
-	status, err = tunnelStatus(ctx, newClient, "https://127.0.0.1/v1/snapshot", newToken)
+	status, err = hostStatus(ctx, newClient, "https://127.0.0.1/v1/snapshot", newToken)
 	if err != nil {
 		return err
 	}
@@ -329,7 +343,7 @@ func run(relayBinary, hostBinary, workDirectory string, keep bool) (err error) {
 
 	// 8. 客户端断开不影响宿主：新连接照常工作。
 	client.CloseIdleConnections()
-	if _, err := tunnelGet(ctx, client, "https://127.0.0.1/v1/handshake", ""); err != nil {
+	if _, err := hostGet(ctx, client, "https://127.0.0.1/v1/handshake", ""); err != nil {
 		return fmt.Errorf("the host stopped serving after the previous client left: %w", err)
 	}
 	step("a fresh stream still reaches the host after the previous client left")
@@ -357,7 +371,7 @@ func run(relayBinary, hostBinary, workDirectory string, keep bool) (err error) {
 		return fmt.Errorf("the host did not reconnect after the relay restart: %w", err)
 	}
 	client = tunnelClient(relayOrigin, hostID, clientToken, roots, "127.0.0.1")
-	if _, err := tunnelGet(ctx, client, "https://127.0.0.1/v1/handshake", ""); err != nil {
+	if _, err := hostGet(ctx, client, "https://127.0.0.1/v1/handshake", ""); err != nil {
 		return fmt.Errorf("the tunnel did not come back after the relay restart: %w", err)
 	}
 	step("host reconnected after a relay restart and the tunnel serves again")
@@ -678,7 +692,7 @@ func tunnelClient(relayOrigin, hostID, token string, roots *x509.CertPool, serve
 	return &http.Client{Transport: transport, Timeout: 30 * time.Second}
 }
 
-func tunnelGet(ctx context.Context, client *http.Client, url, token string) ([]byte, error) {
+func hostGet(ctx context.Context, client *http.Client, url, token string) ([]byte, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
@@ -694,12 +708,12 @@ func tunnelGet(ctx context.Context, client *http.Client, url, token string) ([]b
 	defer response.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(response.Body, 64<<10))
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s = %d over the tunnel: %s", url, response.StatusCode, body)
+		return nil, fmt.Errorf("%s = %d: %s", url, response.StatusCode, body)
 	}
 	return body, nil
 }
 
-func tunnelStatus(ctx context.Context, client *http.Client, url, token string) (int, error) {
+func hostStatus(ctx context.Context, client *http.Client, url, token string) (int, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return 0, err
@@ -839,7 +853,7 @@ func tunnelPOST(ctx context.Context, client *http.Client, url, token string, pay
 	defer response.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(response.Body, 64<<10))
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s = %d over the tunnel: %s", url, response.StatusCode, body)
+		return nil, fmt.Errorf("%s = %d: %s", url, response.StatusCode, body)
 	}
 	return body, nil
 }

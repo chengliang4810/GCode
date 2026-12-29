@@ -95,7 +95,6 @@ func requestProtocol(r *http.Request) int {
 }
 
 var routeScopes = map[string]hostauth.Scope{
-	"POST /v1/rtc":                       hostauth.Control,
 	"POST /v1/screen":                    hostauth.Control,
 	browserRoute:                         hostauth.Control,
 	"POST /v1/worktrees/list":            hostauth.Read,

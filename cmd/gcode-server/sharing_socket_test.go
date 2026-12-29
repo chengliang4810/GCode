@@ -104,3 +104,41 @@ func TestTerminalInvitationPrintsQRAndIdenticalLink(t *testing.T) {
 		t.Fatal("link-only output contains unexpected data")
 	}
 }
+
+func TestRelayConfigurationRejectsExtraRoutesBeforeStartup(t *testing.T) {
+	const relay = "wss://127.0.0.1:1"
+	for _, listen := range []string{defaultListen, "[::1]:0"} {
+		if got, err := relayConfiguration(relay, "", listen); err != nil || got != relay {
+			t.Errorf("listen %s: %q %v", listen, got, err)
+		}
+	}
+	for _, listen := range []string{"", ":0", "0.0.0.0:0", "[::]:0", "192.168.1.10:27655", "example.invalid:1234"} {
+		if _, err := relayConfiguration(relay, "", listen); err == nil {
+			t.Errorf("accepted %q", listen)
+		}
+	}
+	for _, tc := range []struct {
+		name    string
+		saved   sharingConfig
+		args    []string
+		message string
+	}{
+		{"flags", sharingConfig{}, []string{"--relay", relay, "--listen", ":0", "--allow-insecure-listen"}, "loopback"},
+		{"saved listen", sharingConfig{Listen: ":0"}, []string{"--relay", relay}, "loopback"},
+		{"saved advertise", sharingConfig{DirectAddress: "https://10.0.0.1:443"}, []string{"--relay", relay}, "either"},
+		{"saved relay", sharingConfig{Relay: relay}, []string{"--advertise", "https://10.0.0.1:443"}, "either"},
+		{"password", sharingConfig{}, []string{"--relay-password-file", "unused"}, "requires --relay"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := saveSharingConfig(dir, tc.saved); err != nil {
+				t.Fatal(err)
+			}
+			args := append([]string{"--data-dir", dir, "--tls-cert", "unused.pem"}, tc.args...)
+			_, _, err := runCLI(t, false, args...)
+			if err == nil || !strings.Contains(err.Error(), tc.message) {
+				t.Fatalf("run = %v", err)
+			}
+		})
+	}
+}

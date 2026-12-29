@@ -282,8 +282,7 @@ struct HostView: View {
                                 Button { screen = true } label: {
                                     Label("远程桌面", systemImage: "desktopcomputer")
                                 }
-                                LabeledContent("当前连接", value: host.frame?.Offline == true ? "离线" :
-                                    host.frame?.Peer == true ? "WebRTC" : "已连接")
+                                LabeledContent("当前连接", value: host.frame?.Offline == true ? "离线" : "已连接")
                                 let deviceID = client.deviceID()
                                 if !deviceID.isEmpty {
                                     LabeledContent("本机配对编号", value: deviceID)

@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net"
-	"net/netip"
 	"net/url"
 	"strings"
 )
@@ -17,7 +16,6 @@ type Target struct {
 	RelayPassword string
 	Relay         bool
 	RelayURL      string
-	LANAddress    string
 	HostID        string
 	HostSPKI      string
 	Origin        string
@@ -73,9 +71,8 @@ func parseRelayTarget(parsed *url.URL, hostID string) (Target, error) {
 		return Target{}, TargetError("A relay address carries no user, path or query: use wss://relay.example:27656#host-id.")
 	}
 	hostID = strings.TrimSpace(hostID)
-	hostID, lan, hybrid := strings.Cut(hostID, "@lan=")
 	hostID, pin, pinned := strings.Cut(hostID, "@sha256=")
-	if hostID == "" {
+	if hostID == "" || strings.ContainsAny(hostID, "@#") {
 		return Target{}, TargetError("A relay address has to name its host: put #host-id after the address, for example wss://relay.example:27656#abc123.")
 	}
 	if pinned {
@@ -83,13 +80,6 @@ func parseRelayTarget(parsed *url.URL, hostID string) (Target, error) {
 			return Target{}, TargetError("The host fingerprint after @sha256= must contain 64 hexadecimal characters.")
 		}
 		pin = strings.ToLower(pin)
-	}
-	if hybrid {
-		endpoint, err := LANEndpoint(lan)
-		if !pinned || parsed.Scheme != "wss" || err != nil {
-			return Target{}, TargetError("A LAN route requires WSS, a pinned host and a private IP with a port.")
-		}
-		lan = endpoint.String()
 	}
 	name := strings.ToLower(parsed.Hostname())
 	if name == "" {
@@ -110,12 +100,8 @@ func parseRelayTarget(parsed *url.URL, hostID string) (Target, error) {
 	if pinned {
 		raw += "@sha256=" + pin
 	}
-	if hybrid {
-		raw += "@lan=" + lan
-	}
 	return Target{
 		Relay:      true,
-		LANAddress: lan,
 		RelayURL:   base,
 		HostID:     hostID,
 		HostSPKI:   pin,
@@ -135,13 +121,4 @@ func originHostName(address string) (string, error) {
 		return "", TargetError("The host address has no host name.")
 	}
 	return name, nil
-}
-
-// LANEndpoint restricts optional relay routes to literal private addresses.
-func LANEndpoint(address string) (netip.AddrPort, error) {
-	endpoint, err := netip.ParseAddrPort(address)
-	if err != nil || !endpoint.Addr().IsPrivate() || endpoint.Addr().Zone() != "" || endpoint.Port() == 0 {
-		return netip.AddrPort{}, TargetError("Enter a private HTTPS IP address with a port for the LAN route.")
-	}
-	return endpoint, nil
 }

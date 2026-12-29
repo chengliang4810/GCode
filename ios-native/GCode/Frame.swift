@@ -103,7 +103,6 @@ struct Frame: Decodable {
     var Catalog: ModelCatalog?
     var Messages: [Message]?
     var Offline: Bool
-    var Peer: Bool
     var Error: String
 }
 

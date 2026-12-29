@@ -1,86 +1,79 @@
 package relaydial
 
 import (
+	"bytes"
 	"context"
-	"crypto/sha256"
-	"crypto/tls"
-	"encoding/hex"
-	"errors"
-	"fmt"
-	"net"
 	"net/http"
-	"net/http/httptest"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/remote"
+	"gcode/internal/testenv/relaytest"
 )
 
-// Use two real TLS listeners with the same host key. Only the forwarding
-// hop is simulated. The previous route stays live until the client retires it.
-func TestLiveLANFallbackAndReturn(t *testing.T) {
-	var unavailable atomic.Bool
-	type arrival struct{ route, cursor string }
-	arrivals := make(chan arrival, 8)
-	handler := func(route string) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			arrivals <- arrival{route, r.Header.Get("Last-Event-ID")}
-			w.Header().Set("Content-Type", "text/event-stream")
-			fmt.Fprint(w, "id: host:7\ndata: {\"kind\":\"snapshot\",\"snapshot\":{}}\n\n")
-			w.(http.Flusher).Flush()
-			<-r.Context().Done()
+func TestRelayResumesThroughSameHostAfterNetworkChange(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	fixture := relaytest.New(t)
+	certificate, _ := relaytest.Certificate(t, "desktop-host.example")
+	handler := hostHandler(t, fixture)
+	arrivals := make(chan string, 8)
+	fixture.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/events" {
+			select {
+			case arrivals <- r.Header.Get("Last-Event-ID"):
+			case <-r.Context().Done():
+				return
+			}
 		}
+		handler.ServeHTTP(w, r)
+	}), certificate, handler)
+	target, err := contracts.ParseTarget(fixture.Address(t, certificate))
+	if err != nil {
+		t.Fatal(err)
 	}
-	lan := httptest.NewUnstartedServer(handler("lan"))
-	lan.TLS = &tls.Config{GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
-		if unavailable.Load() {
-			return nil, errors.New("wifi lost")
-		}
-		return nil, nil
-	}}
-	lan.StartTLS()
-	defer lan.Close()
-	via := httptest.NewTLSServer(handler("relay"))
-	defer via.Close()
-	pin := sha256.Sum256(lan.Certificate().RawSubjectPublicKeyInfo)
-	target := contracts.Target{LANAddress: lan.Listener.Addr().String(), HostSPKI: hex.EncodeToString(pin[:]), ServerName: "relay.example"}
-	fallback := func(ctx context.Context, network, addr string) (net.Conn, error) {
-		return direct(target)(ctx, "tcp", via.Listener.Addr().String())
-	}
-	client, err := remote.NewClientVia("https://relay.example", "test-device-token-long-enough", preferLAN(target, fallback))
+	client, err := NewClient(target, fixture.Token)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
 	events, err := client.Subscribe(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i, want := range []arrival{{"lan", ""}, {"relay", "host:7"}, {"lan", "host:7"}} {
+	for i := range 3 {
 		if i > 0 {
-			unavailable.Store(i == 1)
 			client.NetworkChanged()
 		}
 		select {
-		case got := <-arrivals:
-			if got != want {
-				t.Fatalf("got %+v want %+v", got, want)
+		case cursor := <-arrivals:
+			if (cursor == "") != (i == 0) {
+				t.Fatalf("request %d: cursor=%q", i, cursor)
 			}
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		}
 		for {
-			e, ok := <-events
-			if !ok {
-				t.Fatal("subscription ended")
+			select {
+			case e, ok := <-events:
+				if !ok {
+					t.Fatal("subscription ended")
+				}
+				if e.Kind != contracts.EventSnapshot {
+					continue
+				}
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
 			}
-			if e.Kind == contracts.EventSnapshot {
-				break
-			}
+			break
 		}
+		data, err := client.Screen(ctx, remote.ScreenAction{Action: "frame"})
+		if err != nil || !bytes.Equal(data, bytes.Repeat([]byte("pixel"), 100000)) {
+			t.Fatalf("frame %d bytes: %v", len(data), err)
+		}
+	}
+	if _, err := client.Snapshot(ctx); err != nil {
+		t.Fatal(err)
 	}
 }

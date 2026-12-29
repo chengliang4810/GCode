@@ -15,10 +15,23 @@ import (
 
 	"golang.org/x/term"
 
-	"gcode/internal/contracts"
 	"gcode/internal/pairinvite"
 	"gcode/internal/storage"
 )
+
+const defaultListen = "127.0.0.1:" + pairinvite.DefaultPort
+
+func relayConfiguration(relay, direct, listen string) (string, error) {
+	url, err := pairinvite.RelayAddress(relay, direct)
+	if err != nil {
+		return "", err
+	}
+	host, _, err := net.SplitHostPort(listen)
+	if err != nil || !net.ParseIP(host).IsLoopback() {
+		return "", errors.New("--relay only accepts a loopback IP for the local --listen health probe")
+	}
+	return url, nil
+}
 
 type sharingConfig struct {
 	Relay         string `json:"relay,omitempty"`
@@ -61,18 +74,17 @@ func configureSharing(args []string) error {
 		return err
 	}
 	if address != "" {
-		target, err := contracts.ParseTarget(address + "#device")
-		if err != nil || !target.Relay || !strings.HasPrefix(target.RelayURL, "wss://") || strings.Contains(address, "#") {
+		relay, err := pairinvite.RelayAddress(address, "")
+		if err != nil || !strings.HasPrefix(relay, "wss://") {
 			return errors.New("enter a WSS relay address without a device ID")
 		}
 		password, err := readRelayPassword()
 		if err != nil {
 			return err
 		}
-		config = sharingConfig{Relay: target.RelayURL, RelayPassword: string(password), Listen: "127.0.0.1:27655"}
+		config = sharingConfig{Relay: relay, RelayPassword: string(password), Listen: defaultListen}
 	} else {
-		const port = "27655"
-		candidates := pairinvite.LANAddresses(port)
+		candidates := pairinvite.LANAddresses(pairinvite.DefaultPort)
 		for _, candidate := range candidates {
 			fmt.Fprintln(os.Stderr, candidate)
 		}

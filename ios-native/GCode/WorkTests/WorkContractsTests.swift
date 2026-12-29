@@ -4,7 +4,7 @@ import XCTest
 final class WorkContractsTests: XCTestCase {
     func testSwipeWithinProjectUsesListOrderAndAnUnsentPage() throws {
         let raw = #"""
-        {"SessionID":"first","Offline":false,"Peer":false,"Error":"","Sessions":[
+        {"SessionID":"first","Offline":false,"Error":"","Sessions":[
           {"ID":"first","Title":"","Project":"p","Status":"","Archived":false,"Pinned":true,"TopLevel":true},
           {"ID":"other","Title":"","Project":"q","Status":"","Archived":false,"Pinned":false,"TopLevel":true},
           {"ID":"old","Title":"","Project":"p","Status":"","Archived":true,"Pinned":false,"TopLevel":true},
@@ -24,7 +24,7 @@ final class WorkContractsTests: XCTestCase {
 
     func testProjectModelCatalogControlsChatBoardsAndMembers() throws {
         let raw = #"""
-        {"SessionID":"","Offline":false,"Peer":false,"Error":"",
+        {"SessionID":"","Offline":false,"Error":"",
          "Catalog":{"Models":[{"ID":"p/global","Title":"全局"}],"Preferred":"p/global","Error":""},
          "Projects":[
             {"ID":"inherit","Title":"继承","Project":"","Status":"","Archived":false,"Pinned":false},
@@ -85,7 +85,7 @@ final class WorkContractsTests: XCTestCase {
 
     func testMainThreadsExcludeChildrenButKeepManagedQuestions() throws {
         let raw = #"""
-        {"SessionID":"agent","Offline":false,"Peer":false,"Error":"",
+        {"SessionID":"agent","Offline":false,"Error":"",
          "Sessions":[
             {"ID":"parent","Title":"","Project":"","Status":"","Archived":false,"Pinned":false,"TopLevel":true,"CanSend":true},
             {"ID":"branch","Title":"","Project":"","Status":"","Archived":true,"Pinned":false,"TopLevel":true,"CanSend":true},
@@ -116,9 +116,9 @@ final class WorkContractsTests: XCTestCase {
     }
 
     func testChatAndRestrictedWorkFramesDoNotOfferMemory() throws {
-        let chat = #"{"SessionID":"original","Offline":false,"Peer":false,"Error":""}"#
+        let chat = #"{"SessionID":"original","Offline":false,"Error":""}"#
         let restricted = #"""
-        {"SessionID":"","Offline":false,"Peer":true,"Error":"","Boards":null,
+        {"SessionID":"","Offline":false,"Error":"","Boards":null,
          "Legion":{"squads":null,"operations":null},
          "Memory":{"restricted":true,"enabled":false,"autoCapture":false,"entries":null}}
         """#
@@ -141,7 +141,7 @@ final class WorkContractsTests: XCTestCase {
 
     func testWorkAgentChoicesAndSquadUpdate() throws {
         let raw = #"""
-        {"SessionID":"","Offline":false,"Peer":true,"Error":"",
+        {"SessionID":"","Offline":false,"Error":"",
          "Agents":[{"ID":"Plan","Title":"规划","ReadOnly":true},{"ID":"dev","Title":"开发","ReadOnly":false}],
          "Legion":{"squads":[{"id":"s","projectId":"p","name":"小队","template":"light",
            "members":[{"id":"m","role":"engineer","name":"甲","agent":"previous"}]}]}}
@@ -165,7 +165,7 @@ final class WorkContractsTests: XCTestCase {
 
     func testBoardProjectionAndCardTargets() throws {
         let raw = #"""
-        {"SessionID":"","Offline":false,"Peer":true,"Error":"",
+        {"SessionID":"","Offline":false,"Error":"",
          "Projects":[{"ID":"p","Title":"应用","Project":"","Status":"","Archived":false,"Pinned":false}],
          "Boards":[{"id":"b","projectId":"p","name":"开发","agent":"prior-board","autoRun":false,"parallel":2,
            "cards":[{"id":"1","title":"构建","column":"doing","needsYou":true,"assignedAgent":"prior-board"},
@@ -270,7 +270,7 @@ final class WorkContractsTests: XCTestCase {
 
     func testMemoryScopeAndChangedEntriesBlockStaleConfirmation() throws {
         let raw = #"""
-        {"SessionID":"","Offline":false,"Peer":true,"Error":"",
+        {"SessionID":"","Offline":false,"Error":"",
          "Memory":{"enabled":true,"autoCapture":true,"entries":[
             {"id":"g","content":"全局偏好","source":"manual","updatedAt":"2026-01-01T00:00:00Z"},
             {"id":"p1","content":"使用 Swift","projectId":"p","sessionId":"a","source":"user","updatedAt":"2026-01-01T00:00:00Z"}]}}

@@ -406,7 +406,7 @@ private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<Hos
                         })
                 }
             } else {
-                SettingsView(snapshot.optBoolean("Peer"), offline, remember(host) { host.deviceID() },
+                SettingsView(offline, remember(host) { host.deviceID() },
                     computers, switch, { desktop.value = Computers.active }, forget, { work = true })
             }
             return@Column

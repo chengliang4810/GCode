@@ -44,7 +44,7 @@ Alma 的 desktop-native/third_party/mygo.patch 基于 MyGo 0.7.4，含 279 个 d
 
 ## 移动端
 
-参考版本 e5e84ba58。两端沿用 Alma 的平台密钥存储、屏幕缩放、Markdown 分块与中文强调处理、主题颜色和聊天间距。Android 还使用原工程的 Inter、Nerd Fonts、字号与字距、Lucide 符号、列表滑动和终端绘制输入组件。iOS 使用 MarkdownUI 和 SwiftTerm。授权见 resources/licenses/alma/MIT.txt 和 android-native/app/src/main/assets/licenses。导航、会话、项目、桌面控制和终端连接按 GCode 宿主实现。见[手机端](mobile-client.md)和[局域网优先](relay.md)。
+参考版本 e5e84ba58。两端沿用 Alma 的平台密钥存储、屏幕缩放、Markdown 分块与中文强调处理、主题颜色和聊天间距。Android 还使用原工程的 Inter、Nerd Fonts、字号与字距、Lucide 符号、列表滑动和终端绘制输入组件。iOS 使用 MarkdownUI 和 SwiftTerm。授权见 resources/licenses/alma/MIT.txt 和 android-native/app/src/main/assets/licenses。导航、会话、项目、桌面控制和终端连接按 GCode 宿主实现。见[手机端](mobile-client.md)和[中继与直连](relay.md)。
 
 ## 浏览器
 

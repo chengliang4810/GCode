@@ -97,6 +97,9 @@ func TestDesktopRemoteAccessSettingAppliesThroughLocalService(t *testing.T) {
 			if _, ok := tt.Find("Relay password (optional)"); !ok {
 				t.Fatal("missing password field")
 			}
+			if _, ok := tt.Find("Reachable HTTPS address"); ok {
+				t.Fatal("direct address offered for a relay")
+			}
 			if err := tt.Click("Relay password (optional)"); err != nil {
 				t.Fatal(err)
 			}
@@ -110,15 +113,50 @@ func TestDesktopRemoteAccessSettingAppliesThroughLocalService(t *testing.T) {
 	}
 }
 
-func TestDesktopRemoteAccessDefaultsToAutomaticAddress(t *testing.T) {
+func TestDesktopRemoteAccessDefaultsToRelayOnly(t *testing.T) {
 	tt, _ := sharingDialog(t, "light", "", 680)
-	for _, address := range pairinvite.LANAddresses("27655") {
+	for _, address := range pairinvite.LANAddresses(pairinvite.DefaultPort) {
 		if tt.HasText(address) {
 			t.Fatalf("unexpected IP picker %q", address)
 		}
 	}
 	if _, ok := tt.Find("Relay password (optional)"); !ok {
 		t.Fatalf("default relay absent: %v", tt.Texts())
+	}
+}
+
+func TestDesktopSharingSwitchesAddressWithoutSavingHiddenField(t *testing.T) {
+	for _, mode := range []string{"light", "dark"} {
+		t.Run(mode, func(t *testing.T) {
+			const relay = "wss://127.0.0.1:1"
+			tt, store := sharingDialog(t, mode, relay, 680)
+			if err := tt.Click("Relay address"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Key(ui.Cmd, ui.KeyA)
+			tt.Key(0, ui.KeyBackspace)
+			tt.Frame()
+			if _, ok := tt.Find("Relay password (optional)"); ok {
+				t.Fatal("password visible in direct mode")
+			}
+			if err := tt.Click("Reachable HTTPS address"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Type("https://10.0.0.2:27655")
+			tt.Frame()
+			if err := tt.Click("Relay address"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Type(relay)
+			tt.Frame()
+			if _, ok := tt.Find("Reachable HTTPS address"); ok {
+				t.Fatal("direct address visible in relay mode")
+			}
+			saved := saveSharingDialog(t, tt, store)
+			if saved.Relay != relay || saved.DirectAddress != "" {
+				t.Fatalf("saved stale address: %+v", saved)
+			}
+		})
 	}
 }
 

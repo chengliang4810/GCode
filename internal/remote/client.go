@@ -12,13 +12,11 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
-	"net/http/httptrace"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"gcode/internal/appinfo"
@@ -49,9 +47,6 @@ type Client struct {
 	routeMu    sync.Mutex
 	route      context.Context
 	invalidate context.CancelFunc
-	peerStream atomic.Bool
-	// ResetPeer is installed by the relay dialer before publishing the client.
-	ResetPeer func(closing bool)
 }
 
 // DialFunc opens one connection to a host. The remote client normally lets
@@ -779,15 +774,8 @@ func (c *Client) openEventStream(ctx context.Context, path string, cursor eventC
 	for {
 		attempt, release, route := c.routeAttempt(ctx)
 		var err error
-		var direct atomic.Bool
-		attempt = httptrace.WithClientTrace(attempt, &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) {
-			if addr := info.Conn.RemoteAddr(); addr != nil {
-				direct.Store(addr.Network() == "webrtc")
-			}
-		}})
 		response, cached, err = c.requestProjection(attempt, path, cursor)
 		if err == nil {
-			c.peerStream.Store(direct.Load())
 			cancel = release
 			break
 		}
@@ -858,9 +846,6 @@ func waitReconnect(ctx context.Context, wake <-chan struct{}, delay time.Duratio
 func (c *Client) Close() error {
 	c.once.Do(func() {
 		close(c.done)
-		if c.ResetPeer != nil {
-			c.ResetPeer(true)
-		}
 		c.routeMu.Lock()
 		client := c.http
 		c.routeMu.Unlock()
@@ -872,14 +857,6 @@ func (c *Client) Close() error {
 // NetworkChanged retires the old pool even if the old HTTP/2 connection
 // is still active. Let mutations finish there, but move resumable reads now.
 func (c *Client) NetworkChanged() {
-	if c.ResetPeer != nil {
-		c.ResetPeer(false)
-	}
-	c.RefreshRoute()
-}
-
-// RefreshRoute moves resumable reads to the best available transport.
-func (c *Client) RefreshRoute() {
 	c.routeMu.Lock()
 	old := c.http
 	if transport, ok := old.Transport.(*http.Transport); ok {
@@ -907,6 +884,3 @@ func (c *Client) routeAttempt(ctx context.Context) (context.Context, context.Can
 	stop := context.AfterFunc(route, cancel)
 	return attempt, func() { stop(); cancel() }, route
 }
-
-// PeerStream reports the transport of the last successfully opened subscription.
-func (c *Client) PeerStream() bool { return c.peerStream.Load() }

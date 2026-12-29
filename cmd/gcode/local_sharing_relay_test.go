@@ -57,7 +57,7 @@ func TestDesktopSharingRemovesOnlySelectedRelayDevice(t *testing.T) {
 			t.Fatal("invalid relay invitation")
 		}
 		target, err := contracts.ParseTarget(link.Host)
-		if err != nil || !target.Relay || target.LANAddress != "" {
+		if err != nil || !target.Relay || strings.Contains(link.Host, "@lan=") {
 			t.Fatalf("expected a relay-only invitation: %v", err)
 		}
 		binding, err := relaydial.Pair(ctx, target, link.Code, "Phone")

@@ -32,7 +32,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o gcode-server ./cmd/gcode-serve
 /opt/gcode/bin/gcode-server configure --data-dir /opt/gcode/config
 ```
 
-选择客户端可达的 HTTPS 直连地址，或填写 WSS 中继地址和可选密码。配置保存在 `remote-access.json`。命令行可用 `--listen`、`--advertise`、`--relay`、`--relay-password-file` 覆盖相应配置。指定直连地址或中继且未提供证书时，宿主自动生成自签证书。使用现有证书时同时提供 `--tls-cert` 与 `--tls-key`。连接地址、证书指纹和中继配置见[中继与直连](relay.md)。
+选择客户端可达的 HTTPS 直连地址，或填写 WSS 中继地址和可选密码。配置保存在 `remote-access.json`。命令行可用 `--listen`、`--advertise`、`--relay`、`--relay-password-file` 覆盖相应配置。中继模式下 `--listen` 仅允许回环 IP，用于握手探活，不能同时设置对外监听或直连邀请。指定直连地址或中继且未提供证书时，宿主自动生成自签证书。使用现有证书时同时提供 `--tls-cert` 与 `--tls-key`。连接地址、证书指纹和中继配置见[中继与直连](relay.md)。
 
 安装单元后由管理员启动 `gcode-server.service`。也可以在前台运行同一程序。以下两条命令分别在服务终端和另一交互终端执行。已有服务时只运行第二条。
 

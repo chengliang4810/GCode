@@ -42,7 +42,6 @@ type Server struct {
 	LoopbackPreviewPorts string
 	Screen               ScreenService
 	BrowserAllowed       func(deviceID string) bool
-	Peers                PeerAcceptor
 }
 
 func (s Server) Handler() (http.Handler, error) {
@@ -57,7 +56,6 @@ func (s Server) Handler() (http.Handler, error) {
 		return nil, err
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /v1/rtc", s.negotiate)
 	mux.HandleFunc("POST /v1/screen", s.screenAction)
 	mux.HandleFunc(browserRoute, s.browserHandler())
 	s.sessionTreeHandlers(mux)

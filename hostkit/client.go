@@ -158,12 +158,11 @@ type view struct {
 	Terminals []row
 	Messages  []item
 	Offline   bool
-	Peer      bool
 	Error     string
 }
 
-func project(s contracts.Snapshot, id string, offline, peer, work bool) string {
-	v := view{SessionID: id, Offline: offline, Peer: peer && !offline, Sessions: []sessionRow{}, Projects: []projectRow{}, Messages: []item{}}
+func project(s contracts.Snapshot, id string, offline, work bool) string {
+	v := view{SessionID: id, Offline: offline, Sessions: []sessionRow{}, Projects: []projectRow{}, Messages: []item{}}
 	v.Catalog = projectCatalog(s.ChoicesFor(""), s.Settings.ModelPicker)
 	if work {
 		v.Boards, v.Legion, v.Memory = &s.Boards, &s.Legion, &s.Memory
@@ -290,7 +289,7 @@ func (c *Client) watchState(id string, work bool) int64 {
 				}
 			case <-timer:
 				timer = nil
-				value := project(c.client.LocalSnapshot(), id, offline, c.client.PeerStream(), work)
+				value := project(c.client.LocalSnapshot(), id, offline, work)
 				select {
 				case <-updates:
 				default:

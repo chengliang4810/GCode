@@ -7,8 +7,7 @@ package hostrelay
 //	client ──wss──▶ relay ──wss──▶ host
 //	                                  └─ relayListener.Accept → tls.Server → http.Server
 //
-// 这条路径取代了"公网端口直接暴露"。宿主的本地监听退到回环，只留给本机运维
-// 与调试；公网入口只有中继。
+// 桌面不另开直连监听。无界面宿主只在回环保留握手探活。
 
 import (
 	"context"

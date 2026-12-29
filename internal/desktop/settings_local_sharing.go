@@ -138,11 +138,8 @@ func (a *App) localSharingDialog() {
 						password.Element.Key("local-sharing-password").Label(tr("Relay password (optional)"))
 						designsystem.Checkbox(&input.ClearPassword, tr("Clear saved relay password")).Key("local-sharing-clear-password")
 						ui.Text(tr("Leave the password empty to keep it for this relay."))
-					} else {
-						ui.Text(tr("With no relay address, devices connect directly over HTTPS."))
+						return
 					}
-				})
-				ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 					sectionTitle("Reachable HTTPS address")
 					addressInput := designsystem.TextInputSignal(direct).Placeholder(tr("Detect automatically")).
 						OnChange(func() { input.DirectAddress = direct.Peek() })
@@ -167,12 +164,15 @@ func (a *App) saveLocalSharing() {
 	form.saving.Set(true)
 	form.failure.Set("")
 	input, service := form.input, a.localSharing
+	if strings.TrimSpace(input.Relay) != "" {
+		input.DirectAddress = ""
+	}
 	a.backgroundTask(func() func() {
 		err := service.Configure(input)
 		return func() {
 			form.saving.Set(false)
 			if err != nil {
-				form.failure.Set(err.Error())
+				form.failure.Set(a.serviceError(err))
 				return
 			}
 			back := form.returnToPairing

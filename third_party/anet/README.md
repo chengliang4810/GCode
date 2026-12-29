@@ -1,1 +1,0 @@
-github.com/wlynxg/anet v0.0.5. Local Android patch removes writes to private net and x/net IPv6 zone caches via go:linkname. Interface and address enumeration are unchanged. Recheck upstream before upgrading Pion.

@@ -8,7 +8,6 @@ import (
 	gcodehost "gcode/internal/host"
 	"gcode/internal/hostauth"
 	"gcode/internal/relay"
-	"gcode/internal/rtc"
 	"gcode/internal/storage"
 	"gcode/internal/testenv/relaytest"
 	"net"
@@ -55,8 +54,7 @@ func TestTunnelBoundsHandshakeWithoutCallerDeadline(t *testing.T) {
 	_ = conn.Close()
 }
 
-func hostHandler(t *testing.T, r *relaytest.Host) http.Handler { return hostWithPeers(t, r, nil) }
-func hostWithPeers(t *testing.T, r *relaytest.Host, peers remote.PeerAcceptor) http.Handler {
+func hostHandler(t *testing.T, r *relaytest.Host) http.Handler {
 	t.Helper()
 	store, err := storage.Open(storage.Options{Home: t.TempDir()})
 	if err != nil {
@@ -72,7 +70,7 @@ func hostWithPeers(t *testing.T, r *relaytest.Host, peers remote.PeerAcceptor) h
 			t.Error(err)
 		}
 	})
-	handler, err := (remote.Server{Core: core, Peers: peers, Screen: screenFixture{}, Devices: r.Devices, Meta: remote.HostMeta{ID: r.Identity.ID, Name: "Host"}, OnDevicesChanged: func(string) { r.SyncDevices() }}).Handler()
+	handler, err := (remote.Server{Core: core, Screen: screenFixture{}, Devices: r.Devices, Meta: remote.HostMeta{ID: r.Identity.ID, Name: "Host"}, OnDevicesChanged: func(string) { r.SyncDevices() }}).Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,75 +345,4 @@ type screenFixture struct{}
 
 func (screenFixture) HandleScreen(context.Context, remote.Device, remote.ScreenAction) ([]byte, error) {
 	return bytes.Repeat([]byte("pixel"), 100000), nil
-}
-
-func TestRelayUpgradesToWebRTC(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	defer cancel()
-	fixture := relaytest.New(t)
-	certificate, _ := relaytest.Certificate(t, "desktop-host.example")
-	peers := rtc.NewListener("")
-	defer peers.Close()
-	handler := hostWithPeers(t, fixture, peers)
-	fixture.Serve(t, handler, certificate, handler)
-	direct := make(chan string, 20)
-	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		direct <- r.URL.Path
-		handler.ServeHTTP(w, r)
-	})}
-	defer server.Close()
-	go peers.Serve(ctx, server, &tls.Config{Certificates: []tls.Certificate{certificate}})
-	pin, err := hostauth.SelfSignedFingerprint(*certificate.Leaf)
-	if err != nil {
-		t.Fatal(err)
-	}
-	target, err := contracts.ParseTarget(fixture.URL + "#" + fixture.Identity.ID + "@sha256=" + pin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	client, err := newPeerClient(target, fixture.Token, tunnel(target, fixture.Token), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer client.Close()
-	events, err := client.Subscribe(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	go func() {
-		for range events {
-		}
-	}()
-	for _, want := range []string{"/v1/events", "/v1/screen"} {
-		if want == "/v1/screen" {
-			for !client.PeerStream() && ctx.Err() == nil {
-				time.Sleep(time.Millisecond * 5)
-			}
-			if !client.PeerStream() {
-				t.Fatal("direct stream not detected")
-			}
-			data, err := client.Screen(ctx, remote.ScreenAction{Action: "frame"})
-			if err != nil || !bytes.Equal(data, bytes.Repeat([]byte("pixel"), 100000)) {
-				t.Fatalf("bad frame %d %v", len(data), err)
-			}
-		}
-		select {
-		case got := <-direct:
-			if got != want {
-				t.Fatalf("got %s want %s", got, want)
-			}
-		case <-ctx.Done():
-			t.Fatalf("no direct request %s", want)
-		}
-	}
-	peers.Close()
-	for client.PeerStream() && ctx.Err() == nil {
-		time.Sleep(time.Millisecond * 10)
-	}
-	if client.PeerStream() {
-		t.Fatal("subscription did not return to relay")
-	}
-	if _, err := client.Snapshot(ctx); err != nil {
-		t.Fatal(err)
-	}
 }

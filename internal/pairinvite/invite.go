@@ -15,6 +15,8 @@ import (
 	"gcode/internal/remote"
 )
 
+const DefaultPort = "27655"
+
 var ErrDisabled = errors.New("remote access disabled")
 
 type Invitation struct {
@@ -42,6 +44,18 @@ func Issue(devices *remote.Devices, name, address string) (Invitation, error) {
 	}
 	link := "gcode://connect?" + (url.Values{"host": {target.Raw}, "code": {code}, "name": {name}}).Encode()
 	return Invitation{Address: target.Raw, Name: name, Link: link, ExpiresAt: expiry}, nil
+}
+
+// RelayAddress validates a host's single outbound route before starting any listener.
+func RelayAddress(address, direct string) (string, error) {
+	if direct != "" {
+		return "", contracts.TargetError("Choose either a relay or a direct HTTPS address.")
+	}
+	target, err := contracts.ParseTarget(address + "#host")
+	if err != nil || !target.Relay || strings.Contains(address, "#") {
+		return "", contracts.TargetError("Enter a relay URL without a device ID.")
+	}
+	return target.RelayURL, nil
 }
 
 func DirectAddress(address string) (string, error) {
@@ -81,8 +95,12 @@ func LANAddresses(port string) []string {
 }
 
 // DefaultLANAddress only publishes a private address on first enable.
-func DefaultLANAddress() (string, error) {
-	return chooseLANAddress(LANAddresses("27655"))
+func DefaultLANAddress(listener net.Addr) (string, error) {
+	_, port, err := net.SplitHostPort(listener.String())
+	if err != nil {
+		return "", err
+	}
+	return chooseLANAddress(LANAddresses(port))
 }
 
 func chooseLANAddress(addresses []string) (string, error) {

@@ -7,9 +7,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"gcode/internal/rtc"
 	"net"
-	"strings"
 	"time"
 
 	"gcode/internal/contracts"
@@ -33,10 +31,7 @@ func direct(target contracts.Target) remote.DialFunc {
 
 func NewClient(target contracts.Target, token string) (*remote.Client, error) {
 	if target.Relay {
-		if strings.HasPrefix(target.RelayURL, "wss://") && target.HostSPKI != "" {
-			return newPeerClient(target, token, tunnel(target, token), rtc.STUN)
-		}
-		return remote.NewClientVia(target.Origin, token, preferLAN(target, tunnel(target, token)))
+		return remote.NewClientVia(target.Origin, token, tunnel(target, token))
 	}
 	return remote.NewClientVia(target.Origin, token, direct(target))
 }
@@ -44,7 +39,7 @@ func NewClient(target contracts.Target, token string) (*remote.Client, error) {
 func Pair(ctx context.Context, target contracts.Target, code, name string) (remote.Pairing, error) {
 	dial := direct(target)
 	if target.Relay {
-		dial = preferLAN(target, streamDialer(hostTLSConfig(target), pairConnection(target)))
+		dial = streamDialer(hostTLSConfig(target), pairConnection(target))
 	}
 	pairing, err := remote.Pair(ctx, target.Origin, dial, code, name)
 	if err != nil {
@@ -54,27 +49,6 @@ func Pair(ctx context.Context, target contracts.Target, code, name string) (remo
 		return remote.Pairing{}, contracts.TargetError("Could not verify the device identity.")
 	}
 	return pairing, nil
-}
-
-// preferLAN only chooses the connection. Never retry an HTTP operation after
-// handing a socket to the caller. The same pinned TLS key authenticates both paths.
-func preferLAN(target contracts.Target, viaRelay remote.DialFunc) remote.DialFunc {
-	if target.LANAddress == "" || target.HostSPKI == "" {
-		return viaRelay
-	}
-	local := direct(target)
-	return func(ctx context.Context, network, address string) (net.Conn, error) {
-		probe, cancel := context.WithTimeout(ctx, 350*time.Millisecond)
-		conn, err := local(probe, "tcp", target.LANAddress)
-		cancel()
-		if err == nil {
-			return conn, nil
-		}
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return viaRelay(ctx, network, address)
-	}
 }
 
 func tunnel(target contracts.Target, token string) remote.DialFunc {

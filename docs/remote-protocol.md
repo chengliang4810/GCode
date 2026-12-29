@@ -92,7 +92,3 @@ Windows 电脑按设备保存远程桌面授权。拨动开关只写入这一项
 远程桌面用 `ProtocolError` 区分设备开关关闭（403 `screen-disabled`）、另一台设备正在控制（409 `screen-busy`）、查看会话失效（410 `screen-ended`）和宿主没有桌面能力（501 `screen-unavailable`）。设备被删除后仍按认证统一返回 401。移动端根据错误码提示操作，权限未开时显示本机配对编号。该编号只供用户核对，鉴权仍需完整凭据。
 
 鼠标坐标 X、Y 相对主屏幕归一化到 0 至 1。支持 click、right、move、down、up 和 wheel，wheel 的 Text 为非零整数档数，范围为 -8 至 8。拖拽由 down、move、up 组成。结束会话、撤权、切换查看者或拖动停止五秒后释放按键。输入文本使用 text，单次至多 1024 个 UTF-8 字节。enter、backspace、tab、escape 和 arrow_left、arrow_right、arrow_up、arrow_down 传递功能键。移动端按序发送，合并相邻的鼠标移动和短文本，不重放结果未知的输入。
-
-## WebRTC 信令
-
-POST /v1/rtc 接受和返回含 sdp 字段的 JSON，分别表示 offer 和 answer。请求上限 64 KiB，需设备控制权限。仅启用 WSS 中继的宿主注册接收端。协商链路与业务链路独立，DataChannel 内仍执行 TLS 和原业务协议。见[中继与直连](relay.md)。

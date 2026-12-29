@@ -43,15 +43,22 @@ type desktopSharing struct {
 	changed chan struct{}
 }
 
+func loadDesktopSharing(store *storage.Store) (desktopSharingFile, error) {
+	var saved desktopSharingFile
+	err := store.Load("local-sharing.json", &saved)
+	if errors.Is(err, os.ErrNotExist) {
+		saved.Relay = "wss://relay.yixi.top"
+		return saved, nil
+	}
+	return saved, err
+}
+
 func openDesktopSharing(store *storage.Store, core *host.Host, flags desktopHostRelayOptions) (*desktopSharing, error) {
-	sharing := &desktopSharing{store: store, core: core, changed: make(chan struct{}, 1)}
-	err := store.Load("local-sharing.json", &sharing.config)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	saved, err := loadDesktopSharing(store)
+	if err != nil {
 		return nil, err
 	}
-	if errors.Is(err, os.ErrNotExist) {
-		sharing.config.Relay = "wss://relay.yixi.top"
-	}
+	sharing := &desktopSharing{store: store, core: core, config: saved, changed: make(chan struct{}, 1)}
 	if flags.url != "" {
 		sharing.config.Enabled = true
 		sharing.config.Relay = flags.url
@@ -69,7 +76,7 @@ func openDesktopSharing(store *storage.Store, core *host.Host, flags desktopHost
 }
 
 func sharingOptions(saved desktopSharingFile) desktopHostRelayOptions {
-	return desktopHostRelayOptions{autoLAN: saved.DirectAddress == "", url: saved.Relay, directAddress: saved.DirectAddress, password: saved.Password}
+	return desktopHostRelayOptions{url: saved.Relay, directAddress: saved.DirectAddress, password: saved.Password}
 }
 
 func (s *desktopSharing) start() error {
@@ -82,10 +89,8 @@ func (s *desktopSharing) start() error {
 	if !s.config.Enabled {
 		return nil
 	}
-	if s.options.url == "" && !s.options.autoLAN {
-		if _, err := pairinvite.DirectAddress(s.options.directAddress); err != nil {
-			return err
-		}
+	if err := s.options.validate(); err != nil {
+		return err
 	}
 	devices.SetTerminalDevices(deviceAllowlist(s.config.TerminalDevices))
 	s.screen = newSharedScreen(deviceAllowlist(s.config.ScreenDevices))
@@ -144,10 +149,8 @@ func (s *desktopSharing) saveGrants(next desktopDeviceGrants) error {
 		return nil
 	}
 	// Command-line relay overrides belong to this process only.
-	var saved desktopSharingFile
-	if err := s.store.Load("local-sharing.json", &saved); errors.Is(err, os.ErrNotExist) {
-		saved.Relay = "wss://relay.yixi.top"
-	} else if err != nil {
+	saved, err := loadDesktopSharing(s.store)
+	if err != nil {
 		return err
 	}
 	saved.desktopDeviceGrants = next
@@ -202,18 +205,14 @@ func (s *desktopSharing) Configure(input contracts.LocalSharingInput) error {
 	next.Relay = strings.TrimSpace(next.Relay)
 	next.DirectAddress = strings.TrimSpace(next.DirectAddress)
 	if next.Relay != "" {
-		target, err := contracts.ParseTarget(next.Relay + "#desktop")
-		if err != nil || !target.Relay || !strings.HasPrefix(target.RelayURL, "wss://") || strings.Contains(next.Relay, "#") {
-			return errors.New("enter a WSS relay address without a device ID")
+		url, err := pairinvite.RelayAddress(next.Relay, next.DirectAddress)
+		if err != nil {
+			return err
 		}
-		next.Relay = target.RelayURL
-		if next.DirectAddress != "" {
-			endpoint, err := contracts.LANEndpoint(strings.TrimPrefix(next.DirectAddress, "https://"))
-			if err != nil || !strings.HasPrefix(next.DirectAddress, "https://") {
-				return contracts.TargetError("Enter a private HTTPS IP address with a port for the LAN route.")
-			}
-			next.DirectAddress = "https://" + endpoint.String()
+		if !strings.HasPrefix(url, "wss://") {
+			return contracts.TargetError("Enter a WSS relay address without a device ID.")
 		}
+		next.Relay = url
 		if !input.ClearPassword {
 			next.Password = input.Password
 			if next.Password == "" && next.Relay == s.config.Relay {

@@ -16,17 +16,15 @@ import (
 	"sync"
 	"time"
 
-	"gcode/internal/contracts"
 	"gcode/internal/hostrelay"
 	"gcode/internal/pairinvite"
 	"gcode/internal/relay"
 	"gcode/internal/remote"
-	"gcode/internal/rtc"
 )
 
 type desktopHostRelayOptions struct {
 	url, certificate, privateKey, pairCodeFile, passwordFile string
-	selfSigned, autoLAN                                      bool
+	selfSigned                                               bool
 	directAddress, password                                  string
 }
 
@@ -39,18 +37,25 @@ func (options *desktopHostRelayOptions) addFlags() {
 	flag.StringVar(&options.pairCodeFile, "relay-pair-code-file", "", "Write a fresh one-time device pairing code to a new private file")
 }
 
+func (options desktopHostRelayOptions) autoLAN() bool {
+	return options.url == "" && options.directAddress == ""
+}
+
 func (options desktopHostRelayOptions) validate() error {
 	configured := options.certificate != "" || options.privateKey != "" ||
 		options.selfSigned || options.pairCodeFile != "" || options.passwordFile != ""
 	if options.url == "" {
 		if configured {
-			return errors.New("desktop host TLS, token and pairing options require --relay")
+			return errors.New("desktop host TLS, relay password and pairing options require --relay")
+		}
+		if options.directAddress != "" {
+			_, err := pairinvite.DirectAddress(options.directAddress)
+			return err
 		}
 		return nil
 	}
-	target, err := contracts.ParseTarget(options.url + "#desktop")
-	if err != nil || !target.Relay || strings.Contains(options.url, "#") {
-		return errors.New("--relay must be a ws:// or wss:// relay URL without a host fragment")
+	if _, err := pairinvite.RelayAddress(options.url, options.directAddress); err != nil {
+		return err
 	}
 	if options.selfSigned {
 		if options.certificate != "" || options.privateKey != "" {
@@ -70,15 +75,13 @@ func startDesktopSharing(ctx context.Context, directory string, host *remote.Ser
 	devices := host.Devices
 	var listener net.Listener
 	var address net.Addr = &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)}
-	if options.autoLAN {
-		listener, err = net.Listen("tcp", ":27655")
-		if err != nil && options.url == "" {
+	if options.autoLAN() {
+		listener, err = net.Listen("tcp", ":"+pairinvite.DefaultPort)
+		if err != nil {
 			return nil, nil, err
 		}
-		if listener != nil {
-			address = listener.Addr()
-			listener = privateListener{listener}
-		}
+		address = listener.Addr()
+		listener = privateListener{listener}
 	} else if options.directAddress != "" {
 		parsed, err := url.Parse(options.directAddress)
 		if err != nil {
@@ -88,11 +91,7 @@ func startDesktopSharing(ctx context.Context, directory string, host *remote.Ser
 		if port == "" {
 			port = "443"
 		}
-		bind := ""
-		if options.url != "" {
-			bind = parsed.Hostname()
-		}
-		listener, err = net.Listen("tcp", net.JoinHostPort(bind, port))
+		listener, err = net.Listen("tcp", net.JoinHostPort("", port))
 		if err != nil {
 			return nil, nil, fmt.Errorf("listen for HTTPS direct connections: %w", err)
 		}
@@ -126,11 +125,6 @@ func startDesktopSharing(ctx context.Context, directory string, host *remote.Ser
 	if screen.apply != nil {
 		host.Screen = screen
 	}
-	var peers *rtc.Listener
-	if strings.HasPrefix(options.url, "wss://") {
-		peers = rtc.NewListener(rtc.STUN)
-		host.Peers = peers
-	}
 	handler, err := host.Handler()
 	if err != nil {
 		return nil, nil, err
@@ -163,9 +157,6 @@ func startDesktopSharing(ctx context.Context, directory string, host *remote.Ser
 		}
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	if peers != nil {
-		go peers.Serve(ctx, server, tlsConfig)
-	}
 	var workers sync.WaitGroup
 	if bridge != nil {
 		workers.Go(func() { _ = bridge.Run(ctx) })
@@ -178,53 +169,44 @@ func startDesktopSharing(ctx context.Context, directory string, host *remote.Ser
 		})
 	}
 	issue := func() (pairinvite.Invitation, error) {
-		direct := options.directAddress
-		if options.autoLAN && listener != nil {
-			direct, _ = pairinvite.DefaultLANAddress()
-		}
-		addressLabel := direct
-		if material != nil && direct != "" {
-			addressLabel += "#sha256=" + material.Fingerprint
-		}
-		if bridge == nil && direct == "" {
-			return pairinvite.Invitation{}, errors.New("No private network address available")
-		}
-		if bridge != nil {
-			ticker := time.NewTicker(50 * time.Millisecond)
-			defer ticker.Stop()
-			timeout := time.NewTimer(3 * time.Second)
-			defer timeout.Stop()
-			for {
-				online, reason := bridge.Status()
-				if online {
-					addressLabel = relayURL + "#" + identity.ID
-					if material != nil {
-						addressLabel += "@sha256=" + material.Fingerprint
-						if direct != "" {
-							addressLabel += "@lan=" + strings.TrimPrefix(direct, "https://")
-						}
-					}
-					break
-				}
-				if reason != nil {
-					if options.autoLAN && direct != "" {
-						break
-					}
-					return pairinvite.Invitation{}, fmt.Errorf("relay connection unavailable: %w", reason)
-				}
-				select {
-				case <-ctx.Done():
-					return pairinvite.Invitation{}, ctx.Err()
-				case <-timeout.C:
-					if options.autoLAN && direct != "" {
-						return pairinvite.Issue(devices, identity.Name, addressLabel)
-					}
-					return pairinvite.Invitation{}, errors.New("relay is connecting; try again shortly")
-				case <-ticker.C:
+		if bridge == nil {
+			direct := options.directAddress
+			if options.autoLAN() {
+				var err error
+				direct, err = pairinvite.DefaultLANAddress(listener.Addr())
+				if err != nil {
+					return pairinvite.Invitation{}, err
 				}
 			}
+			if material != nil {
+				direct += "#sha256=" + material.Fingerprint
+			}
+			return pairinvite.Issue(devices, identity.Name, direct)
 		}
-		return pairinvite.Issue(devices, identity.Name, addressLabel)
+		ticker := time.NewTicker(50 * time.Millisecond)
+		defer ticker.Stop()
+		timeout := time.NewTimer(3 * time.Second)
+		defer timeout.Stop()
+		for {
+			online, reason := bridge.Status()
+			if online {
+				address := relayURL + "#" + identity.ID
+				if material != nil {
+					address += "@sha256=" + material.Fingerprint
+				}
+				return pairinvite.Issue(devices, identity.Name, address)
+			}
+			if reason != nil {
+				return pairinvite.Invitation{}, fmt.Errorf("relay connection unavailable: %w", reason)
+			}
+			select {
+			case <-ctx.Done():
+				return pairinvite.Invitation{}, ctx.Err()
+			case <-timeout.C:
+				return pairinvite.Invitation{}, errors.New("relay is connecting; try again shortly")
+			case <-ticker.C:
+			}
+		}
 	}
 	started = true
 	return func() {

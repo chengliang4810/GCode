@@ -15,7 +15,7 @@ enum ScreenScaleMode: String, CaseIterable, Identifiable, Sendable {
         }
     }
     /// Base picture size at `zoom.scale == 1` inside `room` (points).
-    /// Always preserves `aspect` so both JPEG stills and WebRTC video layers
+    /// Always preserves `aspect` so screen layers
     /// fill the picture box edge to edge without distortion or inner bars.
     nonisolated func contentSize(aspect: CGFloat, in room: CGSize, displaySize: CGSize) -> CGSize {
         guard room.width > 0, room.height > 0, aspect > 0, aspect.isFinite else { return .zero }

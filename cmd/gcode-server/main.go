@@ -30,7 +30,6 @@ import (
 	"gcode/internal/pairinvite"
 	"gcode/internal/relay"
 	"gcode/internal/remote"
-	"gcode/internal/rtc"
 	sessionstore "gcode/internal/session/store"
 	"gcode/internal/storage"
 )
@@ -99,7 +98,7 @@ func run() (result error) {
 		}
 	}()
 	directory := flag.String("data-dir", "", "Fixed configuration/profile directory (default "+storage.DefaultDirectory+"); runtime data root is selected in settings")
-	listen := flag.String("listen", "127.0.0.1:27655", "Authenticated HTTP/SSE listen address")
+	listen := flag.String("listen", defaultListen, "Host address, restricted to a loopback health probe with --relay")
 	pair := flag.Bool("pair", false, "Issue the one-time bootstrap pairing code for the first device and exit; the configuration entry must be free, so stop a running host first")
 	certificate := flag.String("tls-cert", "", "TLS certificate PEM (optional behind a secure tunnel or reverse proxy)")
 	privateKey := flag.String("tls-key", "", "TLS private key PEM")
@@ -144,7 +143,14 @@ func run() (result error) {
 	if !explicit["advertise"] {
 		*directAddress = config.DirectAddress
 	}
-	if *directAddress != "" && *relayURL == "" {
+	if *relayURL != "" {
+		*relayURL, err = relayConfiguration(*relayURL, *directAddress, *listen)
+		if err != nil {
+			return err
+		}
+	} else if explicit["relay-password-file"] {
+		return errors.New("--relay-password-file requires --relay")
+	} else if *directAddress != "" {
 		if _, err := pairinvite.DirectAddress(*directAddress); err != nil {
 			return err
 		}
@@ -232,11 +238,6 @@ func run() (result error) {
 			bridge.SyncDevices()
 		}
 	}
-	var peers *rtc.Listener
-	if strings.HasPrefix(*relayURL, "wss://") {
-		peers = rtc.NewListener(rtc.STUN)
-		backend.Peers = peers
-	}
 	handler, err := backend.Handler()
 	if err != nil {
 		return err
@@ -246,7 +247,13 @@ func run() (result error) {
 		return err
 	}
 	defer listener.Close()
-	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second, MaxHeaderBytes: 64 << 10}
+	localHandler := handler
+	if *relayURL != "" {
+		probe := http.NewServeMux()
+		probe.Handle("GET /v1/handshake", handler)
+		localHandler = probe
+	}
+	server := hostHTTPServer(localHandler)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go func() {
@@ -283,10 +290,9 @@ func run() (result error) {
 				return err
 			}
 		}
-		if peers != nil {
-			go peers.Serve(ctx, server, tunnelTLS)
-		}
-		bridge = hostrelay.NewBridge(server, tunnelTLS, handler, *relayURL, identity, devices, password)
+		tunnelServer := hostHTTPServer(handler)
+		defer tunnelServer.Close()
+		bridge = hostrelay.NewBridge(tunnelServer, tunnelTLS, handler, *relayURL, identity, devices, password)
 		applog.Printf(applog.Connection, "", "GCode host registers with the relay at %s as host %s; clients can reach this host through that tunnel",
 			*relayURL, identity.ID)
 		go func() {
@@ -294,12 +300,6 @@ func run() (result error) {
 				applog.Printf(applog.Connection, "", "relay bridge stopped: %v", err)
 			}
 		}()
-		if !hostrelay.LoopbackListener(listener.Addr()) {
-			// 混合形态是迁移期的临时状态，不是推荐形态：运维要能从日志看出
-			// 这台宿主仍然有一个公网入口，免得"已改走中继"被误读成"公网端口已关"。
-			applog.Printf(applog.Connection, "", "the local listener %s is publicly reachable as well; close it once every client can reach this host through the relay",
-				listener.Addr())
-		}
 	} else if hostrelay.LoopbackListener(listener.Addr()) {
 		// 默认只监听回环时，运维必须从这句话看出"别人连不上"。
 		applog.Printf(applog.Connection, "", "%s accepts this machine's connections only; use gcode-server configure to enable remote access",
@@ -317,11 +317,6 @@ func run() (result error) {
 			address = strings.TrimRight(*relayURL, "/") + "#" + identity.ID
 			if selfSignedMaterial != nil {
 				address += "@sha256=" + selfSignedMaterial.Fingerprint
-				// Never open a listener from an invitation hint. Advertise only an
-				// explicitly bound private address, on the actual listening port.
-				if explicit["advertise"] && *directAddress == "https://"+listener.Addr().String() && listener.Addr().(*net.TCPAddr).IP.IsPrivate() {
-					address += "@lan=" + listener.Addr().String()
-				}
 			}
 		} else {
 			if address == "" || tunnelTLS == nil {
@@ -357,6 +352,10 @@ func run() (result error) {
 		return nil
 	}
 	return err
+}
+
+func hostHTTPServer(handler http.Handler) *http.Server {
+	return &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second, MaxHeaderBytes: 64 << 10}
 }
 
 // bootstrapPairingCode prepares the first device's code and returns the device
