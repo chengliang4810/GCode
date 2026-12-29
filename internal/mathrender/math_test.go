@@ -1,31 +1,33 @@
 package mathrender
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
 
 func TestRenderEveryBundledFace(t *testing.T) {
-	seen := make(map[string]string)
+	seen := make(map[string]*Formula)
 	for _, family := range []string{"Fira Math", "STIX Two", "Computer Modern", "Libertinus", "Palatino", "Euler"} {
 		t.Run(family, func(t *testing.T) {
-			formula, err := Render(`\frac{x^2 + \alpha}{\sqrt{y}} = \sum_{i=1}^{n} i`, family)
+			formula, err := Render(t.Context(), `\frac{x^2 + \alpha}{\sqrt{y}} = \sum_{i=1}^{n} i`, family, Display)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if formula.Width < 20 || formula.Height < 20 || !bytes.Contains(formula.SVG, []byte("<path")) || bytes.Contains(formula.SVG, []byte("<text")) {
+			if formula.Width < 20 || formula.Height < 20 || len(formula.Paths) == 0 || len(formula.Items) == 0 {
 				t.Fatalf("no native glyph outlines: %.2f x %.2f", formula.Width, formula.Height)
 			}
-			if previous, exists := seen[string(formula.SVG)]; exists {
-				t.Fatalf("%s reused %s's outlines", family, previous)
+			for previous, f := range seen {
+				if reflect.DeepEqual(f.Paths, formula.Paths) {
+					t.Fatalf("%s reused %s's outlines", family, previous)
+				}
 			}
-			seen[string(formula.SVG)] = family
+			seen[family] = formula
 		})
 	}
 }
@@ -33,7 +35,7 @@ func TestRenderEveryBundledFace(t *testing.T) {
 func TestRenderRejectsInvalidAndUnsupportedInput(t *testing.T) {
 	for _, source := range []string{"", "$x$", "{x", `\notAnExistingCommand{x}`, strings.Repeat("{", 65) + strings.Repeat("}", 65), strings.Repeat("x", 8193)} {
 		t.Run(source[:min(24, len(source))], func(t *testing.T) {
-			if _, err := Render(source, "Fira Math"); err == nil {
+			if _, err := Render(t.Context(), source, "Fira Math", Display); err == nil {
 				t.Fatal("accepted unsupported input")
 			}
 		})
@@ -43,7 +45,7 @@ func TestRenderRejectsInvalidAndUnsupportedInput(t *testing.T) {
 func TestRenderSupportsIndependentModelExpressions(t *testing.T) {
 	for _, source := range []string{`E=mc^2`, `\int_0^\infty e^{-x}\,dx=1`, `\sqrt{a^2+b^2}`, `\left(\frac{a}{b}\right)`, `\sin x + \cos x`, `\mathbf{A} \cdot \vec{x}`} {
 		t.Run(source, func(t *testing.T) {
-			if _, err := Render(source, "STIX Two"); err != nil {
+			if _, err := Render(t.Context(), source, "STIX Two", Display); err != nil {
 				t.Fatal(err)
 			}
 		})

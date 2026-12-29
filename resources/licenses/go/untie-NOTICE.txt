@@ -1,0 +1,8 @@
+Untie
+Copyright 2026 Yu (Caelyreth)
+
+Untie is available under the MIT License or the Apache License, Version 2.0,
+at your option. Third-party material remains under its own license.
+
+Third-party module license texts are recorded under `licenses/`. Upstream
+fixture and reference notices are recorded under `testdata/upstream/licenses/`.

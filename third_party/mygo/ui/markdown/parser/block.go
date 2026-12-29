@@ -46,6 +46,8 @@ type blockState struct {
 	// $$, and mathDone one that ended.
 	mathBracket bool
 	mathDone    bool
+	mathBare    bool
+	mathDepth   int32
 	// alert is a quote's alert whose marker is all its first paragraph
 	// holds: the quote is an alert if a block follows it (see
 	// alertQuote).
@@ -1075,6 +1077,8 @@ func (p *blockParser) finalize(i int) int {
 	b.parse.open = false
 	b.Next = len(d.blocks)
 	switch {
+	case b.Kind == MathBlock && b.parse.mathBare:
+		b.Open = !b.parse.mathDone
 	case b.Kind == MathBlock && b.parse.mathDone:
 	case b.segB > b.segA:
 		b.End = int(d.segs[b.segB-1].end)
@@ -1443,6 +1447,12 @@ func (p *blockParser) checkOpenBlocks(allMatched *bool) (int, bool) {
 		case MathBlock:
 			// Lines go into it until its closing line; one that ended is
 			// closed by the next line, as a thematic break.
+			if b.parse.mathBare {
+				matched = !p.blank && (!b.parse.mathDone || continuesMath(p.ln[p.firstNonspace:]))
+				if matched {
+					b.parse.mathDone = false
+				}
+			}
 		case Heading:
 			matched = false
 		case HTMLBlock:
@@ -1728,6 +1738,83 @@ func (p *blockParser) taskMarker(item int) {
 	p.advanceOffset(4, true)
 }
 
+func mathEnvironment(line string) string {
+	rest, ok := strings.CutPrefix(line, `\begin{`)
+	if !ok {
+		return ""
+	}
+	name, _, ok := strings.Cut(rest, "}")
+	if !ok {
+		return ""
+	}
+	switch strings.TrimSuffix(name, "*") {
+	case "matrix", "bmatrix", "Bmatrix", "pmatrix", "vmatrix", "Vmatrix", "array",
+		"smallmatrix", "psmallmatrix", "bsmallmatrix", "Bsmallmatrix", "vsmallmatrix", "Vsmallmatrix",
+		"subequations", "multlined", "lgathered", "rgathered", "xalignat", "xxalignat", "subarray", "crampedsubarray", "math", "displaymath", "darray",
+		"cases", "dcases", "rcases", "drcases", "equation", "align", "aligned", "alignat", "alignedat",
+		"gather", "gathered", "multline", "split", "eqnarray", "flalign", "empheq", "CD", "prooftree":
+		return name
+	}
+	return ""
+}
+
+// A product of adjacent matrices and an equals sign on its own line
+// belong to one formula. Leave a following paragraph or list alone.
+func continuesMath(line string) bool {
+	line = strings.TrimSpace(line)
+	if strings.HasPrefix(line, "=") && !strings.HasPrefix(line, "==") {
+		return true
+	}
+	for _, op := range []string{"+", "-", `\times`, `\cdot`} {
+		if rest, ok := strings.CutPrefix(line, op); ok {
+			rest = strings.TrimSpace(rest)
+			return rest == "" || mathEnvironment(rest) != ""
+		}
+	}
+	return strings.HasSuffix(strings.TrimSuffix(mathEnvironment(line), "*"), "matrix")
+}
+
+// Count nested environments without interpreting comments or escaped
+// backslashes. The suffix distinguishes a closed equation from a pending
+// operator and from a command quoted in ordinary text.
+func environmentLine(line string) (depth int32, suffix string) {
+	start := 0
+	for i := 0; i < len(line); i++ {
+		if line[i] == '%' {
+			line = line[:i]
+			break
+		}
+		if line[i] != '\\' {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(line[i:], `\begin{`):
+			depth++
+		case strings.HasPrefix(line[i:], `\end{`):
+			end := strings.IndexByte(line[i:], '}')
+			if end < 0 {
+				return depth, line[start:]
+			}
+			depth--
+			i += end
+			start = i + 1
+			continue
+		}
+		i++
+	}
+	return depth, strings.TrimSpace(line[start:])
+}
+
+func (s *blockState) mathLine(depth int32, suffix string) {
+	s.mathDepth += depth
+	switch suffix {
+	case "=", "+", "-", `\times`, `\cdot`:
+		s.mathDone = false
+	default:
+		s.mathDone = s.mathDepth == 0
+	}
+}
+
 // mathStart opens a block of display math at a line starting with $$ or
 // \[, unless its closing delimiter comes before the end of the line with
 // text after it, when it is math within a paragraph.
@@ -1739,6 +1826,20 @@ func (p *blockParser) mathStart(container *int) bool {
 		open, close = "$$", "$$"
 	case strings.HasPrefix(rest, `\[`):
 		open, close = `\[`, `\]`
+	case p.ext&ExtMathEnvironments != 0 && mathEnvironment(rest) != "":
+		depth, suffix := environmentLine(rest)
+		if depth <= 0 && suffix != "" && !continuesMath(suffix) {
+			return false
+		}
+		m := p.addChild(*container, MathBlock, p.lineStart+p.firstNonspace)
+		state := &p.d.blocks[m].parse
+		state.mathBare = true
+		state.mathLine(depth, suffix)
+		p.advanceOffset(p.firstNonspace-p.offset, false)
+		p.addLine(m)
+		p.advanceOffset(len(p.ln)-p.offset, false)
+		*container = m
+		return true
 	default:
 		return false
 	}
@@ -1902,6 +2003,9 @@ func (p *blockParser) addTextToContainer(container int) {
 		}
 	case cb.Kind == MathBlock && int(cb.parse.startLine) == p.lineNum:
 		// Its opening line, which mathStart took.
+	case cb.Kind == MathBlock && cb.parse.mathBare:
+		cb.parse.mathLine(environmentLine(p.ln[p.offset:]))
+		p.addLine(container)
 	case cb.Kind == MathBlock && !cb.parse.mathDone:
 		rest := p.ln[p.offset:]
 		if cl := cb.parse.mathClose(); true {

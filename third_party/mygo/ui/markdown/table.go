@@ -59,7 +59,7 @@ func (st *viewState) syncTable(r *blockRow, j int, base spanStyle) {
 	// retained prefix. A custom resolver may change an earlier cell.
 	if len(rows.cur)*cols >= 256 && st.tableAppend && writing &&
 		st.synced == nil && st.o.Block == nil && st.o.LinkIcon == nil &&
-		st.o.InlineMath == nil && ts.base == base && ts.lines == st.o.PreserveLineBreaks {
+		st.o.InlineMath == nil && st.o.InlineMathView == nil && ts.base == base && ts.lines == st.o.PreserveLineBreaks {
 		keep = min(tablehook.RetainedRows(d, j), len(rows.cur))
 		// Rows near the end may have changed opacity even though their
 		// source did not. Their last cell marks their end in the source.

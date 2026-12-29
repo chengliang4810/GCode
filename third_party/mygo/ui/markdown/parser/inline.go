@@ -70,8 +70,8 @@ type Inline struct {
 	Auto bool
 	// Display tells math shown on its own lines, between $$ or \[ \].
 	Display bool
-	// Pending tells, while the document is streaming, a link or an image
-	// whose destination is still being written.
+	// Pending tells, while the document is streaming, a link or image
+	// whose destination is still being written, or math awaiting its closer.
 	Pending bool
 }
 
@@ -642,6 +642,13 @@ func (ip *inlineParser) parseDollar() bool {
 	}()
 	for ; j < len(s); j++ {
 		switch s[j] {
+		case '`':
+			// A dollar in a following code span cannot close a price.
+			// Leave the backtick run to the normal code span parser.
+			if digit {
+				stopped = true
+				return false
+			}
 		case '\\':
 			j++
 		case '\n':
@@ -1415,7 +1422,7 @@ func (ip *inlineParser) flattenInto(d *Document, m *sourceMap, base, healFrom in
 			Auto:    nd.auto,
 			Display: nd.display,
 		})
-		if nd.end > healFrom && (nd.kind == Link || nd.kind == Image) {
+		if nd.end > healFrom && (nd.kind == Link || nd.kind == Image || nd.kind == Math) {
 			out[i].Pending = true
 		}
 		out = ip.flattenInto(d, m, base, healFrom, c, out)

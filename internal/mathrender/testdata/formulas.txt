@@ -1,0 +1,933 @@
+# arithmetic
+1+2-3\times4\div5=\frac{3}{5}
+a\pm b\mp c\cdot d
+\frac13+\tfrac24+\dfrac{a+b}{c-d}
+\frac{1+\frac{1}{x}}{1-\frac{1}{x}}
+\cfrac{1}{2+\cfrac{1}{3+\cfrac{1}{4}}}
+\sqrt{a^2+b^2}+\sqrt[3]{\frac{p}{q}}
+\sqrt{\sqrt{x^2+1}+x}
+\sqrt[n]{a_1\cdots a_n}
+{a+b\over c+d}
+\binom{n}{k}=\frac{n!}{k!(n-k)!}
+{n\choose k}=\tbinom nk
+\genfrac{[}{]}{0pt}{}{n}{k}
+(a+b)^n=\sum_{j=0}^n\binom nj a^j b^{n-j}
+x_{i_j}^{a^{b^c}}+{}_{p}F_q
+x=\frac{-b\pm\sqrt{b^2-4ac}}{2a}
+x\equiv y\pmod{m},\quad r=x\bmod n
+\gcd(a,b)\operatorname{lcm}(a,b)=\lvert ab\rvert
+\log_a b=\frac{\ln b}{\ln a}
+\sin^2\theta+\cos^2\theta=1
+\arcsin x+\arccos x=\frac{\pi}{2}
+\cosh^2t-\sinh^2t=1
+\exp(i\theta)=\cos\theta+i\sin\theta
+\Re z+i\Im z=z
+e^{i\pi}+1=0
+# calculus
+\lim_{h\to0}\frac{f(x+h)-f(x)}h=f'(x)
+\lim_{n\to\infty}\left(1+\frac1n\right)^n=e
+\limsup_{n\rightarrow\infty}a_n,\quad\liminf_n b_n
+\sup_{x\in S}f(x)\ge\inf_{x\in S}f(x)
+\operatorname*{arg\,min}_{x\in\mathbb R^d}\|Ax-b\|_2^2
+\max\limits_{a\le t\le b}|f(t)|
+\sum_{k=1}^n k=\frac{n(n+1)}2
+\sum_{\substack{1\le i<j\le n\\i+j\ \mathrm{even}}}x_i x_j
+\prod_{k=1}^n k=n!
+\coprod_{i\in I}X_i,\quad\bigoplus_{j=1}^m V_j
+\sum_{k=0}^{\infty}\frac{x^k}{k!}=e^x
+\int_0^1 x^2\,dx=\frac13
+\int\limits_{-\infty}^\infty e^{-x^2}\,\mathrm dx=\sqrt{\pi}
+\int_0^\infty t^{s-1}e^{-t}\,dt=\Gamma(s)
+\iint_D f(x,y)\,dx\,dy
+\iiint_V \rho(x,y,z)\,\mathrm dV
+\oint_C \mathbf F\cdot d\mathbf r
+\oiint_{\partial V}\mathbf E\cdot d\mathbf S=\frac{Q}{\varepsilon_0}
+\oiiint_\Omega \omega
+\int_0^1\int_0^{1-x}(x+y)\,dy\,dx
+\left.\frac{d}{dx}\sin x\right|_{x=0}=1
+f'(x)+f''(x)+f^{(3)}(x)
+\frac{\partial^2 u}{\partial t^2}=c^2\nabla^2u
+\frac{\partial^2 f}{\partial x\,\partial y}
+\dot x=v,\quad\ddot x=a,\quad\dddot x=j
+y''+2\zeta\omega y'+\omega^2y=0
+\mathcal F\{f\}(\xi)=\int_{\mathbb R}f(x)e^{-2\pi i x\xi}\,dx
+\mathrm{d}f=\sum_i\frac{\partial f}{\partial x_i}\mathrm{d}x_i
+# sets-and-logic
+\mathbb N\subseteq\mathbb Z\subseteq\mathbb Q\subseteq\mathbb R\subseteq\mathbb C
+A\cap(B\cup C)=(A\cap B)\cup(A\cap C)
+A\setminus B,\quad x\notin\varnothing,\quad B\supsetneq C
+\bigcup_{n\in\mathbb N}A_n=\bigcap_{i\in I}B_i
+\left\{x\in\mathbb R\;\middle|\;x^2<2\right\}
+\emptyset,\;\aleph_0,\;\beth_1,\;\wp(X)
+\forall x\in S,\ \exists y\notin S,\quad x\ne y
+\neg(p\wedge q)\iff\neg p\vee\neg q
+P\implies Q,\quad Q\impliedby P
+p\land q\vdash p,\quad A\models\varphi
+\top,\bot,\perp,\parallel,\nparallel,\propto
+x<y\leq z\neq w\geq u>x
+a\lesssim b\gtrsim c\approx d\simeq e\cong f
+a\prec b\preceq c\succeq d\succ e
+a\ll b\gg c\asymp d
+\bigwedge_i p_i\vee\bigvee_j q_j
+A\otimes B\oplus C\odot D\ominus E
+# vectors-and-geometry
+\vec v=\overrightarrow{AB},\quad\overleftrightarrow{PQ}
+\overleftarrow{XY}+\underrightarrow{AB}
+\boldsymbol{\alpha}\cdot\mathbf b=\|\boldsymbol{\alpha}\|\|\mathbf b\|\cos\theta
+\mathbf a\times\mathbf b=-\mathbf b\times\mathbf a
+\angle ABC=90^\circ,\quad\triangle ABC\sim\triangle DEF
+\widehat{ABC}+\widecheck{xyz}+\widetilde{ABCD}+\utilde{MN}
+\hat{x}+\bar y+\tilde z+\check a+\breve b+\mathring c
+\acute x+\grave y+\dot a+\ddot b
+\overline{z_1z_2}=\bar z_1\bar z_2
+\underline{x+y}+\overlinesegment{AB}+\underlinesegment{CD}
+\overbrace{a+\cdots+a}^{n\text{ terms}}=na
+\underbrace{1+\dots+1}_{k}=k
+\overbracket{x+y}^{t}+\underbracket{a+b}_{s}
+\langle u,v\rangle=\sum_i u_i\overline{v_i}
+\left\lVert\frac{u}{\lVert u\rVert}\right\rVert=1
+\left\lfloor\frac{x}{y}\right\rfloor+\left\lceil\sqrt x\right\rceil
+\bigl(\Bigl[\biggl\{\Biggl| x \Biggr|\biggr\}\Bigr]\bigr)
+\abs{-x}+\norm{v}+\floor{x}+\ceil{y}
+# fonts-and-symbols
+\alpha\beta\gamma\delta\epsilon\varepsilon\zeta\eta\theta\vartheta\iota\kappa\varkappa
+\lambda\mu\nu\xi\omicron\pi\varpi\rho\varrho\sigma\varsigma\tau\upsilon\phi\varphi\chi\psi\omega
+\Gamma\Delta\Theta\Lambda\Xi\Pi\Sigma\Upsilon\Phi\Psi\Omega
+\aleph\hbar\ell\imath\jmath\wp\partial\nabla\infty
+\mathcal{ABC123}\mathscr{XYZ456}\mathfrak{g012}
+\mathbb{RNCZQ}\mathsf{ABC}\mathtt{xyz}\mathrm{Re}
+\mathit{abc123}\mathbf{DEF456}\boldsymbol{\pi+\phi}
+\displaystyle\sum_i a_i+\textstyle\sum_i a_i+\scriptstyle x+\scriptscriptstyle y
+\quad x\,y\:z\;a\!b\qquad c\hspace7ex d
+\alpha+\beta=\gamma,\quad α+β=γ
+πr^2,\quad ∞,\quad ∫_0^1 x^2\,dx,\quad ∑_{i=1}^n i
+x≤y≠z≥w,\quad A∈B⊆C,\quad p⇒q
+\to\gets\rightarrow\leftarrow\leftrightarrow\mapsto\mapsfrom
+\Longrightarrow\Longleftarrow\Longleftrightarrow\longmapsto
+\hookrightarrow\hookleftarrow\rightleftharpoons\leadsto\nearrow\searrow
+A\xrightarrow[g]{f}B\xleftarrow{h}C
+A\overset{!}{=}B\underset{n\to\infty}{\longrightarrow}C
+\stackrel{d}{=}\;\stackrel{\text{a.s.}}{\longrightarrow}
+# matrices
+A=\begin{matrix}1&2\\3&4\end{matrix}
+\begin{bmatrix}a&b\\c&d\end{bmatrix}\begin{bmatrix}x\\y\end{bmatrix}=\begin{bmatrix}ax+by\\cx+dy\end{bmatrix}
+\begin{pmatrix}1&0\\0&1\end{pmatrix}^{-1}
+\begin{Bmatrix}x_i&y_i\\1&\frac12\end{Bmatrix}
+\begin{vmatrix}a&b\\c&d\end{vmatrix}=ad-bc
+\begin{Vmatrix}a&b\\c&d\end{Vmatrix}_{F}
+\left[\begin{smallmatrix}a&b\\c&d\end{smallmatrix}\right]
+\begin{bmatrix}A&\begin{pmatrix}1\\0\end{pmatrix}\\[4pt]\begin{matrix}u&v\end{matrix}&\sqrt{y}\end{bmatrix}
+\begin{pmatrix}a_{11}&\cdots&a_{1n}\\\vdots&\ddots&\vdots\\a_{m1}&\cdots&a_{mn}\end{pmatrix}
+\left[\begin{array}{cc|c}1&2&3\\\hline 4&5&6\end{array}\right]
+\begin{array}{rcl}x+y&=&2\\x-y&=&0\end{array}
+\begin{bmatrix}1&&\\&2&\\&&3\end{bmatrix}
+\begin{CD}X @>f>> Y\\ @VgVV @VVhV \\Z @>k>> W\end{CD}
+\begin{CD}A @<{f^2}<{g} < B \\ @A{p}AA @| \\C @= D\end{CD}
+# multiline
+f(x)=\begin{cases}x^2,&x\ge0\\-x,&x<0\end{cases}
+\begin{dcases}\frac{1}{n},&n>0\\0,&n=0\end{dcases}
+\left\{\begin{aligned}2x+y&=7\\x-y&=2\end{aligned}\right.
+\begin{aligned}(x+1)^2&=(x+1)(x+1)\\&=x^2+2x+1\end{aligned}
+\begin{alignedat}{2}x&=1&\quad y&=2\\a&=b& c&=d\end{alignedat}
+\begin{gathered}x^2+y^2=1\\z=x+iy\end{gathered}
+\begin{align}a&=b+c\\d&=e+f\end{align}
+\begin{align*}a&=b\\&=c\end{align*}
+\begin{alignat}{2}x&=a&\quad y&=b\\z&=c&w&=d\end{alignat}
+\begin{gather}x+y=2\\x-y=0\end{gather}
+\begin{gather*}\sin^2x+\cos^2x=1\\e^0=1\end{gather*}
+\begin{equation}a^2+b^2=c^2\tag{1}\end{equation}
+\begin{equation*}\begin{split}f(x)&=a+b\\&=c\end{split}\end{equation*}
+\begin{multline}a+b+c\\=d+e\end{multline}
+\begin{align}x&=1\tag{A}\\y&=2\notag\end{align}
+\begin{aligned}A&=\begin{pmatrix}a&b\\c&d\end{pmatrix}\\\det A&=ad-bc\end{aligned}
+# probability
+P(A\mid B)=\frac{P(B\mid A)P(A)}{P(B)}
+\mathbb{E}[X]=\sum_{k=0}^\infty k\,P(X=k)
+\operatorname{Var}(X)=\mathbb E[X^2]-\mathbb E[X]^2
+X\sim\mathcal N(\mu,\sigma^2)
+p(x)=\frac{1}{\sigma\sqrt{2\pi}}\exp\left(-\frac{(x-\mu)^2}{2\sigma^2}\right)
+\Pr(X=k)=\binom nk p^k(1-p)^{n-k}
+\operatorname{Cov}(X,Y)=\mathbb E[(X-\mu_X)(Y-\mu_Y)]
+\bar X_n\xrightarrow{\mathrm{a.s.}}\mu
+\hat\theta=\operatorname*{arg\,max}_{\theta}\prod_{i=1}^n p_\theta(x_i)
+H(X)=-\sum_{x\in\mathcal X}p(x)\log_2p(x)
+# physics
+E=mc^2,\quad \mathbf F=m\mathbf a
+\vec{F}=q(\vec{E}+\vec{v}\times\vec{B})
+\nabla\cdot\mathbf E=\frac{\rho}{\varepsilon_0}
+\nabla\times\mathbf B=\mu_0\mathbf J+\mu_0\epsilon_0\frac{\partial\mathbf E}{\partial t}
+i\hbar\frac{\partial}{\partial t}\ket{\psi}=\hat H\ket{\psi}
+\bra{\phi}\hat{A}\ket{\psi}=\langle\phi|\hat A|\psi\rangle
+\braket{\psi|\psi}=1
+\left\langle\psi\middle|A\middle|\phi\right\rangle
+\mathcal{L}=T-V,\quad\frac{d}{dt}\frac{\partial L}{\partial \dot q_i}=\frac{\partial L}{\partial q_i}
+U=220\phase{-30^\circ}\,\mathrm V
+\ce{2H2 + O2 -> 2H2O}
+\ce{CaCO3(s) <=> CaO(s) + CO2(g)}
+\ce{SO4^2- + Ba^2+ -> BaSO4 v}
+\pu{9.81 m/s^2}
+# typography
+\boxed{x=\frac{-b\pm\sqrt{b^2-4ac}}{2a}}
+\color{blue}a+\textcolor{red}{b}=c
+\colorbox{yellow}{abc}+\fcolorbox{red}{white}{xyz}
+\cancel{x}+\bcancel{y}+\xcancel{z}
+\phantom{abc}x+\hphantom{x}y+\vphantom{Z}z
+\smash{x^2}+\rlap{1}2
+\mathrel{\mathop{=}\limits^{\mathrm{def}}}
+a_\angln+v^n,\quad a_{\angl{t}}
+\mathreflectbox{x^2}+\reflectbox{$\frac12$}
+\left(\vcenter{\hbox{$\frac{1}{\sqrt{2}}$}}\right)
+\text{if }x\neq 0\text{ then }x/x=1
+\text{a\textbardbl b},\quad s\nobreak t
+\text{cost: \$20, rate: 5\%}
+\#A=\left|\{x\colon x\in A\}\right|
+\displaystyle{a+\frac{b}{c}}\quad\textstyle{\sum_{k=1}^n k}
+\begin{matrix}\begingroup a}&{b\endgroup\end{matrix}
+# chinese
+\text{当 }x>0\text{ 时，}f(x)=\ln x
+P(\text{成功})=1-P(\text{失败})
+\text{总和}=\sum_{k=1}^n k
+\begin{cases}x^2,&\text{当 }x\ge0\\-x,&\text{其他情况}\end{cases}
+\underbrace{x+x+\cdots+x}_{\text{共 }n\text{ 项}}=nx
+\text{平均速度}=\frac{\text{总路程}}{\text{总时间}}
+\begin{aligned}y&=x^2&&\text{（原函数）}\\y'&=2x&&\text{（导数）}\end{aligned}
+
+# derivatives-and-symbols
+\dv{x}\sin x=\cos x
+\dv[2]{y}{x}+\omega^2y=0
+\pdv[2]{u}{x}+\pdv[2]{u}{y}=0
+\pdv{f}{x}{y}=\pdv{f}{y}{x}
+\pdv*{x}{t}+\dv*{y}{t}
+\dv{\dv{f}{x}}{x}=\dv[2]{f}{x}
+\dv{\left(\frac{x+1}{2}\right)^2}{x}
+\pdv{\dv{x}{t}}{y}
+\va{a}\times\vb{B}=\vu{z}
+\prescript{14}{6}{\mathrm{C}}\rightarrow \prescript{14}{7}{\mathrm{N}}+e^-
+\iiiint_\Omega f(w,x,y,z)\,\dd w\,\dd x\,\dd y\,\dd z
+\idotsint_D f(x_1,\dots,x_n)\,\dd x_1\cdots\dd x_n
+\unicode{x1D400}+\unicode{945}+\unicode{0x3B2}
+\sqrt[\leftroot{2}\uproot{1}3]{x+y}
+\sqrt[\leftroot{-1}n]{x}
+\overparen{ABC}+\underparen{DEF}
+\overlinesegment{XY}=\underlinesegment{AB}
+\overleftharpoon{a}+\overrightharpoon{b}
+\underrightarrow{abc}+\underleftarrow{def}
+\angle ABC=\angl{n}+\angln
+\mathreflectbox{\frac{a}{b}}+\reflectbox{R}
+\phase{30^\circ}
+# multiline-and-tags
+f(x)=\begin{cases*}x^2 & if $x \geq 0$ \\ -x & otherwise\end{cases*}
+\begin{dcases*}\frac12 & for $n=1$\\1 & otherwise\end{dcases*}
+\begin{align} f(x)&=x^2\tag{A}\label{a}\\ g(x)&=\eqref{a}+x \end{align}
+\begin{equation} E=mc^2 \tag{1}\label{energy}\end{equation}
+\eqref{eq:energy}
+\begin{multline*}a+b\\+c+d+e+f\\=g\end{multline*}
+\begin{eqnarray*}x&=&a+b\\y&=&c+d\end{eqnarray*}
+\begin{flalign*}a&=b+c\\d&=e\end{flalign*}
+\begin{alignedat}{2}x&=y&\quad z&=w\\u&=1& v&=2\end{alignedat}
+\begin{CD}A@>f>>B\\@VgVV@VVhV\\C@>>k>D\end{CD}
+
+# chemistry
+\ce{C\bond{~}C\bond{~-}C}
+\ce{C\bond{~--}C\bond{~=}C\bond{-~-}C}
+\ce{H\bond{...}Cl\bond{....}O}
+\ce{A\bond{<}B\bond{>}C}
+\text{😊🎉✅⭐}
+# proofs
+\begin{prooftree}\AxiomC{$P$}\AxiomC{$P\to Q$}\RightLabel{MP}\BinaryInfC{$Q$}\end{prooftree}
+\begin{prooftree}\AXC{A}\AXC{B}\dashedLine\BIC{C}\noLine\UIC{D}\end{prooftree}
+\begin{prooftree}\AxiomC{A}\AxiomC{B}\AxiomC{C}\TIC{D}\rootAtTop\UnaryInfC{E}\end{prooftree}
+\begin{prooftree}\alwaysDashedLine\AXC{A}\UIC{B}\solidLine\UIC{C}\end{prooftree}
+\begin{prooftree}\Axiom$P\to Q$\Axiom$P$\BinaryInf$Q$\end{prooftree}
+
+# spacing and length
+a\hspace{1cm}b
+a\hspace{3mm}b
+a\hspace{.25in}b
+a\hspace{8px}b
+a\kern2mm b
+a\mkern-2mu b
+a\mskip4mu b
+a\mskip{10mu}b
+x\rule[1pt]{2cm}{0.5pt}y
+\raisebox{1.5ex}{abc}+\raisebox{-1pt}{$x^2$}
+\begin{matrix}A&B\\[2mm]C&D\end{matrix}
+\sqrt[\leftroot{1}\uproot{-1}n]{x}
+a\thinspace b\medspace c\thickspace d\enspace e\quad f\qquad g
+a\negthinspace b\negmedspace c\negthickspace d
+a\hskip .5em b
+x\hphantom{+y}z
+# amsmath
+\cfrac[l]{1}{2+\cfrac[r]{3}{4}}
+\begin{aligned}[t]a&=b\\ c&=d\end{aligned}
+\left\{\begin{array}{ll}a&b\\c&d\end{array}\right.
+\begin{array}{@{}lr@{}} a&b\\c&d \end{array}
+\begin{array}{*{3}{c}}1&2&3\\4&5&6\end{array}
+\begin{array}{r@{\,=\,}l}x&y\\z&w\end{array}
+\begin{gathered}[b]A\\B\end{gathered}
+\begin{subequations}\begin{align}a&=b\\c&=d\end{align}\end{subequations}
+\begin{equation}\begin{split}F(x)&=a+b\\&=c\end{split}\end{equation}
+\begin{alignat*}{2}x&=0&\quad y&=1\\u&=1&v&=2\end{alignat*}
+\begin{align}x&=1\notag\\ y&=2\tag{*}\end{align}
+\begin{align}a&=1\\\intertext{therefore} b&=2\end{align}
+\begin{aligned}f(x)&=x^2\\&\quad + 2x + 1\end{aligned}
+\begin{multlined}a+b\\c+d\end{multlined}
+\begin{matrix*}[r]1&10\\20&2\end{matrix*}
+\begin{psmallmatrix}a&b\\c&d\end{psmallmatrix}
+\begin{bsmallmatrix}a&b\\c&d\end{bsmallmatrix}
+\begin{Bsmallmatrix}a&b\\c&d\end{Bsmallmatrix}
+\begin{vsmallmatrix}a&b\\c&d\end{vsmallmatrix}
+\begin{Vsmallmatrix}a&b\\c&d\end{Vsmallmatrix}
+\begin{equation*}a\label{eq:a}\end{equation*}
+\begin{array}[t]{cc}a&b\\c&d\end{array}
+\begin{bmatrix} 1 & -1 \cr 0 & 1 \end{bmatrix}
+\begin {pmatrix} 1 & 2\\3&4 \end {pmatrix}
+\begin{cases}a&x<0\\b&\text{otherwise}\end{cases}
+\begin{cases}a &\text{当 } x<0\\b&\text{其余}\end{cases}
+\begin{aligned}f'(x)&=\frac{\mathrm{d}}{\mathrm{d}x}x^2\\ &=2x\end{aligned}
+\begin{cases}f\left(x\right) & \text{if $x\neq 0$}\\ 0&\text{otherwise}\end{cases}
+\begin{aligned} x&=1\\[1em] y&=2 \end{aligned}
+\left\{ \begin{gathered}x+y=2\\x-y=0\end{gathered}\right.
+\sum_{\substack{0\leq i<m\\0<j<n}}A_{ij}
+\int\limits_0^\infty e^{-x}\mathop{}\!\mathrm{d}x
+\left.\frac{\partial L}{\partial w}\right|_{w=0}
+\left\lVert\mathbf{x}\middle|\mathbf{y}\right\rVert
+\operatornamewithlimits{arg\,max}_{x\in S} f(x)
+\mathop{\rm lim}\limits_{x\rightarrow 0} \frac{\sin x}{x}
+\mathop{\mathrm{arg\,min}}\limits_{\theta\in\mathbb{R}^p}L(\theta)
+\begin{pmatrix}a&b&c\\\hdotsfor{3}\\d&e&f\end{pmatrix}
+\overset{\text{def}}{=}
+\underbrace{x+\cdots+x}_{n\text{ times}}
+\overbrace{a+b}^{\text{first}}+\overbrace{c+d}^{\text{second}}
+\boxed{\begin{aligned}u&=v\\x&=y\end{aligned}}
+\mathbb{R}^{n\times m}\to\mathbb{C}^n
+\lvert -x\rvert = \left|x\right|
+\Biggl\langle \dfrac{A}{B} \Biggr\rangle
+\Re(z)+i\Im(z)
+\pmod{q},\mod n,\bmod p
+\mod{q}\pod{p}
+\sideset{_a^b}{_c^d}\sum_{i=0}^n
+\substack{a\\b}
+\varlimsup_{n\to\infty} x_n
+\varliminf_{n\to\infty} x_n
+\varinjlim V_n+\varprojlim V_n
+\genfrac{\langle}{\rangle}{1pt}{}{x}{y}
+x=\cfrac{1}{2+\cfrac{1}{2+\cdots}}
+x=\dfrac{1}{2+\dfrac{1}{3}}
+\sqrt[\leftroot{-2}\uproot{2}\beta]{n}
+# common physics notation
+\qty(\frac{a}{b})
+\qty[1+\frac12]
+\qty{a^2+b^2}
+\quantity(\frac{a}{b})
+\pqty{\dfrac{a}{b}}
+\bqty{\dfrac{a}{b}}
+\Bqty{\frac12}
+\vqty{\frac12}
+\abs{\frac{x}{y}}+\norm{\mathbf{v}}
+\eval{x^3}_0^1
+\eval{\dv{x}f(x)}_{x=0}
+\dd[3]{x}
+\dd{x}+\dd{t}
+\derivative{f}{x}
+\partialderivative[2]{f}{x}
+\dv[2]{x}x^n
+\grad\phi+\curl\mathbf A
+\div\vec{v}
+\laplacian\psi
+\vb*{a}\times\va*{x}
+\bra{\phi}\ket{\psi}
+\innerproduct{\phi}{\psi}
+\outerproduct{\psi}{\phi}
+\braket{\psi}{\phi}
+\ketbra{\psi}{\phi}
+\expectationvalue{A}{\psi}
+\expval{H}{\psi}
+\mel{a}{X}{b}
+\matrixelement{a}{X}{b}
+\comm{A}{B}
+\acomm{A}{B}
+\anticommutator{A}{B}
+\commutator{A}{B}
+\Tr(\rho^2)
+\tr(A)
+\rank(A)
+\diag(a_1,\dots,a_n)
+\Res(f,0)
+\erf(x)
+\sgn(x)
+\argmin_{x}x^2
+\argmax_x g(x)
+\sech^2 x+\csch^2x
+\arccot(x)+\arcsec(x)+\arccsc(x)
+\arcsinh(x)+\arccosh(x)+\arctanh(x)
+\arsinh(x)+\arcosh(x)+\artanh(x)
+\mqty(a & b \\ c & d)
+\pmqty{1&2\\3&4}
+\bmqty{a&b\\c&d}
+\vmqty{a&b\\c&d}
+\mqty{a & b \\ c & d}
+\det\begin{pmatrix}a&b\\c&d\end{pmatrix}
+\trace(A)
+\order{x^3}
+\Re\left(\frac1z\right)
+\iiint_{\mathbb R^3} d^3x
+\oiiint_\Omega f\,dx\,dy\,dz
+\ointctrclockwise_\Gamma f(z)dz
+\unicode{x221E}
+\hbar \epsilon_0 \mu_0 \angstrom
+\frac{1}{\cancel{x}}\cancel{x}=1
+\cancelto{0}{x}
+\notag x
+\begin{split}A &= a+b \\ &=c\end{split}
+# special
+\si{\metre\per\second}
+\SI{9.81}{\metre\per\second\squared}
+\qty{30}{\degree}
+\pu{1.23e-4 kg m s-2}
+\chemfig{H-O-H}
+\ce{Na+ + Cl- -> NaCl}
+\ce{CO2 + H2O <=> H2CO3}
+\ce{2H2 + O2 ->[\text{spark}] 2H2O}
+\ce{2 H2 + O2 ->[\Delta] 2 H2O}
+\ce{A + B <=>[\ce{NaOH}][\ce{HCl}] C + D}
+\ce{^{14}_{6}C -> ^{14}_{7}N + e^- + \bar{\nu}_e}
+\ce{SO4^{2-} + Ba^{2+} -> BaSO4 v}
+\degree \circ
+\text{需要计算 }E(X)=\sum_x x P(X=x)
+\text{速度}\quad v=\frac{\text{路程}}{\text{时间}}
+\text{含税价格}=\text{原价}\times(1+5\%)
+\text{时刻 } t_0,\text{消耗 } 10\,\text{千瓦时}
+\text{中文符号：，。！？【】（）}
+\text{这里有两个符号：∑ 和 √}
+\text{Если }a>b\quad a-b>0
+\text{مرحبا بالعالم}
+\text{שלום עולם}
+\text{안녕하세요}
+\text{日本語のテキスト}
+\text{ආයුබෝවන්}
+\text{สวัสดี}
+\text{😀 🙌}
+\text{cosine similarity}=\frac{A\cdot B}{\|A\|\|B\|}
+\text{loss}\_\text{total}=\lambda\cdot \mathcal{L}
+\text{a $x^2$ b}
+\text{a \(x^2\) b}
+\href{https://www.example.com}{\sqrt{x}}
+\url{https://example.com/abc?id=123}
+\verb|\frac ab|
+\verb|\def\foo#1{#1}|
+\verb|\begin{aligned}|
+# unicode
+x₂ = (−b ± √(b²−4ac)) / (2a)
+α²+β²=γ²
+f′(x)=2x
+∫₀¹ x² dx = ⅓
+∇·𝐄=ρ/ε₀
+\mathbb{0}\mathbb{1}\mathbb{R}
+\mathbf{\alpha}+\boldsymbol{\nabla}
+\boldsymbol{\theta}^\top\mathbf{x}
+\bm{\Omega}
+\mathcal{L}=\mathscr{L}
+\mathfrak{sl}_2
+\Bbb{R}
+\mathbbm{1}_{A}
+\mathds{1}_{x>0}
+\pmb{\alpha}+\mathbfit{\beta}
+\mathbfcal{F}+\mathbfscr{G}
+\varnothing\emptyset\empty
+\epsilon\varepsilon\phi\varphi\varrho
+\N \Z \Q \R \C
+\not\subseteq \nsubseteq \nmid \nparallel
+\forall \exists \nexists
+\varGamma \varDelta \varTheta \varLambda \varXi \varPi \varSigma \varUpsilon \varPhi \varPsi \varOmega
+\O + \o + \S
+\AA \AE \LaTeX \TeX
+\aa\ae\oe\ss\i\j
+\displaystyle\lim_{x\rightarrow\infty} f(x)
+\operatorname{Var}(X)=\mathbb{E}[X^2]-\mathbb{E}[X]^2
+\mathchoice{D}{T}{S}{s}
+\sum_{\mathclap{1\leqslant i\leqslant n}} i
+\frac{\partial^2f}{\partial x\partial y}
+\left\lfloor \frac{a}{b} \right\rfloor
+\left.\frac{d}{dx}\right|_{x=0}
+\stackrel{\text{law}}{\longrightarrow}
+\smallint_0^1
+\oiint_S\mathbf E\cdot d\mathbf S
+\oint_C f(z)\,\mathrm dz
+\xleftrightharpoons[k_2]{k_1}
+\underbracket{abcdef}_{4}
+\overbracket{abcdef}^{4}
+\overset\frown{AB}
+\vec{AB}
+\overarc{AB}
+\widebar{AB}
+\underbar{AB}
+\overleftrightarrow{ABC}
+\overrightarrow{OA}
+\underleftarrow{AB}
+\overline{\overline{X}}
+\dddot x+\ddddot y
+\dddot{y}
+\dot{\vec{x}}+\vec{\dot{x}}
+\overrightarrow{\mathrm{AB}}+\overrightarrow{\mathrm{BC}}=\overrightarrow{\mathrm{AC}}
+\oiint_S \overrightarrow{E}\cdot\overrightarrow{dS}
+\overgroup{AB}+\undergroup{CD}
+\Large\frac{1}{2}
+\displaystyle\textstyle\scriptstyle\scriptscriptstyle x^2
+\oint_S \mathbf{E}\cdot d\mathbf{S}=\frac{Q}{\epsilon_0}
+\begin{array}{ccc}a&b&c\\\cline{2-3}d&e&f\end{array}
+\begin{cases}x+y=3 \\ x-y=1\end{cases}
+\mathbb E\left[X\mid\mathcal F\right]
+\boxed{\text{准确率}=\frac{\mathrm{TP}+\mathrm{TN}}{\mathrm{TP}+\mathrm{TN}+\mathrm{FP}+\mathrm{FN}}}
+\color{#ff5733}{x}+\textcolor{blue}{y}
+\colorbox{yellow}{$x^2$}
+\boxed{\textcolor{red}{-b\pm\sqrt{b^2-4ac}}}
+\color{blue}\fbox{hello}
+\sqrt{\frac{1+\sqrt{2}}{1-\sqrt{2}}}
+\wedge\vee\oplus\otimes\implies\iff
+\vert\Vert\lvert\rvert\lVert\rVert
+\text{温度}=25^{\circ}\mathrm{C}
+\begin{align}\dot{x}&=y\\\dot{y}&=-x\end{align}
+
+# ams & mathtools
+\sum\displaylimits_{i=1}^n i
+\mathop{\mathrm{arg\,min}}\displaylimits_{x\in X}f(x)
+\verb|\displaylimits_{x}\cfrac[r]{a}{b}|
+\begin{multline}x\\\shoveleft{y}\\\shoveright{z}\\xxxxx\end{multline}
+\begin{multline*}\shoveright{x}\\yyyyy\\\shoveleft{z}\end{multline*}
+\begin{pmatrix*}[r]x&12\\123&y\end{pmatrix*}
+\begin{bmatrix*}[l]a&bbb\\bbb&c\end{bmatrix*}
+\begin{matrix*}[r]-10&1\\3&-4\end{matrix*}
+\begin{psmallmatrix*}[r]1&0\\-23&1\end{psmallmatrix*}
+\begin{Vsmallmatrix*}a&b\\c&d\end{Vsmallmatrix*}
+\begin{lgathered}a\\a+b+c\\d\end{lgathered}
+\begin{rgathered}x\\x+y+z\\z\end{rgathered}
+\begin{xalignat}{2}x&=a&y&=b\\u&=c&v&=d\end{xalignat}
+\begin{xxalignat}{2}x&=a&y&=b\\u&=c&v&=d\end{xxalignat}
+\frac{\splitfrac{a+b+c}{+d+e+f}}{1+x}
+\frac{\splitdfrac{x+y}{+z}}{w}
+\cramped{x^{x^2}}+\crampedclap{ab}
+\sum_{\crampedsubstack{i<j\\j<k}} a_{ij}
+\begin{align}x&=1\\ \Aboxed{y&=x+3}\end{align}
+\begin{align}a&=b\\&\vdotswithin{=}\\x&=y\end{align}
+f\colondash x\quad f\dashcolon y
+A \Approxcolon B \Simcolon C
+x\xlongleftarrow[abc]{g} y \xlongrightarrow{h} z
+x\xLongleftarrow{f} y \xLongrightarrow{g} z
+\adjustlimits\lim_{x\to 0}\sup_{y>0} f(x,y)
+\mathmbox{hello}+\mathmakebox[2em][c]{x}
+\sideset{_a^b}{_c^d}\sum
+\sum_{\begin{subarray}{l}x>0\\y<1\end{subarray}}x
+\begin{align}a&=b\\\shortintertext{and} c&=d\end{align}
+# physics notation
+\fdv{F}{\phi}+\fdv[2]{F}{\phi}
+\functionalderivative{S}{q}=\fderivative{F}{q}
+\pderivative{f}{x}{y}+\differential[2]{x}
+\var{S}=\variation{S}\quad\flatfrac{\delta F}{\delta q}
+\vnabla\vdot\vb{E}=\frac{\rho}{\epsilon_0}
+\gradient{f}\cdot\gradientnabla \quad \divergence{\vb{F}}
+\vb{a}\cross\vb{b}=\va{a}\cp\va{b}
+\vectorbold*{\alpha}\dotproduct\vectorunit{e}+\va{b}\crossproduct\vb{c}
+\pb{f}{H}=\poissonbracket{f}{H}
+\evaluated{f(x)}_a^b
+\ev{A}=\ev{A}{\psi}
+\ip{\psi}{\phi}+\op{\phi}{\psi}+\dyad{a}{b}
+\matrixel{a}{H}{b}=\matrixelement{a}{H}{b}
+\Trace A+\determinant B+\Probability(X=k)
+\imaginary z+\real z
+\acot x+\asec x+\acsc x+\acos x+\asin x+\atan x
+\hypcosine x+\sine x+\naturallogarithm x
+\pv\int_{-1}^1\frac{1}{x}\dd x+\PV\int f(x)\dd x
+\Residue_{x=a} f(x)
+a\qif b\qthen c\qotherwise d
+x\qc y\qq{such that} z\qand w
+x\qq*{or}y\qfor n\qin\mathbb N
+\mdet{1&2\\3&4}=-2
+\spmqty{a&b\\c&d}\sbmqty{x\\y}
+\smqty(1&2\\3&4)+\smdet{x&y\\z&w}
+\mqty(\imat{3})
+\mqty[\zmat{2}{3}]
+\mqty(\xmat*{a}{2}{2})
+\mqty(\pmat{1})\mqty(\pmat{2})\mqty(\pmat{3})
+\mqty[\dmat{1,2,3}]\mqty[\admat{a,b,c}]
+\mqty(\diagonalmatrix{a,b,c})
+# unicode and alternate TeX
+\unicode{x4E2D}+\unicode{25991}
+\text{中文}\quad\text{한글}\quad \text{English}
+\text{你好}+\text{世界}
+\matrix{a&b\cr c&d}
+\pmatrix{a&b\cr c&d}
+\cases{x& if $x\ge 0$\cr -x& otherwise}
+\eqalign{x&=a+b\cr y&=c}
+\begin{array}{cc}\multicolumn{2}{c}{a+b}\\x&y\end{array}
+\begin{array}{ccc}x&=&y\\\hdashline a&=&b\end{array}
+\begin{array}{c:c}a&b\\0&1\end{array}
+\begin{equation}\label{eq1}x=1\end{equation}
+\text{由}\eqref{eq1}\text{可得}\quad x=1
+\boxed{\begin{aligned}a&=b\\&=c\end{aligned}}
+
+# math fonts and notation
+\mathup{Ax1}
+\mathbfup{Ax1}
+\mathbffrak{Ax1}
+\mathsfup{Ax1}
+\mathbfsf{Ax1}
+\mathbfsfup{Ax1}
+\mathsfit{Ax1}
+\mathbfsfit{Ax1}
+\symrm{Ax1}
+\symup{Ax1}
+\symnormal{Ax1}
+\symbf{Ax1}
+\symbfup{Ax1}
+\symit{Ax1}
+\symbfit{Ax1}
+\symbb{Ax1}
+\symfrak{Ax1}
+\symbffrak{Ax1}
+\symscr{Ax1}
+\symbfscr{Ax1}
+\symsf{Ax1}
+\symsfup{Ax1}
+\symbfsf{Ax1}
+\symbfsfup{Ax1}
+\symsfit{Ax1}
+\symbfsfit{Ax1}
+\symtt{Ax1}
+\symcal{Ax1}
+\symbfcal{Ax1}
+\ointop_{C} f(z)\,dz
+\iddots
+\left\arrowvert\frac{a}{b}\right\arrowvert
+\left\Arrowvert\frac{a}{b}\right\Arrowvert
+\left\bracevert\frac{a}{b}\right\bracevert
+{\mit ABC}\quad{\oldstyle 123}
+{\Tiny abc}{\SMALL abc}{\Small abc}{\HUGE abc}
+\overunderset{a}{b}{=}
+x\stackbin{a}{+}y
+{a\overwithdelims()b}
+{a\atopwithdelims[]b}
+{a\abovewithdelims\lbrace\rbrace 1pt b}
+\root 3\of{x+y}
+\root n+1\of{1+s}
+x\raise2pt{y}+\lower1pt{z}
+x\moveleft2pt{y}\moveright3pt{z}
+x\goodbreak+y\badbreak+z
+a\break b
+x\mspace{5mu}y
+a\Rule{2em}{1pt}{2pt}b
+a\Space{2em}{1pt}{2pt}b
+a\nonscript\;b
+x\buildrel f\over\longrightarrow y
+\mbox{distance}=vt
+\framebox{a text box}
+\makebox[5em][r]{hello}
+\strut x+y\quad y\mathstrut
+\array{a&b\cr c&d}
+\displaylines{x=1\cr y=2}
+\eqalignno{x&=a&(1)\cr y&=b&(2)}
+\leqalignno{x&=a&(1)\cr y&=b&(2)}
+\skew{3}{\hat}{A}
+x\tag{1}\label{eq:a}\quad\ref{eq:a}
+\begin{displaymath}x^2+y^2=z^2\end{displaymath}
+\begin{math}x^2+y^2=z^2\end{math}
+\begin{darray}{cc}x&y\\z&w\end{darray}
+# further mathtools
+\begin{align}x&=y\\\ArrowBetweenLines z&=2\end{align}
+\bigtimes_{k=1}^n X_k
+\crampedllap{x}a\crampedrlap{b}c
+x\clap{a}\textclap{a}\textllap{b}\textrlap{c}y
+x\Colondash y\Dashcolon z
+\begin{align}\MoveEqLeft[1]a+b+c\\&=d+e\end{align}
+X\MTThinColon Y\vcentercolon Z\ordinarycolon W
+A\nuparrow B\ndownarrow C
+\refeq{test}
+\begin{align}a&=b\\&\shortvdotswithin{=}\\x&=y\end{align}
+\frac{\xmathstrut{0.5} a}{x}
+# physics extended
+\absolutevalue{x}+\acosecant x+\acosine x+\acotangent x
+\mqty(\antidiagonalmatrix{a,b,c})
+\arccosecant x+\arccosine x+\arccotangent x+\arcsecant x+\arcsine x+\arctangent x
+\asecant x+\asine x+\atangent x+\cosecant x+\cosine x+\cotangent x
+\diffd x \quad x\divisionsymbol y \quad a\divsymbol b
+\exponential x+\hypcosecant x+\hypcotangent x+\hypsecant x+\hypsine x+\hyptangent x
+\mqty(\identitymatrix{3})
+\logarithm x+\secant x+\tangent x
+\matrixdeterminant{a&b\\c&d}=\matrixquantity(1&0\\0&1)
+\mqty(\paulimatrix{x})\Pmqty{1&2\\3&4}
+\principalvalue\int_\mathbb{R} f(x)\dd{x}
+x\qall y\qas z\qassume a\qcc b\qcomma c\qelse d\qeven n
+a\qgiven b\qinteger n\qlet x\qodd k\qor y\qqtext{versus}z\qsince p\qunless q\qusing u
+\smallmatrixquantity(1&0\\0&1)\sPmqty{a\\b}\svmqty{a&b\\c&d}
+\vectorarrow{x}\cdot\vectorunit{y}
+\mqty[\xmatrix{x}{2}{3}]\mqty[\zeromatrix{2}{2}]
+# independent rows
+x=1\\y=2
+x+y&=z\\x&=z-y
+a=\begin{pmatrix}1\\2\end{pmatrix}\\b=\begin{pmatrix}3\\4\end{pmatrix}
+\begin{align*}\MoveEqLeft f(x) + f(y)\\&=x+y\end{align*}
+x\newline y
+x\linebreak y
+# local styles and spacing
+\adjustlimits\lim_α\sup_β f(α,β)
+\adjustlimits\lim_\%\sup_\pi f
+\mathchoice{x_{\mathchoice{D}{T}{S}{s}}}{T}{S}{s}
+x^{\mathchoice{D}{T}{S}{s}}+x_{y_{\mathchoice{D}{T}{S}{s}}}
+\dfrac{\mathchoice{D}{T}{S}{s}}{\sqrt[\mathchoice{D}{T}{S}{s}]{x}}
+\tfrac{a}{\mathchoice{D}{T}{S}{s}}
+\begin{array}[t]{cc}a&b\\c&d\end{array}\quad\begin{array}[b]{cc}1&2\\3&4\end{array}
+a=\begin{aligned}[t]x&+1\\y&+2\end{aligned}
+b=\begin{alignedat}[c]{2}x&=1&y&=2\\z&=3&w&=4\end{alignedat}
+c=\begin{gathered}[b]x\\y\\z\end{gathered}
+\sum\displaylimits_{i=1}^n i=\sum\nolimits_{i=1}^n i
+x_S=x_{S}=x_{{S}}
+# numbers, angles, units and preloaded extensions
+\SI{1.23e-4}{\kilogram\metre\per\second\squared}
+\qty{1.23e-4}{\micro\metre}
+\si{\square\metre}
+\si{\cubic\centi\metre}
+\si{\metre\per\second\tothe{2}}
+\qty{220}{\volt}
+\qty{5.0}{\percent}
+\qty{9.81}{\m\per\s\squared}
+\qty{25}{\degreeCelsius}
+\qty{60}{\degree}
+\unit{\newton\metre}
+\SI{50}{\kilo\ohm}
+\SI{1.5}{\milli\ampere}
+\unit{\electronvolt\per\clight\squared}
+\num{1.23e-4}
+\num{1.23(4)e5}
+\num{+-2e3}
+\num{6.02214076e23}
+\ang{90}
+\ang{12;34;56}
+\ang{;;1}
+\ang{-1;2;3}
+\qtyrange{1}{5}{\metre}
+\SIrange{20}{50}{\kilo\metre}
+\numrange{1.2e-3}{1.5e-3}
+\qtylist{1;2;3}{\second}
+\numlist{1;2;3}
+\numproduct{2 x 3 x 4}
+\qtyproduct{3 x 4}{\metre}
+\require{mhchem}\ce{H2O}
+\require{cancel}\cancel{xy}
+\require{physics}\qty(x)
+\qty[per-mode=symbol]{9.81}{\metre\per\second\squared}
+\SI[per-mode=fraction]{9.81}{\metre\per\second\squared}
+\unit{\kilo\watt\hour}
+\pu{2.3e-4 kg m/s2}
+\SI{1.5}{\kWh}
+\unit{\kilo\gram\metre\per\second\squared}
+\unit{\volt\ampere}
+\qty{10}{\nano\second}
+\unit{\kilo\metre\per\hour}
+\unit{\micro\farad}
+\qty{1}{\radian}
+\unit{\steradian}
+\unit{\nano\tesla}
+\unit{\milli\ohm}
+\qty{60}{\arcminute}
+\qty{1.0}{\angstrom}
+\qty{44}{\kilo\gram\per\cubic\metre}
+\qty{2}{\kilo\byte}
+\qty{5}{\giga\hertz}
+\qty{3.14}{\rad}
+\unit{\kg\m\per\s\squared}
+\unit{\km\per\hour}
+\qty{10}{\ms}
+\unit{\joule\per\mole\per\kelvin}
+\unit{\milli\litre}
+\qty{5}{\milli\metre}
+\qty{1.5}{\meter\per\second}
+\unit{\mole\per\litre}
+\unit{\kg\,\metre\second^{-2}}
+\unit{\metre/\second^2}
+\unit{\metre^2\cdot\second^{-1}}
+\unit[per-mode=symbol]{\joule\per\mole\per\kelvin}
+\unit[per-mode=fraction]{\joule\per\mole\per\kelvin}
+\unit[per-mode=repeated-symbol]{\joule\per\mole\per\kelvin}
+# derivatives and physical units
+f''^2+x_i'^n
+f'^{n+1} + g''^\alpha
+\pu{1.23(4)e5}
+\pu{1.23(4)e-3 m s-2}
+\pu{75.3 J // mol K}
+\pu{123 kJ//mol}
+# double delimiters, space, arrays and integrals
+\left\llbracket\frac{1}{y}\right\rrbracket
+\left\llparenthesis\frac{1}{y}\right\rrparenthesis
+\left\llangle\frac{1}{y}\right\rrangle
+\left\lBrack\frac{1}{y}\right\rBrack
+\left⟦ \begin{matrix}1\\2\\3\end{matrix} \right⟧
+\bigl\llbracket x \bigr\rrbracket
+\Bigl\llbracket x \Bigr\rrbracket
+\biggl\llparenthesis y \biggr\rrparenthesis
+\Biggl\llangle y \Biggr\rrangle
+\left\langle\!\left\langle \frac{x}{y}\right\rangle\!\right\rangle
+\left(\!\begin{array}{cc}1&2\\3&4\end{array}\!\right)
+\!x+y
+x_{\!j}+\frac{\!1}{2}
+\begin{empheq}[left=\empheqlbrace,right=\empheqrbrace]{align}x&=1\\y&=2\end{empheq}
+\begin{empheq}[box=\boxed]{equation*}E=mc^2\end{empheq}
+\begin{multlined}[b][10em]a+b+c\\+d+e\end{multlined}
+\sumint + \intbar + \intBar + \ddashint
+\cirfnint + \awint + \rppolint + \scpolint + \npolint + \pointint
+\sqint + \intlarhk + \intx + \intcap + \intcup + \upint + \lowint
+\varointclockwise_\gamma f(z)dz+\varointctrclockwise_\gamma f(z)dz
+\oiintclockwise_S F\,dS+\oiintctrclockwise_S F\,dS
+\oiiintclockwise_V g\,dV+\oiiintctrclockwise_V g\,dV
+\varoiintclockwise_S F\,dS+\varoiintctrclockwise_S F\,dS
+\varoiiintclockwise_V g\,dV+\varoiiintctrclockwise_V g\,dV
+\essinf_{x\in E} f(x)
+\sqrt[\leftroot{-2}3]{x}
+# arrows, color and frames
+\ce{Fe^{3+} + SCN^- <=> [FeSCN]^{2+}}
+\ce{N2 + 3 H2 <=>[Fe][400 °C] 2 NH3}
+\ce{A ->[h\nu] B}
+\ce{N2 + 3 H2 <=>[Fe][$400\,^\circ\mathrm{C}$] 2 NH3}
+\ce{[Fe(CN)6]^4-}
+\ce{K4[Fe(CN)6]}
+\require{color}\color[gray]{0.4}x+y
+\textcolor[cmyk]{0.5,0.3,0,0.15}{x^2}
+\textcolor[RGB]{12,127,82}{z^2}
+\textcolor[named]{darkgreen}{x+y}
+\colorbox[rgb]{0.8,0.9,1}{$x+1$}
+\fcolorbox[RGB]{255,0,0}{255,255,0}{$x^2$}
+\fcolorbox[RGB]{255,0,0}[gray]{0.5}{$x^2$}
+\require{bbox}\bbox[lightblue,3pt,border: 2px solid darkcyan]{x+y}
+\bbox[2pt]{\frac12}
+\bbox[5px, border: 2px solid red]{x+1}
+\bbox[red,2pt]{x+1}
+\require{enclose}\enclose{circle}[mathcolor=red]{x}
+\enclose{circle}[mathcolor="red"]{\color{black}{x}}
+\enclose{circle,box}{y}
+\enclose{circle}{\enclose{box}{x}}
+\enclose{actuarial}{n}+\enclose{longdiv}{125}
+\enclose{madruwb}{45}\enclose{left,right}{x}
+\enclose{top,bottom}{x+y}
+\enclose{roundedbox}[mathbackground=lightcyan]{\sqrt{x}}
+\enclose{horizontalstrike}{x+y}\enclose{verticalstrike}{z}
+\enclose{updiagonalstrike,downdiagonalstrike}{x}
+\scalebox{1.5}{$x+y$}
+\scalebox{.5}{small}
+# mixed standard notation
+\bbox[yellow]{x+y}
+\enclose{circle}{x}
+\begin{array}{rl}a & = 1\\ b&=2\\ \hline a+b &= 3 \end{array}
+\begin{aligned}x &= 1 \label{a} \\ y &= 2 \label{b}\end{aligned}
+\begin{equation*}\begin{split}a&=b\\&=c\end{split}\end{equation*}
+\begin{empheq}[box=\fbox]{align}x&=a\\y&=b\end{empheq}
+\begin{eqnarray*}x&=&y\\a&=&b\end{eqnarray*}
+\begin{flalign*}A&=B & C&=D\end{flalign*}
+\begin{xalignat}{2}a&=b&c&=d\end{xalignat}
+\begin{xxalignat}{2}a&=b&c&=d\end{xxalignat}
+\begin{alignat*}{3}a & = b &\quad & \text{by } (1) \\ c & = d & & \text{by }(2)\end{alignat*}
+\begin{dcases*}x & if $x>0$ \\-x &otherwise\end{dcases*}
+\begin{array}{@{}r@{\,=\,}l@{}} x&y\\z&0\end{array}
+\begin{array}{r|rr}1&2&3\\\hline4&5&6\end{array}
+\begin{array}{ccc}a&b&c\\\hdashline d&e&f\end{array}
+\begin{array}{c:c}a&b\\c&d\end{array}
+\begin{bmatrix}A & \vline & B\\\hline C &\vline &D\end{bmatrix}
+\begin{array}{c|c} \multicolumn{2}{c}{\text{标题}}\\\hline a & b\end{array}
+\left[\begin{array}{cc|c}1 & 2 & 3\\4 & 5 & 6\end{array}\right]
+\begin{bmatrix*}[r]1&-2\\3&4\end{bmatrix*}
+\begin{cases}x & x \in (-\infty,0] \\ 1 & x \in (0,+\infty) \end{cases}
+\left\{x\in\mathbb R\middle|x>0\right\}
+\left\lgroup X^{n^2}\right\rgroup
+\left\lmoustache\frac{a}{b}\right\rmoustache
+\left\llbracket \frac{a}{b}\right\rrbracket
+\llparenthesis x\rrparenthesis
+\left\lVert\sum_i v_i\right\rVert
+\lvert x \rvert \leqslant \lVert x \rVert
+\text{若 } x\in\mathbb{R},\ \text{则 } |x|\geq0
+\text{speed } \SI{3.00e8}{\meter\per\second}
+\SI{25}{\celsius}
+\qty{10}{\kilo\gram\metre\per\second\squared}
+\qty{298.15}{K}
+\unit{kg.m.s^{-2}}
+\unit{\square\metre}
+\SI{1.2 \pm 0.1}{\milli\metre}
+\num{1,234.56}
+\num{1.23(4)}\pm\num{0.25}
+\qty{1.23 +- 0.04}{\kilogram}
+\qty{1 \pm 0.1}{m}
+\pu{1.2e-3 mol/L}
+\ce{H2(g) + I2(g) <=> 2HI(g)}
+\ce{Fe^3+ + SCN^- <=> [FeSCN]^2+}
+\ce{N2 + 3 H2 <=>[Fe][400~^\circ C] 2 NH3}
+\ce{NaCl ->[H2O] Na+ + Cl-}
+\overunderset{a}{b}{\longrightarrow}
+\mathop{\arg\min}\limits_{x\in X} f(x)
+\underset{x}{\operatorname{arg\,max}} \, p(x)
+\argmin_{x\in X}f(x)\qquad \argmax_x f(x)
+\esssup_{x\in E}f(x)
+\operatorname*{ess\,sup}_{x\in E} f(x)
+\frac{d^2 y}{d x^2}\bigg|_{x=0}
+\frac{\partial^2 f}{\partial x \partial y}
+\int\limits_{\substack{x+y<1\\ x,y>0}} f(x,y)\,\mathrm{d}x\mathrm{d}y
+\iiint\limits_{\mathbb{R}^3} f\,dV
+\fint_a^b f(x)\,\mathrm{d}x
+\dashint_a^b f(x)\,\mathrm{d}x
+\oiint_S \vect{F}\cdot \mathbf{n}\, dS
+\varoiint_S f\,dS
+\iintctrclockwise_D \omega
+\int_{-\infty}^{\infty} e^{-x^2}\,dx=\sqrt\pi
+\textstyle\sum\nolimits_{n=1}^\infty\frac1{n^2}
+\textstyle\intop_0^1 x^2 dx
+\begin{gathered}\lim_{x\to0}\frac{\sin x}x=1\\\lim_{n\to\infty}(1+1/n)^n=e\end{gathered}
+\xLeftrightarrow[\text{逆}]{\text{正}} \xleftrightharpoons[k_{-1}]{k_1}
+\xrightleftharpoons[k_-]{k_+}
+\overbracket[.5pt][2pt]{a + b}^2
+\underbracket[.8pt]{a + b}_{n}
+\underbrace{x_1+\dots+x_n}_{\text{$n$ terms}}
+\text{The value of \(x^2\) here}
+\text{二阶矩}\ \mathbb{E}\big[(X-\mu)^2\big]
+\pmb{\alpha}\ \bm{\alpha}\ \boldsymbol{\alpha}
+\symbf{\alpha}\symbfup{xA}
+\mathfrak{g} \mathbfit{r}
+\mathscr{L}\mathcal{F}\mathds{1}
+\mathring{A}\dddot{x}\ddddot{x}
+\acute x + \check y + \wideparen{AB}
+\reflectbox{123}
+\scalebox{2}{$x$}
+\cancelto{0}{x-x}
+\color[rgb]{0.1,0.5,0.7}x+y
+\textcolor[HTML]{ff0000}{x^2}
+\textcolor{red}{\frac{1}{2}}
+\fcolorbox{red}{yellow}{$x+y$}
+\boxed{\begin{aligned}x&=1\\y&=2\end{aligned}}
+\fbox{$E=mc^2$}
+\left.\pdv{f}{x}\right|_{y=0}
+\dv[2]{x}{t}+\omega^2 x=0
+\braket{\psi|\phi}\ket{\psi}\bra{\psi}
+\Bra{a}\Ket{b}=\Braket{a|b}
+\ket{0}\bra{1} + \ket{1}\bra{0}
+\mel{\psi}{\hat{H}}{\psi}
+\mqty[1 & 2 \\ 3 & 4]
+\sum_{\substack{1\le i,j\le n\\i\ne j}} \frac{1}{i+j}
+\begin{smallmatrix}a & b \\ c & d\end{smallmatrix}
+\left\{ \begin{alignedat}{2}2x+y &= 4, &\quad x&\ge0 \\ x-2y &=0,& y&\ge0\end{alignedat} \right.
+\sqrt[\leftroot{-2}\uproot{2}n]{1+x}
+\underbrace{a}_{\mathclap{\text{long label}}}
+\overbrace{a+b+\cdots+z}^{26}
+a\mod b\pmod m\bmod 2
+\pmod{2^n}\pod{m}
+\underleftarrow{AB}\underleftrightarrow{AB}
+\begin{multlined}[t][.8\linewidth] A + B + C + D \\ + E + F\end{multlined}
+\begin{multline*} a+b+c\\\shoveleft{d+e}\\\shoveright{f+g}\end{multline*}
+\prescript{14}{6}{\mathrm{C}}\to\prescript{14}{7}{\mathrm{N}}
+\mathbf{F} = m\mathbf{a}\tag{牛顿第二定律}
+\det\begin{pmatrix}1&2\\3&4\end{pmatrix}=-2
+\begin{array}{c}\text{a}\\[2ex]\text{b}\end{array}
+\begin{array}{*{3}{c|}}1&2&3\\4&5&6\end{array}
+a_{i,j}^{(k+1)} = b_{i,j}^{(k)} + c_i^{\prime}
+\textrm{e}^{\mathrm{i}\pi}+1=0
+\degree \celsius \micro
+\arccot x\operatorname{arccot}x
+\Re(z)+i\Im(z)=z
+\restr{f}{U}
+\binom{n}{k}=\genfrac{(}{)}{0pt}{}{n}{k}
+\substack{i+j=n\\i,j\in\mathbb Z}
+\overrightarrow{AB}+\overrightarrow{BC}=\overrightarrow{AC}

@@ -9,6 +9,46 @@ func streamed(src string) string {
 	return d.HTML()
 }
 
+func TestBareMathEnvironments(t *testing.T) {
+	const matrix = `\begin{bmatrix}a&b\\c&d\end{bmatrix}`
+	const product = matrix + "\n" + matrix + "\n=\n" + matrix
+	const cases = "\\begin{cases}\nx & x>0\\\\\n- x & x<0\n\\end{cases}"
+	const nested = "\\begin{aligned}\nA&=" + matrix + "\\\\ % \\end{aligned}\nB&=2\n\\end{aligned}"
+	const ext = Default | ExtMathEnvironments
+	for _, src := range []string{product, cases, nested, `\begin{empheq}[left=\empheqlbrace]{align}x&=a\\y&=b\end{empheq}`, matrix + " = 0", matrix + "\n= 0", matrix + "=\n0", matrix + "\n=\n0"} {
+		for i := 0; i <= len(src); i++ {
+			d := New(ext)
+			d.SetStreaming(true)
+			d.Set("前文\n" + src[:i])
+			d.Append(src[i:] + "\n后文")
+			d.SetStreaming(false)
+			if d.Len() != 4 || d.Block(2).Kind != MathBlock || d.Block(2).Open ||
+				d.Lines(2) != src+"\n" || d.Lines(1) != "前文\n" || d.Lines(3) != "后文\n" {
+				t.Fatalf("at %d in %q: %s", i, src, d.HTML())
+			}
+		}
+	}
+	d := New(ext)
+	d.SetStreaming(true)
+	d.Set(matrix + "\n=\n")
+	if d.Len() != 2 || d.Block(1).Kind != MathBlock || !d.Block(1).Open {
+		t.Fatalf("unfinished product: %s", d.HTML())
+	}
+	d.Append(matrix + "\n- list")
+	if d.Block(1).Open || d.Block(2).Kind != List {
+		t.Fatalf("list after product: %s", d.HTML())
+	}
+	for _, src := range []string{matrix + " is an example", "prefix " + matrix, "`" + matrix + "`", `\begin{document}x\end{document}`, "title\n=\n\n- item"} {
+		d.Set(src)
+		if want := Parse(src).HTML(); d.HTML() != want {
+			t.Errorf("%s: got %s, want %s", src, d.HTML(), want)
+		}
+	}
+	if d := Parse(matrix); d.Block(1).Kind != Paragraph {
+		t.Fatal("bare math needs ExtMathEnvironments")
+	}
+}
+
 func TestHealing(t *testing.T) {
 	for _, c := range []struct{ src, want string }{
 		{"Some **bol", "<p>Some <strong>bol</strong></p>\n"},
@@ -130,6 +170,12 @@ func TestDollarMathDigits(t *testing.T) {
 		{src: `Sum $0=\int_0^1 f(t)dt$ and **$8/e^2$**.`,
 			want: "<p>Sum " + m(`0=\int_0^1 f(t)dt`) + " and <strong>" + m("8/e^2") + "</strong>.</p>\n"},
 		{src: "costs $5 and $10", want: "<p>costs $5 and $10</p>\n"},
+		{src: "金额 $12.50 和 $20.00，代码 `$x+1$`，公式 $y^2$。",
+			want: "<p>金额 $12.50 和 $20.00，代码 <code>$x+1$</code>，公式 " + m("y^2") + "。</p>\n"},
+		{src: "costs $5 and ``$x$`` or $y_i", streaming: true,
+			want: "<p>costs $5 and <code>$x$</code> or " + m("y_i") + "</p>\n"},
+		{src: "costs $20，公式 $$x+y$$", want: "<p>costs $20，公式 <span class=\"math display\">x+y</span></p>\n"},
+		{src: "costs $20，公式 $x+1$。", want: "<p>costs $20，公式 " + m("x+1") + "。</p>\n"},
 		{src: "costs $5-$10 today", want: "<p>costs $5-$10 today</p>\n"},
 		{src: "costs $5 and $x$", want: "<p>costs $5 and " + m("x") + "</p>\n"},
 		{src: "costs $5, $10 and $x$", want: "<p>costs $5, $10 and " + m("x") + "</p>\n"},

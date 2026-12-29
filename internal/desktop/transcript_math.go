@@ -2,14 +2,11 @@ package desktop
 
 import (
 	"context"
-	"errors"
-	"gcode/internal/designsystem"
 	"strings"
 	"sync"
-	"unicode/utf8"
 
 	"gcode/internal/design"
-	"gcode/internal/linkui"
+	"gcode/internal/designsystem"
 	"gcode/internal/mathrender"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -21,11 +18,13 @@ type mathViewState struct {
 	cache    *mathViewCache
 	revision *ui.Signal[uint64]
 }
-type mathViewKey struct{ source, family string }
+type mathViewKey struct {
+	source, family string
+	mode           mathrender.Mode
+}
 type mathViewResult struct {
-	svg           *ui.SVG
-	width, height float32
-	err           error
+	formula *mathrender.Formula
+	err     error
 }
 
 type mathViewEntry struct {
@@ -63,7 +62,7 @@ func newMathViewCache(ctx context.Context, asynchronous bool, notify func()) *ma
 					if ctx.Err() != nil {
 						return
 					}
-					result, size := buildMathView(key)
+					result, size := buildMathView(ctx, key)
 					cache.complete(key, result, size)
 					if notify != nil {
 						notify()
@@ -75,13 +74,12 @@ func newMathViewCache(ctx context.Context, asynchronous bool, notify func()) *ma
 	return cache
 }
 
-func buildMathView(key mathViewKey) (mathViewResult, int) {
-	formula, err := mathrender.Render(key.source, key.family)
+func buildMathView(ctx context.Context, key mathViewKey) (mathViewResult, int) {
+	formula, err := mathrender.Render(ctx, key.source, key.family, key.mode)
 	if err != nil {
 		return mathViewResult{err: err}, len(key.source)
 	}
-	svg, err := ui.ParseSVG(formula.SVG)
-	return mathViewResult{svg: svg, width: formula.Width, height: formula.Height, err: err}, len(formula.SVG) + len(key.source)
+	return mathViewResult{formula: formula}, len(key.source) + formula.CacheBytes()
 }
 
 func (cache *mathViewCache) evict() {
@@ -132,7 +130,7 @@ func (cache *mathViewCache) lookup(key mathViewKey, mounted mountedFormulas) mat
 	if cache.queue != nil {
 		return mathViewResult{}
 	}
-	result, size := buildMathView(key)
+	result, size := buildMathView(context.Background(), key)
 	cache.complete(key, result, size)
 	return result
 }
@@ -150,7 +148,7 @@ func (cache *mathViewCache) complete(key mathViewKey, result mathViewResult, siz
 	cache.mu.Unlock()
 }
 
-func (a *App) mathFormula(source string, mounted mountedFormulas, scale float32) mathViewResult {
+func (a *App) mathFormula(source string, mode mathrender.Mode, mounted mountedFormulas) mathViewResult {
 	if a.math.cache == nil {
 		a.math.revision = ui.NewSignal(uint64(0))
 		var notify func()
@@ -166,14 +164,9 @@ func (a *App) mathFormula(source string, mounted mountedFormulas, scale float32)
 	if family == "" {
 		family = "Fira Math"
 	}
-	result := a.math.cache.lookup(mathViewKey{source: source, family: family}, mounted)
-	if result.svg == nil && result.err == nil {
+	result := a.math.cache.lookup(mathViewKey{source: source, family: family, mode: mode}, mounted)
+	if result.formula == nil && result.err == nil {
 		a.math.revision.Get()
-	}
-	// MyGo's SVG atlas declines images above 4096 device pixels. Preserve the
-	// source for oversized expressions instead of reserving an invisible image.
-	if result.svg != nil && (result.width*scale >= 4094 || result.height*scale >= 4094) {
-		return mathViewResult{err: errors.New("formula exceeds native image size; showing TeX source")}
 	}
 	return result
 }
@@ -183,7 +176,7 @@ func (a *App) mathScale(fontSize float32) float32 {
 	if scale <= 0 {
 		scale = 1
 	}
-	return fontSize * scale / 20
+	return fontSize * scale / mathrender.Em
 }
 
 func (a *App) mathView(source string, fontSize float32) {
@@ -193,8 +186,8 @@ func (a *App) mathView(source string, fontSize float32) {
 
 func (a *App) renderMathView(source string, mounted mountedFormulas, scale float32) {
 	c := ui.Current()
-	result := a.mathFormula(source, mounted, scale)
-	if result.svg == nil {
+	result := a.mathFormula(source, mathrender.Display, mounted)
+	if result.formula == nil {
 		view := ui.Text(source).Style(s.Font("Ioskeley Mono")).Selectable().Label(source)
 		if result.err != nil {
 			view.Tooltip(result.err.Error())
@@ -202,8 +195,8 @@ func (a *App) renderMathView(source string, mounted mountedFormulas, scale float
 		return
 	}
 	ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(6, 0)).Children(func() {
-			ui.Image(result.svg).Style(s.Width(result.width*scale), s.Height(result.height*scale), s.NoShrink(true)).Label(source).Menu(func(menu *ui.Menu) {
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center), s.Padding(6, 0, 12, 0)).Children(func() {
+			mathImage(result.formula, scale, a.palette.Text, source).Menu(func(menu *ui.Menu) {
 				designsystem.Menu(menu)
 				menu.Item(tr("Copy")).OnClick(func() {
 					c.WriteClipboard(source)
@@ -213,169 +206,65 @@ func (a *App) renderMathView(source string, mounted mountedFormulas, scale float
 	})
 }
 
-type mathInlineRun struct {
-	span   ui.Span
-	link   string
-	source string
-}
-
-// mathInlineRuns preserves native text/link styles while reserving a shaped
-// inline object for a formula. No Markdown source is rewritten or executed.
-func mathInlineRuns(inlines []parser.Inline, base ui.Span, theme *markdown.Theme) []mathInlineRun {
-	var runs []mathInlineRun
-	var walk func(int, int, ui.Span, string)
-	walk = func(start, end int, style ui.Span, link string) {
-		for i := start; i < end; {
-			value := inlines[i]
-			next := max(i+1, value.Next)
-			switch value.Kind {
-			case parser.Strong:
-				strong := style
-				strong.Style = s.Of(strong.Style, s.FontWeight(600), s.TextColor(theme.Strong))
-				walk(i+1, next, strong, link)
-			case parser.Emphasis:
-				italic := style
-				italic.Style = s.Of(italic.Style, s.Italic(true))
-				walk(i+1, next, italic, link)
-			case parser.Strikethrough:
-				strike := style
-				strike.Style = s.Of(strike.Style, s.Strikethrough(true))
-				walk(i+1, next, strike, link)
-			case parser.Link:
-				walk(i+1, next, style, value.Dest)
-			case parser.Image:
-				walk(i+1, next, style, link)
-			default:
-				run := mathInlineRun{span: style, link: link}
-				run.span.Text = value.Text
-				switch value.Kind {
-				case parser.Math:
-					run.source = value.Text
-				case parser.Code:
-					size := s.Resolve(base.Style).FontSize() * theme.InlineCodeSize
-					run.span.Style = s.Of(run.span.Style, s.Font(theme.CodeFont), s.FontSize(size), s.Background(theme.CodeBackground))
-					if link == "" && theme.Code.IsSet() {
-						run.span.Style = s.Of(run.span.Style, s.TextColor(theme.Code))
-					}
-				case parser.SoftBreak:
-					run.span.Text = " "
-				case parser.LineBreak:
-					run.span.Text = "\n"
-				case parser.HTML, parser.FootnoteRef:
-					// Leave these to the native Markdown renderer: hiding an
-					// HTML marker or breaking a footnote would lose content.
-					return
-				}
-				runs = append(runs, run)
-			}
-			i = next
-		}
-	}
-	walk(0, len(inlines), base, "")
-	return runs
-}
-
-func (a *App) mathMarkdownBlock(document *parser.Document, index int, theme *markdown.Theme, links linkui.Config) bool {
+func (a *App) mathMarkdownBlock(document *parser.Document, index int, theme *markdown.Theme) bool {
 	block := document.Block(index)
-	if block.Kind != parser.Paragraph && block.Kind != parser.Heading {
+	if theme == nil || block.Kind != parser.MathBlock || !block.Open {
 		return false
 	}
-	inlines := document.Inlines(index)
-	hasMath := false
-	for _, in := range inlines {
-		if in.Kind == parser.HTML || in.Kind == parser.FootnoteRef || in.Kind == parser.Image {
-			return false
-		}
-		hasMath = hasMath || in.Kind == parser.Math
-	}
-	if !hasMath {
-		return false
-	}
-	if theme == nil {
-		return false
-	}
-	mounted := make(mountedFormulas)
-	ui.Dynamic(func() {
-		a.renderMathMarkdownBlock(document, index, block, inlines, theme, links, mounted)
-	})
+	raw := document.Source()[block.Start:block.End]
+	ui.Text(raw).Style(s.Font(theme.CodeFont)).Selectable()
 	return true
 }
 
-func (a *App) renderMathMarkdownBlock(document *parser.Document, index int, block *parser.Block, inlines []parser.Inline, theme *markdown.Theme, config linkui.Config, mounted mountedFormulas) {
-	c := ui.Current()
-	fontSize, weight, color := theme.FontSize, s.Weight(0), theme.Text
-	if block.Kind == parser.Heading {
-		fontSize *= theme.Headings[block.Level-1].Size
-		weight = theme.Headings[block.Level-1].Weight
-		color = theme.Headings[block.Level-1].Color
-	}
-	runs := mathInlineRuns(inlines, ui.Span{Style: s.Of(s.Font(theme.Font), s.FontSize(fontSize), s.FontWeight(weight), s.TextColor(color))}, theme)
-	formulas := make([]mathViewResult, len(runs))
-	scale := a.mathScale(fontSize)
-	copyObjects := make(map[int]string)
-	var display strings.Builder
-	runeOffset := 0
-	hasLinks := false
-	for i := range runs {
-		run := &runs[i]
-		if run.source != "" {
-			result := a.mathFormula(run.source, mounted, scale)
-			if result.svg != nil {
-				run.span.Text = "\ufffc"
-				formulas[i] = result
-				copyObjects[runeOffset] = `\(` + run.source + `\)`
-			} else {
-				run.span.Style = s.Of(run.span.Style, s.Font(theme.CodeFont))
-				run.span.Text = "$" + run.source + "$"
+// Fenced TeX from chat responses sometimes includes a second, outer pair
+// of math delimiters. Strip one complete pair only within a math fence.
+func fencedMathSource(code string) string {
+	source := strings.TrimSpace(code)
+	for _, pair := range [][2]string{{"$$", "$$"}, {`\[`, `\]`}, {`\(`, `\)`}, {"$", "$"}} {
+		if body, ok := strings.CutPrefix(source, pair[0]); ok {
+			if inner, ok := strings.CutSuffix(body, pair[1]); ok && strings.TrimSpace(inner) != "" {
+				return strings.TrimSpace(inner)
 			}
+			break
 		}
-		if run.link != "" {
-			hasLinks = true
-			run.span.Style = s.Of(run.span.Style, s.TextColor(theme.Link))
-		}
-		display.WriteString(run.span.Text)
-		runeOffset += utf8.RuneCountInString(run.span.Text)
 	}
-	source := strings.TrimRight(document.Lines(index), "\n")
-	element := ui.RichText(func() {
-		for i, run := range runs {
-			var destination linkui.Destination
-			var linked bool
-			if run.link != "" {
-				destination, linked = config.ExplicitDestination(run.link)
-			}
-			if formula := formulas[i]; formula.svg != nil {
-				label := `\(` + run.source + `\)`
-				image := ui.Image(formula.svg).Style(s.Width(formula.width*scale), s.Height(formula.height*scale)).Label(label)
-				if linked {
-					linkui.BindLink(image, label, destination, config)
+	return source
+}
+
+func (a *App) inlineMathView(tex, source string, size float32, display bool) ui.Element {
+	mode := mathrender.Inline
+	if display {
+		mode = mathrender.Display
+	}
+	mounted := make(mountedFormulas)
+	slot := ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.MaxWidth(s.Percent(100)))
+	slot.Children(func() {
+		ui.Dynamic(func() {
+			result := a.mathFormula(tex, mode, mounted)
+			if result.formula == nil {
+				view := ui.Text(source).Style(s.Font("Ioskeley Mono"), s.FontSize(size))
+				if result.err != nil {
+					view.Tooltip(result.err.Error())
 				}
-				continue
+				return
 			}
-			spans := []ui.Span{run.span}
-			if linked {
-				linkui.Link(spans, destination, config)
-			} else {
-				ui.Spans(spans)
-			}
-		}
-	}).Style(s.Font(theme.Font), s.FontSize(fontSize), s.LineHeight(theme.LineHeight)).Label(source)
-	if block.Kind == parser.Heading {
-		element.Role(ui.RoleHeading).Level(block.Level)
-	}
-	config.Selection.RegisterObjects(element.ID(), display.String(), source, copyObjects)
-	if !hasLinks {
-		element.ContextMenu(func(menu *ui.Menu) {
-			designsystem.Menu(menu)
-			menu.Item(tr("Copy")).OnClick(func() { c.WriteClipboard(source) })
+			scale := a.mathScale(size)
+			viewport := slot.Size()
+			mathImage(result.formula, scale, a.palette.Text, source).Style(s.Dynamic(func() s.Attr {
+				if width := viewport.Get().Width; width > 0 && width+0.5 < result.formula.Width*scale {
+					return s.Margin(0, 0, 12, 0)
+				}
+				return s.Attr{}
+			}))
 		})
-	}
+	})
+	return slot
 }
 
 func (a *App) configureMathMarkdown() {
 	for _, options := range []*markdown.Options{&a.md, &a.userMD} {
 		options.Extensions = parser.Default | parser.ExtDollarMath
-		options.Math, options.Code = nil, nil
+		options.Math, options.Code, options.InlineMathView = nil, nil, nil
 		theme := options.Theme
 		renderCode := func(b *markdown.CodeBlockView) { design.TranscriptCodeBlock(b, theme) }
 		options.CodeBlock = renderCode
@@ -383,17 +272,21 @@ func (a *App) configureMathMarkdown() {
 		if !a.state.Settings.Appearance.RenderMath {
 			continue
 		}
+		options.Extensions |= parser.ExtMathEnvironments
 		renderMath := func(source string) { a.mathView(source, theme.FontSize) }
 		options.Math = renderMath
+		options.InlineMathView = a.inlineMathView
 		code := func(block *markdown.CodeBlockView) {
-			if block.Open() {
-				renderCode(block)
-				return
-			}
-			renderMath(strings.TrimRight(block.Code(), "\n"))
+			ui.Dynamic(func() {
+				if block.Open() {
+					renderCode(block)
+					return
+				}
+				renderMath(fencedMathSource(block.Code()))
+			})
 		}
 		options.Code = map[string]func(*markdown.CodeBlockView){
-			"math": code, "latex": code,
+			"math": code, "latex": code, "tex": code,
 		}
 	}
 }

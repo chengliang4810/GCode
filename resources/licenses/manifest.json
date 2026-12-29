@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "noticeSha256": "138f87c32f4a8c844c80eca520a437ee0fee479ab5e8cd5e7d9752f10995f700",
+  "noticeSha256": "d5ce33c7a601dc69923a0d75b7cbb7647b334dfb9906f3dee2d606309cfa1737",
   "files": [
     {
       "path": "OPEN-ITEMS.md",
@@ -10,8 +10,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 6894,
-      "sha256": "90ee91969d8138e7c81de011619f7063fa33189c051bcd0aff4d39283c9665b0",
+      "bytes": 6947,
+      "sha256": "f7793223c2a48cf6fffee98acd5af5a3a166fe854c9b673b66cf150aae6bfd01",
       "source": "project-maintained component/source index; no substituted license terms"
     },
     {
@@ -129,12 +129,6 @@
       "source": "github.com/fyne-io/image@v0.1.1/LICENSE (local module cache)"
     },
     {
-      "path": "go/go-latex-BSD-3-Clause.txt",
-      "bytes": 1537,
-      "sha256": "08270e7773daa4f6e4b05c2f6acf7973afea615bd5a65d0b84ad9f4ff5e02d82",
-      "source": "github.com/go-latex/latex@v0.0.0-20250304174226-2790903426af/LICENSE (local module cache)"
-    },
-    {
       "path": "go/go-text-harfbuzz-MIT.txt",
       "bytes": 1674,
       "sha256": "e45d96558ba3d406f95dffed6f22c3be07093475ef617bcfddf88444d6b66788",
@@ -151,6 +145,12 @@
       "bytes": 3005,
       "sha256": "a1e5b69b12756927cfe3b3a373df05a55c1aaa69c6b259e06d8746257cb17d06",
       "source": "github.com/go-text/typesetting-utils@v0.0.0-20260419141703-4ffe8874dabc/LICENSE (local module cache; test only)"
+    },
+    {
+      "path": "go/go-typeset-bidi-BSD-3-Clause.txt",
+      "bytes": 1513,
+      "sha256": "d0cac9bc51ed569e54241631cf39a90051802e6da9ef62a62aca5d7f5e46a702",
+      "source": "github.com/go-typeset/bidi@v0.3.1/LICENSE (local module cache)"
     },
     {
       "path": "go/gobmp-COPYING.txt",
@@ -301,6 +301,18 @@
       "bytes": 1064,
       "sha256": "72aab19fc905ac4f1828b6c04903d5ff85b7c3132b70dbf548792ec5bf863b34",
       "source": "github.com/kbinani/screenshot@v0.0.0-20250624051815-089614a94018/LICENSE (local module cache)"
+    },
+    {
+      "path": "go/untie-MIT.txt",
+      "bytes": 1071,
+      "sha256": "9cfdfdbf90380e9acf56f15f4edca10257dd175d0d3b0863b2bb05f969677ea6",
+      "source": "github.com/caelyreth/untie@v0.5.3/LICENSE-MIT (local module cache)"
+    },
+    {
+      "path": "go/untie-NOTICE.txt",
+      "bytes": 337,
+      "sha256": "e8ed8fe4ee91c1b489bf5c74253678b9ff5d7e5b1c2143243f88db2f5ded63c1",
+      "source": "github.com/caelyreth/untie@v0.5.3/NOTICE (local module cache)"
     },
     {
       "path": "go/win-LICENSE.txt",
@@ -538,8 +550,8 @@
     },
     {
       "path": "renderers/PROVENANCE.md",
-      "bytes": 629,
-      "sha256": "4e11a52753ba58c868b685cc287d527fb9b4633c7affb74f8bffeb7573b8d437",
+      "bytes": 851,
+      "sha256": "9df880ecf5470412704d496823a8f8f3a5cd01453c4f78930ab9aac2a8fde558",
       "source": "project-maintained renderer notices and runtime font inventory"
     },
     {

@@ -8,7 +8,7 @@ offline in `licenses/`. The original texts take precedence over this index.
 - [Open Claude UI](https://github.com/Caho1/open-claude-ui) layout and motion references, MIT, copyright 2026 Caho1. See `licenses/open-claude-ui/LICENSE.txt`.
 - Pi coding assistant prompt text: MIT, copyright 2026 Earendil Inc. See `licenses/pi/LICENSE.txt`.
 - Zeron source material, artwork and rendering adapters: MIT, copyright 2026 Wing.
-- MyGo v1.0.0-beta.16 with the `rcode-native-ui.62` patches: MIT, MyGo contributors.
+- MyGo v1.0.0-beta.16 with the `rcode-native-ui.63` patches: MIT, MyGo contributors.
 - Geist and Geist Mono v1.7.2: SIL Open Font License 1.1, The Geist Project Authors.
 - **Solar Icons by 480 Design**: Creative Commons Attribution 4.0 International.
   Imported SVGs retain their source bytes; native controls may resize or tint them.
@@ -41,9 +41,10 @@ offline in `licenses/`. The original texts take precedence over this index.
   in `licenses/go/x-term-BSD-3-Clause.txt` and `licenses/go/x-term-PATENTS.txt`.
 - Schedule parsing uses `github.com/robfig/cron/v3`. Its MIT license is in
   `licenses/go/cron-MIT.txt`.
-- Native runtime formula layout: go-latex/latex at
-  `v0.0.0-20250304174226-2790903426af`, BSD-3-Clause; original license is in
-  `licenses/go/go-latex-BSD-3-Clause.txt`. Six unmodified mathematical OTF
+- Native formula layout uses Untie v0.5.3 under MIT and go-typeset/bidi
+  v0.3.1 under BSD-3-Clause. See `licenses/go/untie-MIT.txt`,
+  `licenses/go/untie-NOTICE.txt` and `licenses/go/go-typeset-bidi-BSD-3-Clause.txt`.
+  Six unmodified mathematical OTF
   faces are embedded at runtime, under the OFL/GUST terms in `licenses/fonts/`.
 
 - Models.dev metadata: bundled JSON from `https://models.dev/api.json`, retrieved

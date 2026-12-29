@@ -142,6 +142,10 @@ type Options struct {
 	// TeX. It is asked again whenever the paragraph changes, as for each
 	// token of a paragraph streaming in: keep what it makes.
 	InlineMath func(tex string, size float32) (InlineObject, bool)
+	// InlineMathView builds a native inline element once per mounted,
+	// closed expression. Its children can change size as work completes.
+	// It takes precedence over InlineMath. Source includes the delimiters.
+	InlineMathView func(tex, source string, size float32, display bool) ui.Element
 	// HTML, when set, makes HTML blocks from their HTML, which show as
 	// their HTML without it, and again as it changes; within text, the
 	// tags of formatting (<b>, <i>, <code>, <br>, <mark>, <sub>, …)
@@ -634,13 +638,14 @@ type blockRow struct {
 	// The text of a paragraph, a heading or a cell: what it was made of,
 	// its spans, and the pieces its RichText is made of; plain is its
 	// text, as a cell's name.
-	rev    uint32
-	end    int
-	base   spanStyle
-	built  bool
-	para   para
-	pieces *ui.Signal[[]*pieceRow]
-	plain  *ui.Signal[string]
+	rev       uint32
+	end       int
+	base      spanStyle
+	built     bool
+	para      para
+	pieces    *ui.Signal[[]*pieceRow]
+	plain     *ui.Signal[string]
+	mathLabel *ui.Signal[string]
 	// The blocks inside it, and their rows by key, made for the blocks
 	// that hold others.
 	kids   *ui.Signal[[]*blockRow]
@@ -984,12 +989,23 @@ func (st *viewState) syncPara(r *blockRow, j int, base spanStyle) bool {
 		sb.linkColor = st.o.linkColor
 	}
 	sb.math, sb.linkIcon = st.o.InlineMath, st.o.LinkIcon
+	sb.mathView = st.o.InlineMathView != nil
 	sb.resolve, sb.resolvers = nil, st.o.resolvers()
 	if sb.resolvers != 0 {
 		sb.resolve = st.o.resolveInline
 	}
 	sb.lines = st.o.PreserveLineBreaks
 	sb.build(&r.para, base)
+	// A native inline element occupies one replacement rune. Give assistive
+	// technology the source of the paragraph, including its formulas.
+	if sb.mathView && slices.ContainsFunc(r.para.objects, func(o mathObject) bool { return o.view.size > 0 }) {
+		if r.mathLabel == nil {
+			r.mathLabel = ui.NewSignal("")
+		}
+		r.mathLabel.Set(strings.TrimRight(d.Lines(j), "\r\n"))
+	} else if r.mathLabel != nil {
+		r.mathLabel.Set("")
+	}
 	st.syncPieces(r)
 	if r.plain != nil {
 		r.plain.Set(spansText(r.para.spans))
@@ -1057,7 +1073,13 @@ func (st *viewState) syncPieces(r *blockRow) {
 		cur = r.pieces.Peek()
 	}
 	keeps := func(k int, pc piece, from int) bool {
-		return k < len(cur) && cur[k].kind == kindOf(p, pc) && (!cur[k].fixed || cur[k].shows(p, pc, from))
+		if k >= len(cur) || cur[k].kind != kindOf(p, pc) {
+			return false
+		}
+		if pc.obj != 0 && cur[k].obj.view != p.objects[pc.obj-1].view {
+			return false
+		}
+		return !cur[k].fixed || cur[k].shows(p, pc, from)
 	}
 	same := len(cur) == len(p.pieces)
 	from := 0
@@ -1488,6 +1510,15 @@ func (st *viewState) text(r *blockRow, s style.Attr) ui.Element {
 			}
 		})
 	}).Style(s)
+	if st.o.InlineMathView != nil {
+		el.Label(func() string {
+			r.pieces.Get()
+			if r.mathLabel != nil {
+				return r.mathLabel.Get()
+			}
+			return ""
+		})
+	}
 	st.note(el, r, nil, -1)
 	return el
 }
@@ -1513,6 +1544,14 @@ func (st *viewState) piece(row *pieceRow) {
 		return
 	}
 	link := row.kind&pieceLink != 0
+	if v := row.obj.view; v.size > 0 {
+		row.el = st.o.InlineMathView(v.tex, v.source, v.size, v.display)
+		if link {
+			row.el.Style(style.Cursor(style.CursorPointer))
+			st.linkOf(row.el, row)
+		}
+		return
+	}
 	look := func(sz [3]float32) style.Attr {
 		s := style.Of(style.Width(sz[0]), style.Height(sz[1]+sz[2]), style.NoShrink(true))
 		if sz[2] > 0 {

@@ -76,6 +76,13 @@ type mathObject struct {
 	rune, src, end int
 	w, h, depth    float32
 	draw           func(p *ui.Painter, r ui.Rect)
+	view           mathView
+}
+
+type mathView struct {
+	tex, source string
+	size        float32
+	display     bool
 }
 
 // spanStyle is the style inlines set as the builder descends: what
@@ -119,6 +126,7 @@ type spanBuilder struct {
 	// math makes math within text objects (Options.InlineMath), and
 	// linkIcon the objects at the start of links (Options.LinkIcon).
 	math     func(tex string, size float32) (InlineObject, bool)
+	mathView bool
 	linkIcon func(dest string, size float32) (InlineObject, bool)
 	// note is the label of the reference to a footnote being added,
 	// noteStart its byte offset in the source, and noteLink 1 + the index
@@ -604,6 +612,10 @@ func (sb *spanBuilder) inlines(from, to int, s spanStyle) {
 			if !cs.italic {
 				cs.size = sb.th.em(sb.th.CodeSize)
 			}
+			if sb.mathView && n.Pending {
+				sb.add(sb.d.Source()[n.Start:n.End], n.Start, n.End, true, cs)
+				continue
+			}
 			a, z := mathText(sb.d.Source(), n)
 			sb.add(n.Text, a, z, z < n.End, cs)
 		case parser.FootnoteRef:
@@ -681,6 +693,15 @@ func (sb *spanBuilder) addLinkIcon(n *parser.Inline, s spanStyle) {
 // mathObject adds math n, within text of style s, as the object
 // Options.InlineMath makes of it, and reports whether it made one.
 func (sb *spanBuilder) mathObject(n *parser.Inline, s spanStyle) bool {
+	if sb.mathView {
+		if n.Pending {
+			return false
+		}
+		size := sb.objectSize(s)
+		sb.addObject(InlineObject{Width: size, Height: size}, n.Start, n.End, s, size)
+		sb.p.objects[len(sb.p.objects)-1].view = mathView{n.Text, sb.d.Source()[n.Start:n.End], size, n.Display}
+		return true
+	}
 	if sb.math == nil {
 		return false
 	}

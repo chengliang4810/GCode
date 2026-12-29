@@ -59,6 +59,9 @@ const (
 	// opens with a thematic break and has another further down is no
 	// front matter.
 	ExtFrontmatter
+	// ExtMathEnvironments reads standalone TeX math environments as
+	// display math, including their begin and end commands. It needs ExtMath.
+	ExtMathEnvironments
 
 	// GFM is GitHub Flavored Markdown, as its spec has it.
 	GFM = ExtTables | ExtTaskLists | ExtStrikethrough | ExtAutolinks | ExtTagFilter

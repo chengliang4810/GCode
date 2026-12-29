@@ -14,7 +14,7 @@ identified explicitly below. `manifest.json` records the delivered bytes.
 | Models.dev catalog | JSON snapshot retrieved 2026-10-30 | `models-dev/LICENSE.txt` — original MIT, copyright 2025 models.dev |
 | Zeron source and artwork | v0.2.128 / `ab189159f10cf8e63c0502be75a59bbc487e0eaf` | `zeron/LICENSE.txt` — original MIT text, copyright 2026 Wing |
 | Pi coding agent system prompt | `ab8c4924274829eadad7d0187ba53a4b66b47bac` | `pi/LICENSE.txt` (MIT) |
-| MyGo | v1.0.0-beta.16 + `rcode-native-ui.62` | `mygo/LICENSE.txt` — original MIT; patch source is fixed by `third_party/mygo.lock.json` in the source distribution |
+| MyGo | v1.0.0-beta.16 + `rcode-native-ui.63` | `mygo/LICENSE.txt` — original MIT; patch source is fixed by `third_party/mygo.lock.json` in the source distribution |
 | Geist / Geist Mono | v1.7.2 | `fonts/Geist-OFL.txt`, `fonts/Geist-NOTICE.md` — original OFL 1.1 and reference font notice |
 | Solar Icons | imported reference Linear SVG set | `icons/Solar-ATTRIBUTION.md`, `icons/CC-BY-4.0.txt` |
 | Symbols file icons | `296ef1b62287fb2315cb5651e552e09e8c8e1de8` | `icons/Symbols-LICENSE.txt` — original MIT, Miguel Solorio |
@@ -33,7 +33,8 @@ identified explicitly below. `manifest.json` records the delivered bytes.
 | golang.org/x/net | v0.65.0 | `go/x-net-BSD-3-Clause.txt` |
 | golang.org/x/text | v0.45.0 | `go/x-text-BSD-3-Clause.txt` |
 | golang.org/x/sys | v0.51.0 | `go/x-sys-BSD-3-Clause.txt`, `go/x-sys-PATENTS.txt` |
-| go-latex/latex | `v0.0.0-20250304174226-2790903426af` | `go/go-latex-BSD-3-Clause.txt` |
+| caelyreth/untie | v0.5.3 | `go/untie-MIT.txt`, `go/untie-NOTICE.txt` |
+| go-typeset/bidi | v0.3.1 | `go/go-typeset-bidi-BSD-3-Clause.txt` |
 | go.yaml.in/yaml/v3 | v3.0.6 | `go/yaml-v3-LICENSE.txt`, `go/yaml-v3-NOTICE.txt` — original mixed MIT/Apache-2.0 terms and Canonical notice; the complete Apache-2.0 text is also delivered in `go/purego-Apache-2.0.txt` |
 | dlclark/regexp2 | v1.12.0 | `go/regexp2-MIT.txt`, `go/regexp2-ATTRIB.txt` — original Doug Clark MIT license plus verbatim Microsoft MIT, Go BSD and Mono test-data attribution |
 | santhosh-tekuri/jsonschema/v6 | v6.0.3 | `go/jsonschema-Apache-2.0.txt` — original upstream license |
@@ -53,7 +54,7 @@ identified explicitly below. `manifest.json` records the delivered bytes.
 | rustybuzz | 0.20.1 | `renderers/rustybuzz-0.20.1-MIT.txt` |
 | Image thumbnail source artwork | imported reference asset | `artwork/image-thumbnail-MIT.txt` — original supplied text |
 
-GCode uses go-latex and a native Go layout engine for formulas. The six
+GCode uses Untie for native TeX parsing and OpenType MATH layout. The six
 original mathematical OTF files are listed in `internal/assets/manifest.json`
 under `runtimeMathFonts`. The renderer directory also retains notices for the
 former vector generation tools.

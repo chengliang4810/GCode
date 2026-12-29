@@ -365,3 +365,59 @@ func TestInlineMathTeXCopy(t *testing.T) {
 		}
 	}
 }
+
+func TestInlineMathViewStreaming(t *testing.T) {
+	src := ui.NewSignal("Price $5, then $x")
+	opts := &Options{Extensions: parser.Default | parser.ExtDollarMath, Reveal: &Reveal{Unit: AtOnce, Fade: -1}}
+	var made []string
+	opts.InlineMathView = func(tex, source string, size float32, display bool) ui.Element {
+		if size <= 0 || display != (strings.HasPrefix(source, "$$")) {
+			t.Errorf("invalid context for %q: size %v display %v", source, size, display)
+		}
+		made = append(made, source)
+		return ui.Box().Label(tex).Style(style.Width(size), style.Height(size))
+	}
+	tt := ui.NewTester(func() { Stream(src, false, opts) }, 600, 180)
+	defer tt.Close()
+	tt.Frame()
+	if len(made) != 0 || !tt.HasText("Price $5, then $x") {
+		t.Fatalf("premature object %v in %q", made, tt.Texts())
+	}
+	for _, line := range []string{"Price $5, then $x$", "Price $5, then $y$", "Price $5, then $$z$$ and more"} {
+		src.Set(line)
+		tt.Frame()
+		tt.Frame()
+		if !tt.HasText("Price $5, then \ufffc") {
+			t.Errorf("missing object: %q", tt.Texts())
+		}
+	}
+	if !slices.Contains(made, "$x$") || !slices.Contains(made, "$y$") || !slices.Contains(made, "$$z$$") {
+		t.Errorf("made %q", made)
+	}
+	if _, ok := tt.Find("z"); !ok {
+		t.Error("changed expression lost its element")
+	}
+	if _, ok := tt.Find("Price $5, then $$z$$ and more"); !ok {
+		t.Error("paragraph name did not follow the source")
+	}
+	src.Set("Plain text")
+	tt.Frame()
+	if _, ok := tt.Find("Price $5, then $$z$$ and more"); ok {
+		t.Error("stale math paragraph name")
+	}
+}
+
+func TestInlineMathViewCopy(t *testing.T) {
+	o := &Options{Extensions: parser.Default | parser.ExtDollarMath, InlineMathView: func(_, source string, size float32, _ bool) ui.Element {
+		return ui.Box().Label(source).Style(style.Width(size), style.Height(size))
+	}}
+	_, st := rvView(t, "Let **$x$** and \\(y\\) be given.", o)
+	text := rvParaText(t, st, 1)
+	if text != "Let \ufffc and \ufffc be given." {
+		t.Fatalf("got %q", text)
+	}
+	part := []ui.SelectedText{rvPart(rvElemOf(t, st, 1), text, 4, 11)}
+	if got := st.copyText(part); got != "$x$ and \\(y\\)" {
+		t.Fatalf("copied %q", got)
+	}
+}

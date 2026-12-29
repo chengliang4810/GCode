@@ -6,10 +6,11 @@ require (
 	golang.org/x/crypto v0.62.0
 	golang.org/x/time v0.14.0
 	github.com/MoeForge/moego v0.1.0-alpha.6
+	github.com/caelyreth/untie v0.5.3
 	github.com/dlclark/regexp2 v1.12.0
 	github.com/egoist/mygo v1.0.0-beta.16
 	github.com/fyne-io/image v0.1.1
-	github.com/go-latex/latex v0.0.0-20250304174226-2790903426af
+	github.com/go-text/typesetting v0.3.5
 	github.com/kbinani/screenshot v0.0.0-20250624051815-089614a94018
 	github.com/lxn/win v0.0.0-20210218163916-a377121e959e
 	github.com/pion/datachannel v1.6.4
@@ -32,7 +33,7 @@ require (
 	github.com/cloudflare/circl v1.6.5 // indirect
 	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/gen2brain/shm v0.1.0 // indirect
-	github.com/go-text/typesetting v0.3.5 // indirect
+	github.com/go-typeset/bidi v0.3.1 // indirect
 	github.com/godbus/dbus/v5 v5.1.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/jezek/xgb v1.1.1 // indirect

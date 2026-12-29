@@ -1,6 +1,6 @@
 # MyGo v1.0.0-beta.16 固定补丁
 
-GCode 使用 [MyGo v1.0.0-beta.16](https://github.com/egoist/mygo/releases/tag/v1.0.0-beta.16)，上游提交 `0ead0c07101e904f82fa9d5882052007ae6ed87c`。2026-12-26 已核对发布标签与 Go 模块。上游校验和为 `h1:+rh3W+Kqo3TWPLqt3mcFfKF4OkUl3VTw5aCJDcc40PM=`。本地修订 `rcode-native-ui.62` 包含 14 份补丁，`go.mod` 指向 `./third_party/mygo`。
+GCode 使用 [MyGo v1.0.0-beta.16](https://github.com/egoist/mygo/releases/tag/v1.0.0-beta.16)，上游提交 `0ead0c07101e904f82fa9d5882052007ae6ed87c`。2026-12-26 已核对发布标签与 Go 模块。上游校验和为 `h1:+rh3W+Kqo3TWPLqt3mcFfKF4OkUl3VTw5aCJDcc40PM=`。本地修订 `rcode-native-ui.63` 包含 15 份补丁，`go.mod` 指向 `./third_party/mygo`。
 
 ## 当前补丁
 
@@ -22,6 +22,7 @@ GCode 使用 [MyGo v1.0.0-beta.16](https://github.com/egoist/mygo/releases/tag/v
 | [15](../patches/mygo-v1.0.0-beta.16-15-webview-clipping-input.patch) | 网页小窗与后台页面 | 按窗口坐标计算原生网页的裁剪和遮挡区域。缩小后的网页能完整显示，同时设置了 `IgnoreInput` 和 `AccessHidden` 的页面会将点击留给上层界面。 |
 | [16](../patches/mygo-v1.0.0-beta.16-16-signal-text-history.patch) | 文本输入的变更通知 | Signal 绑定的输入框和多行文本框统一按绑定值判断变更。输入、撤销、重做各通知一次，程序赋值保持静默。回归见 `TestOnChangeSignalTextHistory`。 |
 | [17](../patches/mygo-v1.0.0-beta.16-17-updater-activity.patch) | 更新检查状态 | 首次检查和复查时通知桌面开始与结束，状态和可用版本一次读取。 |
+| [18](../patches/mygo-v1.0.0-beta.16-18-markdown-math.patch) | 数学环境、行内公式与金额 | `ExtMathEnvironments` 让独立的数学环境保持完整，避免等号、负号被解析为标题或列表。`InlineMathView` 在定界符闭合后挂载原生元素，允许异步排版完成后改变尺寸，保留链接、格式和复制源文。数字开头的金额遇到行内代码时停止配对。回归见 `TestBareMathEnvironments`、`TestDollarMathDigits`、`TestInlineMathViewStreaming`、`TestInlineMathViewCopy` 和 `TestMathInlineAndDisplayContexts`。 |
 
 ## 删除记录与取舍
 
