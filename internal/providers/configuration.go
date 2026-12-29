@@ -77,10 +77,10 @@ func Reorder(configs []model.Provider, command contracts.ReorderProvider) ([]mod
 }
 
 // Disabling a model is reversible. Only a removed model resets a saved selection.
-func ResetRemovedModels(settings *contracts.Settings, id string, previous, next []model.Provider) error {
+func ResetRemovedModels(settings *contracts.Settings, id string, previous, next []model.Provider) bool {
 	i := index(previous, id)
 	if i < 0 {
-		return nil
+		return false
 	}
 	removed := make(map[string]bool)
 	for _, m := range previous[i].Models {
@@ -99,10 +99,7 @@ func ResetRemovedModels(settings *contracts.Settings, id string, previous, next 
 			changed = true
 		}
 	}
-	if changed {
-		return settings.AdvanceRevision()
-	}
-	return nil
+	return changed
 }
 
 func configuredModel(configs []model.Provider, key string) (model.Provider, int) {

@@ -15,18 +15,3 @@ func (s Settings) ClientView() Settings {
 	}
 	return s
 }
-
-func (s *Settings) restoreCredentials(current Settings) {
-	for i := range s.Hooks {
-		h := &s.Hooks[i]
-		if h.HasHeaders && h.Type == "http" && len(h.Headers) == 0 {
-			for _, saved := range current.Hooks {
-				if h.ID == saved.ID && saved.Type == "http" && h.URL == saved.URL {
-					h.Headers = saved.Headers
-					break
-				}
-			}
-		}
-		h.HasHeaders = false
-	}
-}

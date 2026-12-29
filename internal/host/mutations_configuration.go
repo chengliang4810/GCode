@@ -3,13 +3,14 @@ package host
 import (
 	"context"
 	"errors"
-	registry "gcode/internal/providers"
 	"reflect"
 	"strings"
 	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/profile"
+	registry "gcode/internal/providers"
 )
 
 func (e *Host) UpdateSettings(ctx context.Context, command contracts.UpdateSettings) error {
@@ -18,7 +19,7 @@ func (e *Host) UpdateSettings(ctx context.Context, command contracts.UpdateSetti
 		return err
 	}
 	return e.mutate(ctx, mutationScope{}, func(tx *mutation) error {
-		if err := command.Settings.PrepareUpdate(e.state.Settings); err != nil {
+		if err := profile.PrepareSettingsUpdate(command.Settings, e.state.Settings); err != nil {
 			return err
 		}
 		fileSubagentsMayChange :=
@@ -80,8 +81,10 @@ func (e *Host) DeleteProvider(ctx context.Context, command contracts.DeleteProvi
 
 func (tx *mutation) saveProviders(id string, next []model.Provider) error {
 	e := tx.host
-	if err := registry.ResetRemovedModels(&e.state.Settings, id, e.providers, next); err != nil {
-		return err
+	if registry.ResetRemovedModels(&e.state.Settings, id, e.providers, next) {
+		if err := profile.AdvanceSettingsRevision(&e.state.Settings); err != nil {
+			return err
+		}
 	}
 	e.providers = next
 	tx.afterCommit = func() {

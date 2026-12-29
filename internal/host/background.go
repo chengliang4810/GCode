@@ -15,6 +15,7 @@ import (
 
 	"gcode/internal/attachmentio"
 	"gcode/internal/contracts"
+	"gcode/internal/profile"
 	_ "golang.org/x/image/bmp"
 	_ "golang.org/x/image/tiff"
 	_ "golang.org/x/image/webp"
@@ -97,7 +98,7 @@ func (e *Host) updateBackground(ctx context.Context, command contracts.ChangeBac
 		a.BackgroundAdjustment = defaultAdjustment
 	}
 	revision := e.state.Settings.Revision
-	err := e.state.Settings.AdvanceRevision()
+	err := profile.AdvanceSettingsRevision(&e.state.Settings)
 	if err == nil {
 		err = e.persistProfileLocked(priorSettings, e.providers)
 	}

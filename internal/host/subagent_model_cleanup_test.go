@@ -47,6 +47,9 @@ func TestDeletingConfiguredModelsResetsOnlyDirectSubagentSelections(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
+	if state.Settings.Revision != draft.Revision+1 {
+		t.Fatal("model removal must advance settings exactly once")
+	}
 	var direct, route contracts.SubagentProfile
 	for _, profile := range state.Settings.Subagents {
 		if profile.ID == "direct" {
@@ -68,6 +71,9 @@ func TestDeletingConfiguredModelsResetsOnlyDirectSubagentSelections(t *testing.T
 	state, err = core.Snapshot(t.Context())
 	if err != nil {
 		t.Fatal(err)
+	}
+	if state.Settings.Revision != draft.Revision+2 {
+		t.Fatal("provider removal must advance settings exactly once")
 	}
 	for _, profile := range state.Settings.Subagents {
 		if profile.ID == "provider" && (profile.Model != nil || !profile.ModelSet || profile.ModelSource != contracts.SubagentModelSourceSettings) {

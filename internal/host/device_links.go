@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"gcode/internal/contracts"
+	"gcode/internal/profile"
 )
 
 // This preference belongs to the computer opening the URL. These methods
@@ -20,7 +21,7 @@ func (e *Host) SetOpenLinksExternally(ctx context.Context, external bool) error 
 		if settings.General.OpenLinksExternally == external {
 			return nil
 		}
-		if err := settings.AdvanceRevision(); err != nil {
+		if err := profile.AdvanceSettingsRevision(settings); err != nil {
 			return err
 		}
 		settings.General.OpenLinksExternally = external
