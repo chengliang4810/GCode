@@ -81,7 +81,7 @@ var origins = map[string]string{
 	"go/x-sys-BSD-3-Clause.txt":                          "golang.org/x/sys@v0.51.0/LICENSE (local module cache)",
 	"go/untie-MIT.txt":                                   "github.com/caelyreth/untie@v0.5.3/LICENSE-MIT (local module cache)",
 	"go/untie-NOTICE.txt":                                "github.com/caelyreth/untie@v0.5.3/NOTICE (local module cache)",
-	"go/go-typeset-bidi-BSD-3-Clause.txt":                 "github.com/go-typeset/bidi@v0.3.1/LICENSE (local module cache)",
+	"go/go-typeset-bidi-BSD-3-Clause.txt":                "github.com/go-typeset/bidi@v0.3.1/LICENSE (local module cache)",
 	"README.md":                                          "project-maintained component/source index; no substituted license terms",
 	"open-claude-ui/LICENSE.txt":                         "https://github.com/Caho1/open-claude-ui/blob/c89e1b38cfe49412964b567f762ced95b82ab3a7/LICENSE",
 	"OPEN-ITEMS.md":                                      "project-maintained unresolved provenance inventory; no license grant",

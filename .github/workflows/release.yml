@@ -134,7 +134,12 @@ jobs:
         run: go tool mygo vet .
       - name: Format checks
         shell: bash
-        run: test -z "$(gofmt -l cmd internal hostkit scripts)"
+        run: |
+          files=$(gofmt -l cmd internal hostkit scripts)
+          if [[ -n "$files" ]]; then
+            printf 'Run gofmt on these files:\n%s\n' "$files"
+            exit 1
+          fi
       - name: Shared controls boundary
         run: go test ./internal/desktop -run 'Test(SettingsControls|InspectSettingsControls)'
       - name: Core concurrency regressions
