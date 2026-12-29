@@ -33,4 +33,6 @@ go test -count=1 ./scripts/architecture
 go test -timeout 30m ./internal/contracts ./internal/host/... ./internal/session/... ./internal/remote/... ./internal/projection ./hostkit
 ```
 
+架构检查会核对核心模块在 Windows 和 Linux 上的实际依赖，拒绝核心反向引入界面、远程适配层或客户端。同时核对开发指南和专项文档中 Go 命令指向的本地源文件与包路径，不执行文档内容。
+
 变更操作时同时检查类型化调用、参数复制、宿主事务、设备权限和序列化。变更事件时在本机、远程和移动端核对相同序列的最终状态，并覆盖重连、空集合与删除会话。

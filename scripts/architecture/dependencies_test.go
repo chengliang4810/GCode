@@ -17,18 +17,21 @@ var display = []string{
 }
 
 func TestReleaseDependencies(t *testing.T) {
-	for _, target := range []struct {
-		entry, goos, arch, cgo string
-	}{
+	type build struct{ entry, goos, arch, cgo string }
+	targets := []build{
 		{"cmd/gcode-server", "linux", "amd64", "0"},
 		{"cmd/gcode-relay", "linux", "amd64", "0"},
 		{"cmd/gcode", "windows", "amd64", "0"},
 		{"cmd/gcode", "darwin", "arm64", "1"},
 		{"hostkit", "android", "arm64", "1"},
 		{"hostkit", "ios", "arm64", "1"},
-		{"internal/agent", "linux", "amd64", "0"},
-		{"internal/agent", "windows", "amd64", "0"},
-	} {
+	}
+	for _, entry := range []string{"internal/agent", "internal/contracts", "internal/model", "internal/profile", "internal/projection", "internal/session/...", "internal/host"} {
+		for _, system := range []string{"linux", "windows"} {
+			targets = append(targets, build{entry, system, "amd64", "0"})
+		}
+	}
+	for _, target := range targets {
 		t.Run(target.entry+"/"+target.goos, func(t *testing.T) {
 			env := append(os.Environ(), "GOFLAGS=", "GOOS="+target.goos, "GOARCH="+target.arch, "CGO_ENABLED="+target.cgo)
 			run := func(args ...string) string {
@@ -66,6 +69,17 @@ func forbidden(entry, dep string) bool {
 	if uses("gcode/internal/e2e", "gcode/internal/testenv", mygo+"/plugins/automation") {
 		return true
 	}
+	if strings.HasPrefix(entry, "internal/") {
+		if uses("gcode/cmd", "gcode/hostkit", "gcode/internal/remote", "gcode/internal/relay", "gcode/internal/relaydial", "gcode/internal/hostrelay") {
+			return true
+		}
+		if entry != "internal/host" && uses("gcode/internal/host") {
+			return true
+		}
+		if entry != "internal/host" && entry != "internal/projection" && uses("gcode/internal/projection") {
+			return true
+		}
+	}
 	switch entry {
 	case "cmd/gcode":
 		return uses("gcode/hostkit")
@@ -83,9 +97,12 @@ func forbidden(entry, dep string) bool {
 		if uses("gcode/internal/agent", "gcode/internal/host", "gcode/internal/session", "gcode/internal/remote", "gcode/internal/contracts", "gcode/internal/model") {
 			return true
 		}
-	case "internal/agent":
+	case "internal/agent", "internal/contracts", "internal/model", "internal/projection":
 		if uses("gcode/internal/storage", "gcode/internal/applog", "gcode/internal/modelcatalog",
-			"gcode/internal/host", "gcode/internal/session", "gcode/internal/remote") {
+			"gcode/internal/profile", "gcode/internal/providers", "gcode/internal/session", "gcode/internal/workspace") {
+			return true
+		}
+		if entry != "internal/agent" && uses("gcode/internal/agent") {
 			return true
 		}
 	}
@@ -98,4 +115,26 @@ func forbidden(entry, dep string) bool {
 		}
 	}
 	return uses(display...)
+}
+
+func TestCoreDependencyDirections(t *testing.T) {
+	for _, tc := range []struct {
+		entry, dep string
+		blocked    bool
+	}{
+		{"internal/host", "gcode/internal/remote/wire", true},
+		{"internal/host", "gcode/internal/projection", false},
+		{"internal/session/...", "gcode/internal/desktop", true},
+		{"internal/session/...", "gcode/internal/host", true},
+		{"internal/contracts", "gcode/internal/profile", true},
+		{"internal/contracts", "gcode/internal/projection", true},
+		{"internal/projection", "gcode/internal/contracts", false},
+		{"internal/projection", "gcode/internal/remote", true},
+		{"internal/agent", "gcode/internal/model", false},
+		{"internal/model", "gcode/internal/agent", true},
+	} {
+		if forbidden(tc.entry, tc.dep) != tc.blocked {
+			t.Errorf("%s -> %s: expected forbidden=%t", tc.entry, tc.dep, tc.blocked)
+		}
+	}
 }
