@@ -191,20 +191,22 @@ func TestModelRequestsRetainPartialUsageOnCancellation(t *testing.T) {
 	if err = core.SendMessage(ctx, contracts.SendMessage{SessionID: id, ModelID: "P/M", Text: "partial usage"}); err != nil {
 		t.Fatal(err)
 	}
+	var runID string
 	for event := range events {
 		if event.SessionID == id && event.Kind == contracts.EventMessageDelta && event.Text == "partial" {
+			runID = event.RunID
 			break
 		}
 	}
-	if ctx.Err() != nil {
-		t.Fatalf("missing streamed text: %v", ctx.Err())
+	if runID == "" {
+		t.Fatalf("missing run ID for partial text: %v", ctx.Err())
 	}
-	if err = core.StopMessage(ctx, contracts.StopMessage{SessionID: id, RunID: contracts.ActiveRunID(state, id)}); err != nil {
+	if err = core.StopMessage(ctx, contracts.StopMessage{SessionID: id, RunID: runID}); err != nil {
 		t.Fatal(err)
 	}
 	state = waitIdle(t, core, id)
 	total := state.Metrics[id].Summary.Totals
-	if len(state.Runs) != 1 || state.Runs[0].Status != "interrupted" || total.Requests != 1 || total.UnknownUsage != 1 || total.Output != 7 {
+	if len(state.Runs) != 1 || state.Runs[0].ID != runID || state.Runs[0].Status != "interrupted" || total.Requests != 1 || total.UnknownUsage != 1 || total.Output != 7 {
 		t.Fatalf("cancellation lost partial usage: runs=%+v totals=%+v", state.Runs, total)
 	}
 	attempts := committedAttempts(t, core, id)
