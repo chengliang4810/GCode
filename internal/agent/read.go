@@ -245,6 +245,14 @@ func readText(ctx context.Context, r *bufio.Reader, path string, offset, limit i
 		if err != nil {
 			break
 		}
+		if index == limit-1 || (cut && output.openOutput == nil) {
+			remaining, err := countRemainingLines(ctx, r)
+			if err != nil {
+				return model.ToolOutput{}, err
+			}
+			total += remaining
+			break
+		}
 	}
 	if offset > total {
 		return model.ToolOutput{}, fmt.Errorf("offset %d exceeds file length (%d lines)", offset, total)
@@ -266,6 +274,24 @@ func readText(ctx context.Context, r *bufio.Reader, path string, offset, limit i
 	return model.ToolOutput{Text: text, ContentHash: key, Data: map[string]any{"type": "text", "file": map[string]any{
 		"filePath": path, "content": content, "numLines": shown, "startLine": offset, "totalLines": total,
 	}}}, nil
+}
+
+func countRemainingLines(ctx context.Context, r *bufio.Reader) (int, error) {
+	lines := 1 // The last selected newline starts a line even at EOF.
+	for {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+		chunk, err := r.Peek(r.Size())
+		lines += bytes.Count(chunk, []byte{'\n'})
+		if err == io.EOF {
+			return lines, nil
+		}
+		if err != nil {
+			return 0, err
+		}
+		r.Discard(len(chunk))
+	}
 }
 
 func readPage(content string, offset, shown, total int) string {

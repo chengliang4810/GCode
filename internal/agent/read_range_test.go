@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"io"
@@ -135,6 +136,29 @@ func TestReadLineAndByteLimits(t *testing.T) {
 				t.Fatalf("got %d bytes ending %q, want %d bytes and %q", len(out.Text), out.Text[max(0, len(out.Text)-100):], len(tc.want), tc.notice)
 			}
 		})
+	}
+}
+
+func BenchmarkReadLogPage(b *testing.B) {
+	log := strings.Repeat("2026-12-29 INFO completed item\n", 500000)
+	b.SetBytes(int64(len(log)))
+	for b.Loop() {
+		r := bufio.NewReaderSize(strings.NewReader(log), maxToolBytes+2)
+		result, err := readText(b.Context(), r, "log", 1, 100, &boundedOutput{})
+		if err != nil || !strings.Contains(result.Text, "1-100 of 500001") {
+			b.Fatalf("bad page: %v %s", err, result.Text)
+		}
+	}
+}
+
+func TestReadPageCountsRemainingLinesAcrossBuffers(t *testing.T) {
+	for _, tail := range []string{"", "\n", "last", strings.Repeat("中文\r\n", 20000), strings.Repeat("x", maxToolBytes*3) + "\nend"} {
+		r := bufio.NewReaderSize(strings.NewReader("skip\npage\n"+tail), maxToolBytes+2)
+		result, err := readText(t.Context(), r, "log", 2, 1, &boundedOutput{})
+		want := readPage("page", 2, 1, 3+strings.Count(tail, "\n"))
+		if err != nil || result.Text != want {
+			t.Fatalf("tail length=%d got %q, %v want %q", len(tail), result.Text, err, want)
+		}
 	}
 }
 
