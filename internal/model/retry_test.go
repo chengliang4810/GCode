@@ -55,6 +55,65 @@ func retryGateway(t *testing.T, protocol Protocol, reply func(http.ResponseWrite
 	return gateway, endpoint
 }
 
+func TestRetryReasoningWithoutAnswer(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		protocol Protocol
+		stream   string
+	}{
+		{"chat missing finish", Chat, "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"planning\"}}]}\n\ndata: [DONE]\n\n"},
+		{"chat other", Chat, "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"planning\"},\"finish_reason\":\"other\"}]}\n\ndata: [DONE]\n\n"},
+		{"chat EOF", Chat, "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"planning\"}}]}\n\n"},
+		{"responses sealed", Responses, "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"reasoning\",\"encrypted_content\":\"sealed\"}]}}\n\n"},
+		{"messages redacted", Messages, "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"redacted_thinking\",\"data\":\"sealed\"}}\n\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gw, ep := retryGateway(t, tc.protocol, func(w http.ResponseWriter, _ int) { fmt.Fprint(w, tc.stream) })
+			result, err := gw.Stream(t.Context(), Request{}, nil)
+			if !errors.Is(err, ErrStreamInterrupted) || len(ep.requests()) != 3 || result.Message.Continuation != nil || len(result.Message.Calls) != 0 {
+				t.Fatalf("attempts=%d result=%+v err=%v", len(ep.requests()), result, err)
+			}
+		})
+	}
+}
+
+func TestReasoningDoesNotOverrideTerminalStop(t *testing.T) {
+	for _, stop := range []string{"length", "content_filter"} {
+		gw, ep := retryGateway(t, Chat, func(w http.ResponseWriter, _ int) {
+			fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"planning\"},\"finish_reason\":%q}]}\n\ndata: [DONE]\n\n", stop)
+		})
+		if _, err := gw.Stream(t.Context(), Request{}, nil); err == nil || len(ep.requests()) != 1 {
+			t.Fatalf("%s: attempts=%d err=%v", stop, len(ep.requests()), err)
+		}
+	}
+}
+
+func TestRetryReasoningAfterToolKeepsHistory(t *testing.T) {
+	gw, ep := retryGateway(t, Chat, func(w http.ResponseWriter, attempt int) {
+		if attempt == 1 {
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"  \",\"reasoning_content\":\"planning\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":42,\"completion_tokens\":5}}\n\n")
+		} else {
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}]}\n\n")
+		}
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	})
+	req := Request{History: []Message{
+		{Role: "assistant", Calls: []Call{{ID: "c1", Name: "write", Arguments: "{}"}}},
+		{Role: "tool", CallID: "c1", Text: "saved"},
+	}}
+	var attempts []Result
+	result, err := gw.StreamWithAttempts(t.Context(), req, nil, func(r Result) error {
+		attempts = append(attempts, r)
+		return nil
+	})
+	bodies := ep.requests()
+	if err != nil || result.Message.Text != "done" || result.Message.Reasoning != "" || len(bodies) != 2 ||
+		bodies[0] != bodies[1] || !strings.Contains(bodies[1], "saved") || len(attempts) != 2 ||
+		attempts[0].Usage.Output != 5 || attempts[0].Message.Continuation != nil {
+		t.Fatalf("requests=%v attempts=%+v err=%v", bodies, attempts, err)
+	}
+}
+
 func TestRetryUsesOneDeadlineAcrossAttempts(t *testing.T) {
 	gateway, endpoint := retryGateway(t, Chat, func(w http.ResponseWriter, n int) {
 		w.Header().Set("Retry-After", "5")

@@ -308,6 +308,9 @@ func (d *messagesDecoder) consume(payload string) (Delta, error) {
 		block.signature.WriteString(block.Signature)
 		d.blocks[event.Index] = &block
 		delta.Text, delta.Reasoning = block.Text, block.Thinking
+		if block.Type == "redacted_thinking" {
+			d.hiddenReasoning = true
+		}
 		if block.Type == "tool_use" {
 			call := Call{ID: block.ID, Name: block.Name}
 			if input := string(block.Input); input != "" && input != "{}" {

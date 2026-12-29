@@ -220,6 +220,7 @@ func (d *responsesDecoder) consume(payload string) (Delta, error) {
 		delta.Output = event.Delta != ""
 	case "response.reasoning_text.delta":
 		delta.Output = event.Delta != ""
+		d.hiddenReasoning = d.hiddenReasoning || delta.Output
 	case "response.output_item.done":
 		if _, exists := d.output[index]; exists {
 			return Delta{}, errors.New("model repeated a completed output index")
@@ -284,7 +285,7 @@ func (d *responsesDecoder) streamedCall(index *int, itemID string) (*streamCall,
 
 func (d *responsesDecoder) finish() (Result, error) {
 	if !d.complete {
-		return d.result, ErrStreamInterrupted
+		return d.streamState.finish()
 	}
 	output := make([]json.RawMessage, 0, len(d.output))
 	doneCalls := make(map[string]bool)
@@ -307,6 +308,9 @@ func (d *responsesDecoder) finish() (Result, error) {
 			return d.result, errors.New("invalid model output item")
 		}
 		output = append(output, raw)
+		if item.Type == "reasoning" {
+			d.hiddenReasoning = true
+		}
 		if item.Type == "function_call" {
 			d.calls[index] = newStreamCall(Call{ID: item.CallID, Name: item.Name, Arguments: item.Arguments})
 			doneCalls[item.CallID] = true

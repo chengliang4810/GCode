@@ -13,7 +13,7 @@ import (
 // ErrStreamInterrupted means the response ended before its protocol completion event.
 var ErrStreamInterrupted = errors.New("model stream ended before completion")
 
-var errEmptyStream = fmt.Errorf("%w: no data received", ErrStreamInterrupted)
+var errEmptyStream = fmt.Errorf("%w: no answer or tool call received", ErrStreamInterrupted)
 
 var errStreamIdle = errors.New("model stream produced no output")
 
@@ -51,15 +51,16 @@ type streamDecoder interface {
 }
 
 type streamState struct {
-	result        Result
-	calls         map[int]*streamCall
-	text          strings.Builder
-	reasoning     strings.Builder
-	complete      bool
-	stop          StopReason
-	stopErr       error
-	refused       bool
-	cacheReported bool
+	result          Result
+	calls           map[int]*streamCall
+	text            strings.Builder
+	reasoning       strings.Builder
+	complete        bool
+	stop            StopReason
+	stopErr         error
+	refused         bool
+	hiddenReasoning bool
+	cacheReported   bool
 }
 
 func newStreamState() streamState {
@@ -131,6 +132,10 @@ func (s *streamState) recordUsage(input, output, cached *int) {
 }
 
 func (s *streamState) finish() (Result, error) {
+	if s.stopErr == nil && !s.refused && s.stop != StopTools && len(s.calls) == 0 &&
+		(s.reasoning.Len() != 0 || s.hiddenReasoning) && strings.TrimSpace(s.result.Message.Text) == "" {
+		return s.result, errEmptyStream
+	}
 	if !s.complete {
 		return s.result, ErrStreamInterrupted
 	}

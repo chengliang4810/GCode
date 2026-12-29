@@ -226,6 +226,8 @@ func (d *chatDecoder) consume(payload string) (Delta, error) {
 				d.stopErr = errOutputLimit
 			case "content_filter":
 				d.stopErr = errContentFiltered
+			case "other":
+				d.stop = ""
 			default:
 				d.stopErr = fmt.Errorf("unsupported model stop reason %q", choice.Finish)
 			}
