@@ -230,7 +230,9 @@ func launchApp(t *testing.T, binary, artifacts, phase, data, readyKey string, en
 	}()
 	t.Cleanup(func() {
 		if !app.stopped {
-			app.capture("final")
+			if !t.Failed() {
+				app.capture("final")
+			}
 			app.stop()
 		}
 	})
@@ -419,6 +421,10 @@ func (app *nativeApp) capture(name string) {
 		Height int    `json:"height"`
 	}
 	if err := app.client.call("capture", nil, &capture); err != nil {
+		if app.t.Failed() {
+			app.t.Logf("diagnostic image unavailable for %s: %v", name, err)
+			return
+		}
 		app.t.Errorf("capture %s image: %v", name, err)
 		return
 	}
@@ -441,6 +447,10 @@ func (app *nativeApp) stop() {
 	select {
 	case <-app.done:
 	default:
+		// A deferred stop runs before t.Cleanup, while the failed window is still available.
+		if app.t.Failed() {
+			app.capture("failure")
+		}
 		// Only the process created by this test is terminated. No process-name
 		// searches, user app shutdowns or shared-profile cleanup are involved.
 		if err := app.cmd.Process.Kill(); err != nil {
