@@ -235,14 +235,15 @@ var patchSiteBudget = map[string]int{
 	"provider.configuration.changed": 8 << 10,
 	"user.resources.changed":         4 << 10,
 
-	"automation.due":                 4 << 10,
-	"automation.definitions.changed": 2 << 10,
-	"catalog.changed":                2 << 10,
-	"project.files.changed":          2048,
-	"session.created":                2048,
-	"session.edited":                 2048,
-	"settings.changed":               2048,
-	"terminal.resized":               2 << 10,
+	"automation.due":                         4 << 10,
+	"automation.definitions.changed":         2 << 10,
+	"catalog.changed":                        2 << 10,
+	"project.files.changed":                  2048,
+	"session.created":                        2048,
+	"session.edited":                         2048,
+	string(contracts.EventSessionsReordered): 2048,
+	"settings.changed":                       2048,
+	"terminal.resized":                       2 << 10,
 }
 
 func checkPatchSiteBudget(t *testing.T, kind string, bytes, whole int) {

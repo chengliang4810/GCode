@@ -292,29 +292,29 @@ func TestPatchEntryOpsFollowTheRealSessionEdits(t *testing.T) {
 	seen := map[string]int{}
 	pinned := true
 	for _, step := range []struct {
-		name       string
-		command    contracts.Operation
-		entryLevel bool
+		name    string
+		command contracts.Operation
+		kind    contracts.EventKind
 	}{
 		{
-			name:       "session.update",
-			command:    contracts.UpdateSession{ID: base.Sessions[0].ID, Pinned: &pinned},
-			entryLevel: true,
+			name:    "session.update",
+			command: contracts.UpdateSession{ID: base.Sessions[0].ID, Pinned: &pinned},
+			kind:    contracts.EventSessionEdited,
 		},
 		{
-			name:       "session.archive",
-			command:    contracts.ArchiveSession{ID: base.Sessions[1].ID, Enabled: true},
-			entryLevel: true,
+			name:    "session.archive",
+			command: contracts.ArchiveSession{ID: base.Sessions[1].ID, Enabled: true},
+			kind:    contracts.EventSessionEdited,
 		},
 		{
-			name:       "session.acknowledge",
-			command:    contracts.AcknowledgeSession{SessionID: base.Sessions[2].ID},
-			entryLevel: true,
+			name:    "session.acknowledge",
+			command: contracts.AcknowledgeSession{SessionID: base.Sessions[2].ID},
+			kind:    contracts.EventSessionEdited,
 		},
 		{
-			name:       "session.reorder",
-			command:    contracts.ReorderSession{Reorder: &contracts.ReorderInput{SourceID: base.Sessions[4].ID, TargetID: base.Sessions[3].ID, After: true}},
-			entryLevel: false,
+			name:    "session.reorder",
+			command: contracts.ReorderSession{Reorder: &contracts.ReorderInput{SourceID: base.Sessions[4].ID, TargetID: base.Sessions[3].ID, After: true}},
+			kind:    contracts.EventSessionsReordered,
 		},
 	} {
 		t.Run(step.name, func(t *testing.T) {
@@ -324,7 +324,7 @@ func TestPatchEntryOpsFollowTheRealSessionEdits(t *testing.T) {
 			frames := drainPatchFrames(t, events, &view, seen)
 			edited := 0
 			for _, frame := range frames {
-				if frame.Kind != "session.edited" {
+				if frame.Kind != step.kind {
 					continue
 				}
 				edited++
@@ -334,22 +334,17 @@ func TestPatchEntryOpsFollowTheRealSessionEdits(t *testing.T) {
 				wholeSessions := slices.ContainsFunc(frame.Patch.Domains, func(domain wire.DomainPatch) bool {
 					return domain.Domain == contracts.DomainSessions
 				})
-				switch {
-				case step.entryLevel && (!opSessions || wholeSessions):
-					t.Fatalf("%s must edit the one session row, got ops=%v wholeSessions=%v: %+v",
-						step.name, opSessions, wholeSessions, frame.Patch)
-				case !step.entryLevel && (opSessions || !wholeSessions):
-					t.Fatalf("%s rewrites many rows and must ship the whole sessions section, got ops=%v wholeSessions=%v",
-						step.name, opSessions, wholeSessions)
+				if !opSessions || wholeSessions {
+					t.Fatalf("%s must carry only session changes, got ops=%v wholeSessions=%v", step.name, opSessions, wholeSessions)
 				}
-				if step.entryLevel && slices.ContainsFunc(frame.Patch.Ops, func(op wire.PatchOp) bool {
+				if slices.ContainsFunc(frame.Patch.Ops, func(op wire.PatchOp) bool {
 					return op.Domain == contracts.DomainSessions && op.Position != ""
 				}) {
 					t.Fatalf("%s declared a position for an in-place edit: %+v", step.name, frame.Patch.Ops)
 				}
 			}
 			if edited != 1 {
-				t.Fatalf("%s published %d session.edited frame(s), want 1 (seen=%v)", step.name, edited, seen)
+				t.Fatalf("%s published %d edit frame(s), want 1 (seen=%v)", step.name, edited, seen)
 			}
 			active, err := core.Snapshot(ctx)
 			if err != nil {
@@ -1025,17 +1020,6 @@ func TestPatchEntryOpsKeepTheFourRequestedKindsUnderR1(t *testing.T) {
 			kind, frames[kind], preOps(kind))
 	}
 
-	core.mu.Lock()
-	reordered, reorderedOK := wire.EncodePatch("session.edited", "", changedDomains("session.edited"), core.snapshotProjectionLocked(), core.events.Sequence()+1, nil)
-	core.mu.Unlock()
-	if !reorderedOK {
-		t.Fatal("session.edited has no typed delta")
-	}
-	reorderedBytes, err := reordered.Bytes()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("gap: session.edited (reorder branch, %d B whole Sessions) = %d B", len(sessions), reorderedBytes)
 	metrics, known := wire.DomainValue(base, contracts.DomainMetrics)
 	if !known {
 		t.Fatal("the metrics domain is not readable")
@@ -1191,28 +1175,14 @@ func TestPatchEntryOpsKeepTheRemainingFramesUnderR1(t *testing.T) {
 	t.Logf("gap: metrics section = %d B; no patch kind names it, so there is no publish site to wire (it rides the next full frame)",
 		section(base, contracts.DomainMetrics))
 
-	reordered, reorderedOK := func() (wire.PatchSet, bool) {
+	order, reorderedBytes, wholeBytes := patchSiteFrame(t, core, contracts.EventSessionsReordered, func() {
 		if err := core.ReorderSession(ctx, contracts.ReorderSession{Reorder: &contracts.ReorderInput{
 			SourceID: base.Sessions[4].ID, TargetID: base.Sessions[3].ID, After: true,
 		}}); err != nil {
 			t.Fatal(err)
 		}
-		core.mu.Lock()
-		defer core.mu.Unlock()
-		return wire.EncodePatch("session.edited", "", changedDomains("session.edited"), core.snapshotProjectionLocked(), core.events.Sequence()+1, nil)
-	}()
-	if !reorderedOK {
-		t.Fatal("session.edited has no typed delta")
-	}
-	reorderedBytes, err := reordered.Bytes()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("gap: session.edited (reorder branch) = %d B; whole sessions section was %d B (R1 stays unmet: a permutation cannot carry groupId/groupOrder)",
-		reorderedBytes, section(base, contracts.DomainSessions))
-	if reorderedBytes > 12<<10 {
-		t.Fatalf("session.edited (reorder) is %d B, over its 12 KiB accounting bound", reorderedBytes)
-	}
+	})
+	checkPatchSiteBudget(t, string(order.Kind), reorderedBytes, wholeBytes)
 }
 
 func mustDomainValue(t *testing.T, snapshot contracts.Snapshot, domain contracts.Domain) json.RawMessage {

@@ -24,7 +24,7 @@ const (
 	PatchOpUpsertMessage = "upsertMessage"
 	PatchOpRemoveMessage = "removeMessage"
 	PatchOpPatchSettings = "patchSettings"
-	PatchOpReorder       = "reorder"
+	PatchOpSessionOrder  = "sessionOrder"
 )
 
 const (
@@ -38,7 +38,7 @@ type PatchOp struct {
 	Op        string           `json:"op"`
 	SessionID string           `json:"sessionId,omitempty"`
 	ID        string           `json:"id,omitempty"`
-	IDs       []string         `json:"ids,omitempty"`
+	Ranks     []SessionRank    `json:"ranks,omitempty"`
 	Position  string           `json:"position,omitempty"`
 	Value     json.RawMessage  `json:"value,omitempty"`
 }
@@ -63,7 +63,7 @@ var ErrPatchOpPosition = errors.New("patch op names an unknown position")
 
 var ErrPatchSettingsField = errors.New(`patchSettings names an unsupported field (wire code settings-field)`)
 
-var ErrPatchReorderIDs = errors.New(`patch reorder ids are not a permutation of the current entries (wire code reorder-ids)`)
+var ErrSessionOrder = errors.New("invalid session order")
 
 type PatchReport struct {
 	Upserts      int
@@ -91,7 +91,7 @@ var mapOpDomains = map[contracts.Domain]bool{
 
 var idlessPatchOps = map[string]bool{
 	PatchOpPatchSettings: true,
-	PatchOpReorder:       true,
+	PatchOpSessionOrder:  true,
 }
 
 func (p PatchSet) Bytes() (int, error) {
@@ -213,9 +213,12 @@ func validatePatchOp(op PatchOp) error {
 		if err := validateSettingsFields(op.Value); err != nil {
 			return err
 		}
-	case PatchOpReorder:
+	case PatchOpSessionOrder:
 		if op.Domain != contracts.DomainSessions {
-			return fmt.Errorf("%w: %s has no reorderable order", ErrPatchOpDomain, op.Domain)
+			return fmt.Errorf("%w: %s has no session order", ErrPatchOpDomain, op.Domain)
+		}
+		if len(op.Ranks) == 0 {
+			return ErrSessionOrder
 		}
 	default:
 		return fmt.Errorf("%w: %q", ErrUnknownPatchOp, op.Op)
@@ -407,40 +410,6 @@ func writeSettingsBool(raw json.RawMessage, target *bool) error {
 	return nil
 }
 
-func reorderEntries(items []json.RawMessage, idField string, ids []string) ([]json.RawMessage, error) {
-	if len(ids) != len(items) {
-		return nil, fmt.Errorf("%w: %d ids for %d entries", ErrPatchReorderIDs, len(ids), len(items))
-	}
-	byID := make(map[string]json.RawMessage, len(items))
-	for _, item := range items {
-		id, err := encodedEntryID(item, idField)
-		if err != nil {
-			return nil, fmt.Errorf("%w: entry has no usable %s: %v", ErrPatchReorderIDs, idField, err)
-		}
-		if _, duplicate := byID[id]; duplicate {
-			return nil, fmt.Errorf("%w: the section holds id %q twice", ErrPatchReorderIDs, id)
-		}
-		byID[id] = item
-	}
-	seen := make(map[string]bool, len(ids))
-	reordered := make([]json.RawMessage, 0, len(ids))
-	for _, id := range ids {
-		if id == "" {
-			return nil, fmt.Errorf("%w: empty id", ErrPatchReorderIDs)
-		}
-		if seen[id] {
-			return nil, fmt.Errorf("%w: id %q repeats", ErrPatchReorderIDs, id)
-		}
-		seen[id] = true
-		item, known := byID[id]
-		if !known {
-			return nil, fmt.Errorf("%w: id %q is not in the section", ErrPatchReorderIDs, id)
-		}
-		reordered = append(reordered, item)
-	}
-	return reordered, nil
-}
-
 type patchOpPosition struct {
 	head  bool
 	index int
@@ -497,6 +466,15 @@ func applyPatchOps(snapshot *contracts.Snapshot, ops []PatchOp) (PatchReport, er
 	commits := make([]func() error, 0, len(order))
 	for _, domain := range order {
 		switch {
+		case domain == contracts.DomainSessions && slices.ContainsFunc(grouped[domain], func(op PatchOp) bool { return op.Op == PatchOpSessionOrder }):
+			if len(grouped[domain]) != 1 {
+				return PatchReport{}, ErrSessionOrder
+			}
+			sessions, err := applySessionRanks(snapshot.Sessions, grouped[domain][0].Ranks)
+			if err != nil {
+				return PatchReport{}, err
+			}
+			commits = append(commits, func() error { snapshot.Sessions = sessions; return nil })
 		case domain == contracts.DomainMessages:
 			upserts, removes, noops, messages, err := applyMessageOps(snapshot, grouped[domain])
 			if err != nil {
@@ -554,13 +532,6 @@ func applyPatchOps(snapshot *contracts.Snapshot, ops []PatchOp) (PatchReport, er
 func applyListDomainOps(items []json.RawMessage, domain contracts.Domain, ops []PatchOp) (upserts, removes, noops int, reordered []json.RawMessage, err error) {
 	idField := itemDomainIDField[domain]
 	for _, op := range ops {
-		if op.Op == PatchOpReorder {
-			items, err = reorderEntries(items, idField, op.IDs)
-			if err != nil {
-				return 0, 0, 0, nil, fmt.Errorf("patch op reorder on %s: %w", domain, err)
-			}
-			continue
-		}
 		index := slices.IndexFunc(items, func(item json.RawMessage) bool {
 			entryID, entryErr := encodedEntryID(item, idField)
 			return entryErr == nil && entryID == op.ID

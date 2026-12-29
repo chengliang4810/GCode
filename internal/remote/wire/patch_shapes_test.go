@@ -3,8 +3,10 @@ package wire
 import (
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"gcode/internal/contracts"
 )
@@ -292,82 +294,104 @@ func TestPatchMetricsRequiresAnObjectEntry(t *testing.T) {
 	}
 }
 
-func TestPatchReorderAppliesTheWholeOrder(t *testing.T) {
-	snapshot := contracts.Snapshot{Revision: 1, Sessions: []contracts.Session{
-		{ID: "s_1", Title: "First"}, {ID: "s_2", Title: "Second"}, {ID: "s_3", Title: "Third"},
+func TestSessionOrderPreservesRowsAndClearsOldRanks(t *testing.T) {
+	before := []contracts.Session{
+		{ID: "s_1", Title: "First", GroupID: "old", GroupOrder: 2, ProjectOrder: 1},
+		{ID: "s_2", Title: "Second", GroupOrder: 1},
+		{ID: "s_3", Title: "Third", Pinned: true},
+	}
+	view := contracts.Snapshot{Revision: 1, Sessions: before}
+	op := PatchOp{Domain: contracts.DomainSessions, Op: PatchOpSessionOrder, Ranks: []SessionRank{
+		{ID: "s_2", GroupID: "new", GroupOrder: 3, ProjectOrder: 2}, {ID: "s_1"},
 	}}
-	applied, report, err := ApplyPatchReport(&snapshot, opsFixture(2,
-		PatchOp{Domain: contracts.DomainSessions, Op: PatchOpReorder, IDs: []string{"s_3", "s_1", "s_2"}}))
-	if err != nil || !applied {
-		t.Fatalf("apply = %v, %v", applied, err)
+	frame := opsFixture(2, op)
+	applied, report, err := ApplyPatchReport(&view, frame)
+	if err != nil || !applied || report != (PatchReport{}) {
+		t.Fatalf("apply = %v, %+v, %v", applied, report, err)
 	}
-	if report.Upserts != 0 || report.Removes != 0 || report.NoopRemovals != 0 {
-		t.Fatalf("a reorder counted as an entry change: %+v", report)
+	expected := []contracts.Session{{ID: "s_1", Title: "First"}, {ID: "s_2", Title: "Second", GroupID: "new", GroupOrder: 3, ProjectOrder: 2}, before[2]}
+	if !reflect.DeepEqual(view.Sessions, expected) || before[0].GroupID != "old" || before[1].ProjectOrder != 0 {
+		t.Fatal("order modified an unrelated field or mutated the previous snapshot")
 	}
-	if got, want := sessionIDs(snapshot), []string{"s_3", "s_1", "s_2"}; !slices.Equal(got, want) {
-		t.Fatalf("order = %v, want %v", got, want)
-	}
-	if snapshot.Sessions[1].Title != "First" {
-		t.Fatalf("a reorder rewrote a row instead of moving it: %+v", snapshot.Sessions)
-	}
-
-	applied, _, err = ApplyPatchReport(&snapshot, opsFixture(3,
-		PatchOp{Domain: contracts.DomainSessions, Op: PatchOpReorder, IDs: []string{"s_2", "s_3", "s_1"}},
-		PatchOp{Domain: contracts.DomainSessions, Op: PatchOpUpsert, ID: "s_1", Value: sessionValue(t, contracts.Session{ID: "s_1", Title: "Renamed"})}))
-	if err != nil || !applied {
-		t.Fatalf("apply = %v, %v", applied, err)
-	}
-	if got, want := sessionIDs(snapshot), []string{"s_2", "s_3", "s_1"}; !slices.Equal(got, want) {
-		t.Fatalf("order = %v, want %v", got, want)
-	}
-	if snapshot.Sessions[2].Title != "Renamed" {
-		t.Fatalf("the follow-up upsert missed the reordered list: %+v", snapshot.Sessions)
+	if _, err := ApplyPatch(&view, frame); !errors.Is(err, ErrStalePatch) {
+		t.Fatalf("replay = %v", err)
 	}
 }
 
-func TestPatchReorderReplaysThePostEventSection(t *testing.T) {
+func TestSessionOrderRequiresAnExactReplay(t *testing.T) {
 	before := contracts.Snapshot{Revision: 1, Sessions: []contracts.Session{
-		{ID: "s_1", Title: "First"}, {ID: "s_2", Title: "Second"}, {ID: "s_3", Title: "Third"},
+		{ID: "s", Title: "before", UpdatedAt: time.Now(), SourceContext: &contracts.ConversationSourceContext{Branch: "main"}},
+		{ID: "other"},
 	}}
-	after := contracts.Snapshot{Sessions: []contracts.Session{before.Sessions[2], before.Sessions[0], before.Sessions[1]}}
-	beforeEncoded, _ := DomainValue(before, contracts.DomainSessions)
-	afterEncoded, _ := DomainValue(after, contracts.DomainSessions)
-	replayed, err := VerifyEntryOps(contracts.DomainSessions, beforeEncoded,
-		[]PatchOp{{Domain: contracts.DomainSessions, Op: PatchOpReorder, IDs: []string{"s_3", "s_1", "s_2"}}})
-	if err != nil {
+	after := contracts.CloneSnapshot(before)
+	after.Revision++
+	after.Sessions[0].GroupOrder = 2
+	after.Sessions[0].UpdatedAt = before.Sessions[0].UpdatedAt.Round(0)
+	order := func(s contracts.Snapshot) contracts.Event {
+		return contracts.Event{Kind: contracts.EventSessionsReordered, Sequence: s.Revision,
+			Update: &contracts.Sections{State: s, Domains: []contracts.Domain{contracts.DomainSessions}}}
+	}
+	var e Encoder
+	check := func(event contracts.Event, wantDomains, wantOps int) {
+		t.Helper()
+		frame, err := e.Encode(event)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if frame.Patch == nil || len(frame.Patch.Domains) != wantDomains || len(frame.Patch.Ops) != wantOps {
+			t.Fatalf("revision %d: wanted %d domains, %d ops", event.Sequence, wantDomains, wantOps)
+		}
+	}
+	check(order(after), 1, 0)
+	if _, err := e.Encode(contracts.Event{Snapshot: &before}); err != nil {
 		t.Fatal(err)
 	}
-	if string(replayed) != string(afterEncoded) {
-		t.Fatalf("replay = %s, want %s", replayed, afterEncoded)
-	}
+	check(order(after), 0, 1)
+	unchanged := contracts.CloneSnapshot(after)
+	unchanged.Revision++
+	check(order(unchanged), 0, 0)
+	changed := contracts.CloneSnapshot(unchanged)
+	changed.Revision++
+	changed.Sessions[0].GroupID = "g"
+	changed.Sessions[0].SourceContext.Branch = "other"
+	check(order(changed), 1, 0)
+	changedTime := contracts.CloneSnapshot(changed)
+	changedTime.Revision++
+	changedTime.Sessions[0].UpdatedAt = changedTime.Sessions[0].UpdatedAt.Add(time.Nanosecond)
+	check(order(changedTime), 1, 0)
+	moved := contracts.CloneSnapshot(changedTime)
+	moved.Revision++
+	slices.Reverse(moved.Sessions)
+	check(order(moved), 1, 0)
 }
 
-func TestPatchReorderRejectsAnythingButAPermutation(t *testing.T) {
-	for _, ids := range [][]string{
-		{"s_3", "s_1"},
-		{"s_1", "s_1", "s_2"},
-		{"s_9", "s_2", "s_3"},
-		{"s_1", "", "s_2"},
+func TestSessionOrderRejectsInvalidOrMixedRanksAtomically(t *testing.T) {
+	change := func(rows ...SessionRank) PatchOp {
+		return PatchOp{Domain: contracts.DomainSessions, Op: PatchOpSessionOrder, Ranks: rows}
+	}
+	valid := SessionRank{ID: "s_1", GroupOrder: 1}
+	for _, ops := range [][]PatchOp{
+		{change()}, {change(SessionRank{})}, {change(valid, valid)}, {change(valid, SessionRank{ID: "unknown"})},
+		{change(SessionRank{ID: "s_1", GroupOrder: -1})}, {change(SessionRank{ID: "s_2", ProjectOrder: -1})},
+		{change(valid), change(valid)},
+		{{Domain: contracts.DomainSessions, Op: PatchOpRemove, ID: "s_2"}, change(valid)},
 	} {
-		snapshot := contracts.Snapshot{Revision: 1, Sessions: []contracts.Session{{ID: "s_1"}, {ID: "s_2"}, {ID: "s_3"}}}
-		_, _, err := ApplyPatchReport(&snapshot, opsFixture(2,
-			PatchOp{Domain: contracts.DomainSessions, Op: PatchOpReorder, IDs: ids}))
-		if !errors.Is(err, ErrPatchReorderIDs) {
-			t.Fatalf("reorder ids %v = %v, want ErrPatchReorderIDs", ids, err)
+		view := contracts.Snapshot{Revision: 1, Sessions: []contracts.Session{{ID: "s_1"}, {ID: "s_2"}}}
+		if ok, err := ApplyPatch(&view, opsFixture(2, ops...)); ok || !errors.Is(err, ErrSessionOrder) {
+			t.Fatalf("ops=%v: %t %v", ops, ok, err)
 		}
-		if got, want := sessionIDs(snapshot), []string{"s_1", "s_2", "s_3"}; !slices.Equal(got, want) {
-			t.Fatalf("a rejected reorder %v changed the order: %v", ids, got)
-		}
-		if snapshot.Revision != 1 {
-			t.Fatalf("a rejected reorder %v advanced the revision", ids)
+		if view.Revision != 1 || len(view.Sessions) != 2 || view.Sessions[0].GroupOrder != 0 {
+			t.Fatal("invalid ranks changed the snapshot")
 		}
 	}
-	for _, domain := range []contracts.Domain{contracts.DomainRuns, contracts.DomainFiles, contracts.DomainMetrics} {
-		_, _, err := ApplyPatchReport(&contracts.Snapshot{Revision: 1}, opsFixture(2,
-			PatchOp{Domain: domain, Op: PatchOpReorder, IDs: []string{"x"}}))
-		if !errors.Is(err, ErrPatchOpDomain) {
-			t.Fatalf("reorder on %s = %v, want ErrPatchOpDomain", domain, err)
-		}
+	view := contracts.Snapshot{Revision: 1, Sessions: []contracts.Session{{ID: "s_1"}, {ID: "s_1"}}}
+	if ok, err := ApplyPatch(&view, opsFixture(2, change(valid))); ok || !errors.Is(err, ErrSessionOrder) {
+		t.Fatalf("duplicate base ids: %t %v", ok, err)
+	}
+	wrong := change(valid)
+	wrong.Domain = contracts.DomainProjects
+	if ok, err := ApplyPatch(&view, opsFixture(2, wrong)); ok || !errors.Is(err, ErrPatchOpDomain) {
+		t.Fatalf("wrong domain: %t %v", ok, err)
 	}
 }
 
@@ -394,11 +418,11 @@ func TestPatchRejectedFrameWritesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	snapshot := contracts.Snapshot{Revision: 1, Sessions: []contracts.Session{{ID: "s_1"}, {ID: "s_2"}}}
-	patch := opsFixture(2, PatchOp{Domain: contracts.DomainSessions, Op: PatchOpReorder, IDs: []string{"s_1"}})
+	patch := opsFixture(2, PatchOp{Domain: contracts.DomainSessions, Op: PatchOpSessionOrder, Ranks: []SessionRank{{ID: "s_1", GroupOrder: 1}}})
 	patch.Domains = []DomainPatch{{Domain: contracts.DomainSessions, Value: sessions}}
 	_, _, err = ApplyPatchReport(&snapshot, patch)
-	if !errors.Is(err, ErrPatchReorderIDs) {
-		t.Fatalf("apply = %v, want ErrPatchReorderIDs", err)
+	if !errors.Is(err, ErrSessionOrder) {
+		t.Fatalf("apply = %v, want ErrSessionOrder", err)
 	}
 	if got, want := sessionIDs(snapshot), []string{"s_1", "s_2"}; !slices.Equal(got, want) {
 		t.Fatalf("a rejected frame wrote the whole section: %v", got)
@@ -415,9 +439,9 @@ func TestExtendedPatchOpWireShapes(t *testing.T) {
 		want string
 	}{
 		{
-			name: "reorder",
-			op:   PatchOp{Domain: contracts.DomainSessions, Op: PatchOpReorder, IDs: []string{"s_2", "s_1"}},
-			want: `{"domain":"sessions","op":"reorder","ids":["s_2","s_1"]}`,
+			name: "session order",
+			op:   PatchOp{Domain: contracts.DomainSessions, Op: PatchOpSessionOrder, Ranks: []SessionRank{{ID: "s_2", GroupID: "g", GroupOrder: 1}, {ID: "s_1", ProjectOrder: 2}}},
+			want: `{"domain":"sessions","op":"sessionOrder","ranks":[{"id":"s_2","groupId":"g","groupOrder":1},{"id":"s_1","groupOrder":0,"projectOrder":2}]}`,
 		},
 		{
 			name: "metrics upsert",
@@ -451,7 +475,7 @@ func TestPatchFrameDecodesTheClientShapes(t *testing.T) {
 	frame := `{"revision":2,"sequence":1,"baseRevision":1,"domains":[],"ops":[
 		{"domain":"settings","op":"patchSettings","value":{"appearance.mode":"night"}},
 		{"domain":"metrics","op":"upsert","id":"s_1","value":{"summary":{"totals":{"requests":2}}}},
-		{"domain":"sessions","op":"reorder","ids":["s_2","s_1"]}
+		{"domain":"sessions","op":"sessionOrder","ranks":[{"id":"s_2","groupId":"g","groupOrder":1},{"id":"s_1","groupOrder":0,"projectOrder":2}]}
 	]}`
 	var patch PatchSet
 	if err := json.Unmarshal([]byte(frame), &patch); err != nil {
@@ -459,9 +483,6 @@ func TestPatchFrameDecodesTheClientShapes(t *testing.T) {
 	}
 	if len(patch.Ops) != 3 {
 		t.Fatalf("decoded %d ops, want 3: %+v", len(patch.Ops), patch.Ops)
-	}
-	if !slices.Equal(patch.Ops[2].IDs, []string{"s_2", "s_1"}) {
-		t.Fatalf("reorder ids = %v", patch.Ops[2].IDs)
 	}
 	snapshot := contracts.Snapshot{
 		Revision: 1,
@@ -476,8 +497,8 @@ func TestPatchFrameDecodesTheClientShapes(t *testing.T) {
 	if report.Upserts != 2 {
 		t.Fatalf("report = %+v, want the settings and the metrics upsert", report)
 	}
-	if got, want := sessionIDs(snapshot), []string{"s_2", "s_1"}; !slices.Equal(got, want) {
-		t.Fatalf("order = %v, want %v", got, want)
+	if snapshot.Sessions[0].ID != "s_1" || snapshot.Sessions[0].ProjectOrder != 2 || snapshot.Sessions[1].GroupID != "g" || snapshot.Sessions[1].GroupOrder != 1 {
+		t.Fatal("wrong session ranks")
 	}
 	if snapshot.Settings.Appearance.Mode != "night" {
 		t.Fatalf("the settings field was not written: %+v", snapshot.Settings.Appearance)

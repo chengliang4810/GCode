@@ -45,13 +45,17 @@ const patchEntryOpBudget = 512
 
 const MessageLimit = 16
 
-func EncodePatch(kind contracts.EventKind, sessionID string, domains []contracts.Domain, projection contracts.Snapshot, sequence uint64, delta EntryDelta) (PatchSet, bool) {
-	patch := PatchSet{
-		Revision: projection.Revision,
+func newPatch(revision, sequence uint64, domainCount int) PatchSet {
+	return PatchSet{
+		Revision: revision,
 		Sequence: sequence,
-		Base:     projection.Revision - 1,
-		Domains:  make([]DomainPatch, 0, len(domains)),
+		Base:     revision - 1,
+		Domains:  make([]DomainPatch, 0, domainCount),
 	}
+}
+
+func EncodePatch(kind contracts.EventKind, sessionID string, domains []contracts.Domain, projection contracts.Snapshot, sequence uint64, delta EntryDelta) (PatchSet, bool) {
+	patch := newPatch(projection.Revision, sequence, len(domains))
 	for _, domain := range domains {
 		encoded, ok := encodedDomain(&projection, domain)
 		if !ok {

@@ -48,6 +48,7 @@ const (
 	EventSessionCreated               EventKind = "session.created"
 	EventSessionDeleted               EventKind = "session.deleted"
 	EventSessionEdited                EventKind = "session.edited"
+	EventSessionsReordered            EventKind = "sessions.reordered"
 	EventSessionForked                EventKind = "session.forked"
 	EventSessionGroupsChanged         EventKind = "session.groups.changed"
 	EventSessionNamingFailed          EventKind = "session.naming.failed"

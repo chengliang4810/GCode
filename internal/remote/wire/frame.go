@@ -14,6 +14,7 @@ type Frame struct {
 }
 
 type Encoder struct {
+	sessions []contracts.Session
 	files    []contracts.File
 	projects []contracts.Project
 	refs     map[string]contracts.RepoRefs
@@ -25,6 +26,7 @@ type Encoder struct {
 func (e *Encoder) Encode(event contracts.Event) (Frame, error) {
 	frame := Frame{Event: event}
 	if snapshot := event.Snapshot; snapshot != nil {
+		e.sessions = snapshot.Sessions
 		e.files = snapshot.Files
 		e.projects, e.refs, e.settings = snapshot.Projects, snapshot.RepoRefs, snapshot.Settings
 		e.metrics = snapshot.Metrics
@@ -35,6 +37,7 @@ func (e *Encoder) Encode(event contracts.Event) (Frame, error) {
 		return frame, nil
 	}
 	if patch, ok := event.Update.(*PatchSet); ok {
+		e.sessions = nil
 		frame.Patch = patch
 		frame.Update = nil
 		return frame, nil
@@ -44,30 +47,14 @@ func (e *Encoder) Encode(event contracts.Event) (Frame, error) {
 		return Frame{}, errors.New("invalid state update")
 	}
 	next := &sections.State
-	var delta EntryDelta
-	if e.ready {
-		switch event.Kind {
-		case contracts.EventSessionDeleted:
-			if sections.Replaces(contracts.DomainMetrics) {
-				delta = EntryDelta{contracts.DomainMetrics: mapChanges(contracts.DomainMetrics, e.metrics, next.Metrics)}
-			}
-		case contracts.EventSettingsChanged:
-			delta = settingsDelta(e.settings, next.Settings)
-		case contracts.EventFileRead:
-			delta = fileTreeEntryDelta(e.files, next.Files)
-		case contracts.EventProjectFilesChanged:
-			delta = fileTreeEntryDelta(e.files, next.Files)
-			if delta != nil {
-				maps.Copy(delta, projectMetadataEntryDelta(event.ResourceID, e.projects, e.refs, next.Projects, next.RepoRefs))
-			}
-		}
-	}
-	patch, ok := EncodePatch(event.Kind, event.SessionID, sections.Domains, *next, event.Sequence, delta)
+	patch, ok := e.encodeSections(event, sections)
 	if !ok {
 		return Frame{}, errors.New("cannot encode state update")
 	}
 	for _, domain := range sections.Domains {
 		switch domain {
+		case contracts.DomainSessions:
+			e.sessions = next.Sessions
 		case contracts.DomainMetrics:
 			e.metrics = next.Metrics
 		case contracts.DomainFiles:
@@ -83,6 +70,37 @@ func (e *Encoder) Encode(event contracts.Event) (Frame, error) {
 	frame.Update = nil
 	frame.Patch = &patch
 	return frame, nil
+}
+
+func (e *Encoder) encodeSections(event contracts.Event, sections *contracts.Sections) (PatchSet, bool) {
+	next := &sections.State
+	var delta EntryDelta
+	if e.ready {
+		switch event.Kind {
+		case contracts.EventSessionsReordered:
+			if len(sections.Domains) == 1 && sections.Domains[0] == contracts.DomainSessions {
+				if ops, ok := sessionOrderOps(e.sessions, next.Sessions); ok {
+					patch := newPatch(next.Revision, event.Sequence, 0)
+					patch.Ops = ops
+					return patch, true
+				}
+			}
+		case contracts.EventSessionDeleted:
+			if sections.Replaces(contracts.DomainMetrics) {
+				delta = EntryDelta{contracts.DomainMetrics: mapChanges(contracts.DomainMetrics, e.metrics, next.Metrics)}
+			}
+		case contracts.EventSettingsChanged:
+			delta = settingsDelta(e.settings, next.Settings)
+		case contracts.EventFileRead:
+			delta = fileTreeEntryDelta(e.files, next.Files)
+		case contracts.EventProjectFilesChanged:
+			delta = fileTreeEntryDelta(e.files, next.Files)
+			if delta != nil {
+				maps.Copy(delta, projectMetadataEntryDelta(event.ResourceID, e.projects, e.refs, next.Projects, next.RepoRefs))
+			}
+		}
+	}
+	return EncodePatch(event.Kind, event.SessionID, sections.Domains, *next, event.Sequence, delta)
 }
 
 func (f Frame) Native() contracts.Event {

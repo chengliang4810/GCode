@@ -7,13 +7,79 @@ package remote
 // “线形状经过传输层不丢字段、客户端应用器与宿主共用同一个实现”。
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/remote/wire"
 )
+
+func TestRemoteSessionOrderMatchesHostAcrossGroupsAndProject(t *testing.T) {
+	h := newCommandHost(t)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	if err := h.core.CreateProject(ctx, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir()}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.core.CreateGroup(ctx, contracts.CreateGroup{Text: "Review"}); err != nil {
+		t.Fatal(err)
+	}
+	base, err := h.core.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 4 {
+		if err := h.core.CreateSession(ctx, contracts.CreateSession{ProjectID: base.Projects[0].ID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	events, err := h.client.Subscribe(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := streamEvents(t, events)
+	first := next()
+	if first.Snapshot == nil {
+		t.Fatal("missing snapshot")
+	}
+	source, target := first.Snapshot.Sessions[1].ID, first.Snapshot.Sessions[0].ID
+	for i, move := range []contracts.Operation{
+		contracts.ReorderSession{Reorder: &contracts.ReorderInput{SourceID: source, GroupID: base.SessionGroups[0].ID}},
+		contracts.ReorderSession{Reorder: &contracts.ReorderInput{SourceID: source, TargetID: target, After: true}},
+		contracts.ReorderProjectSession{Reorder: &contracts.ReorderInput{SourceID: source, TargetID: target}},
+	} {
+		if err := move.Apply(ctx, h.client); err != nil {
+			t.Fatal(err)
+		}
+		event := next()
+		for event.Kind != contracts.EventSessionsReordered {
+			if event.Error != "" {
+				t.Fatalf("stream: %s", event.Error)
+			}
+			event = next()
+		}
+		p, ok := event.Update.(*wire.PatchSet)
+		if !ok {
+			t.Fatalf("move %d (%T) arrived as %T", i, move, event.Update)
+		}
+		if len(p.Domains) != 0 || len(p.Ops) != 1 || p.Ops[0].Op != wire.PatchOpSessionOrder {
+			t.Fatalf("move %d (%T) got %d domains and %d ops", i, move, len(p.Domains), len(p.Ops))
+		}
+		after, err := h.core.Snapshot(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		expected, _ := wire.DomainValue(after, contracts.DomainSessions)
+		got, _ := wire.DomainValue(h.client.LocalSnapshot(), contracts.DomainSessions)
+		if !bytes.Equal(expected, got) {
+			t.Fatalf("%T changed the remote view differently from the host", move)
+		}
+	}
+}
 
 func TestPatchStreamCarriesEntryLevelOps(t *testing.T) {
 	t.Parallel()

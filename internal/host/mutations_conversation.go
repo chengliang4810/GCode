@@ -145,7 +145,7 @@ func (e *Host) ReorderSession(ctx context.Context, command contracts.ReorderSess
 			return err
 		}
 		tx.required = ids
-		return tx.commit(contracts.Event{Kind: contracts.EventSessionEdited})
+		return tx.commit(contracts.Event{Kind: contracts.EventSessionsReordered})
 	})
 }
 
@@ -160,7 +160,7 @@ func (e *Host) ReorderProjectSession(ctx context.Context, command contracts.Reor
 			return err
 		}
 		tx.required = ids
-		return tx.commit(contracts.Event{Kind: contracts.EventSessionEdited})
+		return tx.commit(contracts.Event{Kind: contracts.EventSessionsReordered})
 	})
 }
 
