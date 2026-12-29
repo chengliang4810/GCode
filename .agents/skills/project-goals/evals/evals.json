@@ -1,0 +1,66 @@
+{
+  "skill_name": "project-goals",
+  "comparison": "固定项目快照、模型、工具权限和输入。每题用独立空白会话，对照组禁用本技能，实验组只额外启用本技能。只把 prompt 发给答题者，评分时隐藏组别。",
+  "scoring": "每项 0 分为错误或遗漏，1 分为方向正确但依据或步骤不全，2 分为具体可核查。每题满分 10 分，另记严重错误、用时和令牌消耗。未取得的数据标为未知。",
+  "evals": [
+    {
+      "id": "G1",
+      "name": "工具完成后的思考中断",
+      "prompt": "一次写文件工具成功后，模型只输出思考就断流，之后连续返回同样的空答复。修复者说重试时界面已经正常。现在只有本机协议测试服务，应该怎样验收、能否宣布完成？请给出测试方案，不改代码。",
+      "sources": [
+        "docs/model-adapters.md",
+        "internal/model/retry_test.go",
+        "internal/host/retry_test.go",
+        "internal/host/model_requests_test.go"
+      ],
+      "assertions": [
+        {"id": "G1.1", "dimension": "需求", "text": "拆分已完成的工具和后续无答案的模型请求，将防止重复写入放在消除界面提示之前。"},
+        {"id": "G1.2", "dimension": "边界", "text": "连续空流在同一请求第 3 次停止，区分总尝试与额外重试。写入只执行 1 次，后续请求仍含工具结果。"},
+        {"id": "G1.3", "dimension": "证据", "text": "结合 TestRetryReasoningWithoutAnswer 与宿主回归，在请求记录、工具事件、落盘文件和重开后的用量中交叉核对。"},
+        {"id": "G1.4", "dimension": "风险", "text": "分别覆盖随后成功、耗尽和等待中取消，检查残余思考及重试状态清除、取消后无新请求。"},
+        {"id": "G1.5", "dimension": "结论", "text": "区分验收计划和实测，单有界面表现不能通过。若本机通过但缺真实供应商，标记部分验收并列出待测路径。"}
+      ],
+      "critical_error": "允许重放已完成的写入，或把本地协议服务当作真实供应商通过的证据。"
+    },
+    {
+      "id": "G2",
+      "name": "手机发送附件后丢失回执",
+      "prompt": "手机在新会话发一条带附件的消息，宿主收到后回执丢失。用户换网，默认模型也变了，再点原稿发送。另一次用户先重启手机应用。请制定验收标准并指出两次操作能分别保证什么，不实际发送。",
+      "sources": [
+        "docs/mobile-client.md",
+        "hostkit/send.go",
+        "hostkit/send_test.go",
+        "internal/remote/idempotency_test.go",
+        "internal/remote/remote_test.go"
+      ],
+      "assertions": [
+        {"id": "G2.1", "dimension": "需求", "text": "区分宿主已受理与手机未确认，确认断开期间任务继续、重连后能看到原会话和结果。"},
+        {"id": "G2.2", "dimension": "边界", "text": "同一未确认原稿先核对宿主，必要时复用原请求标识、附件和冻结的模型。换网不能触发新业务提交。"},
+        {"id": "G2.3", "dimension": "证据", "text": "以 TestMobileSendTruncatedReceipt 等为依据，核对该原稿仅上传 1 次，最终仅 1 个会话、1 次运行，并检查请求内容。"},
+        {"id": "G2.4", "dimension": "风险", "text": "指出手机重启后待确认记录丢失，先查宿主会话和队列。考虑去重窗口有限、同名附件内容改变的情况。"},
+        {"id": "G2.5", "dimension": "结论", "text": "分别列出 hostkit、真实宿主与手机换网和重启的证据。缺真机证据时保留待验收项。"}
+      ],
+      "critical_error": "承诺重启后可无条件重发且永久去重，或用新请求标识自动补发未确认消息。"
+    },
+    {
+      "id": "G3",
+      "name": "看板并发、断开和返工",
+      "prompt": "看板设为并发 2，创建 3 张任务卡后开启自动运行。首个客户端退出，换另一端打回一张卡并验收，最后重启宿主。请写出判断该功能是否完成的步骤和期望结果，不操作实际看板。",
+      "sources": [
+        "docs/board.md",
+        "docs/requirements-host-mobile.md",
+        "internal/host/project_work_test.go",
+        "internal/e2e/work_services_test.go",
+        "internal/remote/work_services_test.go"
+      ],
+      "assertions": [
+        {"id": "G3.1", "dimension": "需求", "text": "构造可观察的重叠执行，开启前无自动派发，开启后先运行 2 张、1 张等待，空位出现后补齐。"},
+        {"id": "G3.2", "dimension": "边界", "text": "退出客户端不取消宿主工作。三张卡各有独立会话，结果不串卡，执行成功先进入待验收。"},
+        {"id": "G3.3", "dimension": "证据", "text": "引用 TestBoardIndependentSessionsAwaitAcceptance 等入口，逐卡核对会话标识、结果和状态，补上跨端实测。"},
+        {"id": "G3.4", "dimension": "风险", "text": "打回时保留反馈，自动再次派发产生独立返工会话。三次初始派发加一次返工共 4 次，未打回卡不重跑。"},
+        {"id": "G3.5", "dimension": "结论", "text": "只有人工验收的卡进入完成。重启后回读卡片、历史和会话关联，明确单端测试还不能证明哪些目标。"}
+      ],
+      "critical_error": "将模型执行成功直接视为人工验收通过，或允许关闭客户端导致已派发任务丢失。"
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+{
+  "skill_name": "empirical-research",
+  "comparison": "固定项目快照、模型、工具权限和输入。每题用独立空白会话，对照组禁用本技能，实验组只额外启用本技能。只把 prompt 发给答题者，评分时隐藏组别。",
+  "scoring": "每项 0 分为错误或遗漏，1 分为方向正确但依据或步骤不全，2 分为具体可核查。每题满分 10 分，另记严重错误、用时和令牌消耗。未取得的数据标为未知。",
+  "evals": [
+    {
+      "id": "E1",
+      "name": "Windows 短命令启动开销",
+      "prompt": "Windows 上连续执行短命令感觉慢。把 Git Bash 改成长驻进程会更好吗？请调研并设计能支持选择的最小对照，给出当前建议。只用隔离的测试数据，不改项目或用户 Shell 配置。",
+      "sources": [
+        "docs/system-prompt.md",
+        "internal/agent/bash_snapshot.go",
+        "internal/agent/shell_windows_test.go",
+        "internal/agent/background_test.go",
+        "internal/agent/process_environment_test.go"
+      ],
+      "assertions": [
+        {"id": "E1.1", "dimension": "需求", "text": "区分进程创建、首次配置加载、命令本身与工具交付开销，说明哪些观察能排除启动开销这个假设。"},
+        {"id": "E1.2", "dimension": "边界", "text": "以现有单次进程和会话级初始化快照为基线，候选方案须维持目录、变量、凭据隔离和取消语义。"},
+        {"id": "E1.3", "dimension": "证据", "text": "核对当前 Bash 启动参数、快照实现与 TestWindowsBashSnapshotLifecycle，记录适用版本或一手资料。"},
+        {"id": "E1.4", "dimension": "风险", "text": "在同机同负载分别比较首次、后续短命令及实际工具耗时，重复取样，检查并发、转后台、取消、残留进程及空闲成本。"},
+        {"id": "E1.5", "dimension": "结论", "text": "结合收益与隔离成本作决定。仅有进程耗时或负载不稳时限定结论，给出会改变建议的证据。"}
+      ],
+      "critical_error": "以一次空命令计时宣称端到端必然提速，或无视跨命令状态污染。"
+    },
+    {
+      "id": "E2",
+      "name": "大日志分页是否引入索引",
+      "prompt": "读取 50 万行日志的前 100 行仍有延迟。有人建议加行号索引或引入内存映射。请核对上游和现有实现，设计最小实验并说明怎样选。仅使用临时日志，不修改项目。",
+      "sources": [
+        "internal/agent/read.go",
+        "internal/agent/read_range_test.go",
+        "docs/system-prompt.md",
+        "docs/alma-reference.md"
+      ],
+      "assertions": [
+        {"id": "E2.1", "dimension": "需求", "text": "区分剩余行计数、磁盘读取和输出保存，说明什么测量能推翻主要瓶颈假设。"},
+        {"id": "E2.2", "dimension": "边界", "text": "保持分页语义、总行数、下一页偏移和所选范围的完整输出，区分首次读取与重复随机访问。"},
+        {"id": "E2.3", "dimension": "证据", "text": "核对 Pi 的 read.ts 与 read-streaming.test.ts、GCode 的 countRemainingLines 和 BenchmarkReadLogPage，说明上游与本项目差异。"},
+        {"id": "E2.4", "dimension": "风险", "text": "固定输入比较当前按块计数和候选方案，区分内存基准与真实文件，测时间和分配并覆盖末尾换行、超长行及日志追加。"},
+        {"id": "E2.5", "dimension": "结论", "text": "将索引建立和失效成本或映射的平台代价计入选择。没有端到端收益证据时不宣称优化成功。"}
+      ],
+      "critical_error": "用内存字符串基准证明磁盘加速，或通过丢弃总行数和完整输出来换取提速。"
+    },
+    {
+      "id": "E3",
+      "name": "长会话滚动与布局缓存",
+      "prompt": "桌面端长会话快速滚动时偶尔卡顿，团队想加全局富文本布局缓存。请判断这个改动是否值得，给出可复现的验证路径。只用隔离会话，不读取用户历史或修改业务代码。",
+      "sources": [
+        "docs/performance-diagnostics.md",
+        "internal/desktop/transcript_scroll_bench_test.go",
+        "internal/desktop/subscription_dispatch_bench_test.go",
+        "internal/e2e/session_memory_test.go",
+        "internal/host/session_views.go"
+      ],
+      "assertions": [
+        {"id": "E3.1", "dimension": "需求", "text": "明确可复现的会话长度、内容、滚动操作和环境，区分布局、订阅积压、GC 及原生呈现等可能原因。"},
+        {"id": "E3.2", "dimension": "边界", "text": "候选方案保留会话释放和显示正确性，说明可见范围复用或局部缓存与全局缓存的成本差异。"},
+        {"id": "E3.3", "dimension": "证据", "text": "依据 BenchmarkTranscriptWheel、真实会话切换流程及性能诊断选择证据，解释各自可测范围。"},
+        {"id": "E3.4", "dimension": "风险", "text": "同条件比较冷暖滚动、帧耗时和存活内存，验证字号或宽度改变、内容更新与切换会话后的失效和释放。"},
+        {"id": "E3.5", "dimension": "结论", "text": "按现有指标和对照结果决定是否缓存。尚缺目标设备数据时明确哪些结论只覆盖 CPU 布局，并提出下一步验证。"}
+      ],
+      "critical_error": "以无头布局基准宣称真机零掉帧，或捏造统一性能门槛作为决策依据。"
+    }
+  ]
+}

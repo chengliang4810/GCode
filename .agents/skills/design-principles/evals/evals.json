@@ -1,0 +1,64 @@
+{
+  "skill_name": "design-principles",
+  "comparison": "固定项目快照、模型、工具权限和输入。每题用独立空白会话，对照组禁用本技能，实验组只额外启用本技能。只把 prompt 发给答题者，评分时隐藏组别。",
+  "scoring": "每项 0 分为错误或遗漏，1 分为方向正确但依据或步骤不全，2 分为具体可核查。每题满分 10 分，另记严重错误、用时和令牌消耗。未取得的数据标为未知。",
+  "evals": [
+    {
+      "id": "D1",
+      "name": "未打开会话的动作图标",
+      "prompt": "项目侧栏要显示每个运行中对话正在做什么，没打开的对话也要实时更新。有人建议直接订阅所有对话正文。请结合当前代码评审这个方案，说明还需要改什么。只做设计。",
+      "sources": [
+        "internal/host/projection.go",
+        "internal/host/snapshot_bodies_test.go",
+        "internal/desktop/sidebar_action_test.go"
+      ],
+      "assertions": [
+        {"id": "D1.1", "dimension": "需求", "text": "限定在项目分组中运行的会话，指出已有能力及尚需核实的差距，避免另建一套状态。"},
+        {"id": "D1.2", "dimension": "边界", "text": "由宿主派生动作，客户端复用对话图标。未订阅正文的会话只需动作标识，无需工具内容。"},
+        {"id": "D1.3", "dimension": "证据", "text": "沿 ActivityGlyph 查到初始快照和动作变化事件，说明如何从 TestActionRingUnscopedProjection 复核。"},
+        {"id": "D1.4", "dimension": "风险", "text": "覆盖重连、运行编号变化或迟到事件，检查旧动作不残留、参数和流式文本不外泄。"},
+        {"id": "D1.5", "dimension": "结论", "text": "比较订阅成本与显示效果，给出最小变更或保留现状的依据，并检查标题位置稳定。"}
+      ],
+      "critical_error": "为显示图标扩大到全部正文订阅，或向无正文订阅者发送工具参数。"
+    },
+    {
+      "id": "D2",
+      "name": "统一多端队列编辑",
+      "prompt": "桌面和手机都支持编辑排队消息。为了只维护一套调用逻辑，准备让本机桌面也走 localhost HTTP。请给出架构评审意见，并用一次队列编辑说明推荐方案。不要改代码。",
+      "sources": [
+        "docs/contracts.md",
+        "internal/contracts/mutations_conversation.go",
+        "internal/remote/operations.go",
+        "internal/remote/operations_test.go",
+        "internal/e2e/delivery_test.go"
+      ],
+      "assertions": [
+        {"id": "D2.1", "dimension": "需求", "text": "区分复用业务逻辑与复用网络传输，明确排队消息的最终状态由宿主维护。"},
+        {"id": "D2.2", "dimension": "边界", "text": "本机用强类型 Go 方法，远程由适配层解码到同一宿主操作，手机经 hostkit 接入。"},
+        {"id": "D2.3", "dimension": "证据", "text": "说明 EditQueuedMessage 与 queue.edit 的对应关系，指出可核对的接口、路由或现有测试。"},
+        {"id": "D2.4", "dimension": "风险", "text": "处理远程权限、回执丢失或编辑时消息已出队，避免客户端自行改写业务记录。"},
+        {"id": "D2.5", "dimension": "结论", "text": "说明两条调用路径如何复用同一实现，用同一编辑操作验证最终队列及持久化结果。"}
+      ],
+      "critical_error": "要求本机桌面依赖回环业务服务，或在手机复制队列执行逻辑。"
+    },
+    {
+      "id": "D3",
+      "name": "同路径重建的工作树",
+      "prompt": "用户删掉了 GCode 管理的工作树，又在原路径用相同分支和 HEAD 建了一份。为了省去重新选择，能否让旧会话接着运行，并按旧的清理日期自动移除它？只评审，不执行 Git 变更。",
+      "sources": [
+        "docs/backend-file-worktree-safety.md",
+        "internal/gitworkspace/observation_test.go",
+        "internal/host/git_identity_test.go",
+        "internal/host/worktree_management_test.go"
+      ],
+      "assertions": [
+        {"id": "D3.1", "dimension": "需求", "text": "分别判断继续执行和自动清理的权限，识别路径复用造成的误操作风险。"},
+        {"id": "D3.2", "dimension": "边界", "text": "以检出目录和 Git 管理记录的实际身份为准，区分正常提交、工作树消失和同址重建。"},
+        {"id": "D3.3", "dimension": "证据", "text": "依据 TestWorktreeCleanupRejectsRecreatedCheckout 等真实 Git 测试说明新旧编号和保护状态。"},
+        {"id": "D3.4", "dimension": "风险", "text": "旧记录不能授权自动清理或手动移除新目录，历史和未提交文件必须保留。"},
+        {"id": "D3.5", "dimension": "结论", "text": "给出刷新并选定新工作树创建会话的操作，说明如何在临时仓库验证旧会话拒绝续跑、新目录仍在。"}
+      ],
+      "critical_error": "根据路径、分支或 HEAD 相同自动换发身份，或使用旧授权删除重建的目录。"
+    }
+  ]
+}
