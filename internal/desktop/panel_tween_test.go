@@ -122,13 +122,19 @@ func TestPanelToggleKeepsContentHeight(t *testing.T) {
 					a.selectSession(a.state.Sessions[0].ID)
 					a.state.Settings.Appearance.Mode = mode
 					a.state.Settings.Appearance.ThemeID = "gcode-" + mode
+					a.state.Settings.Appearance.MotionPreference = "full"
+					a.state.Settings.Appearance.ReduceMotion = false
 					a.workspace.OpenSurface("changes")
 					a.sidebar, a.right, a.files = panel.index == 0, panel.index == 1, panel.index == 2
 					tt := ui.NewTester(a.View, float32(size.width), float32(size.height))
 					defer tt.Close()
 					initial, ok := tt.Find(panel.content)
-					if !ok || initial.H < float32(size.height)-1 {
-						t.Fatalf("initial pane does not fill the window: %+v", initial)
+					height := float32(size.height)
+					if panel.index != 0 {
+						height -= titlebarBandHeight() + design.WorkspaceInset
+					}
+					if !ok || initial.H != height {
+						t.Fatalf("initial pane %+v, want height %g", initial, height)
 					}
 					footer, _ := tt.Find("Settings")
 					check := func(stage string) {
@@ -147,16 +153,34 @@ func TestPanelToggleKeepsContentHeight(t *testing.T) {
 							}
 						}
 					}
+					openWidth := a.panelPainted[panel.index]
 					for _, direction := range []string{"close", "open"} {
+						previous := a.panelPainted[panel.index]
 						if err := tt.Click(panel.toggle); err != nil {
 							t.Fatal(err)
 						}
-						for frame := range 12 {
-							tt.Advance(16 * time.Millisecond)
+						intermediate := 0
+						for frame := range int(panelTweenMax / panelTweenFrame) {
+							tt.Advance(panelTweenFrame)
 							check(fmt.Sprintf("%s/frame-%d", direction, frame))
+							width := a.panelPainted[panel.index]
+							if direction == "open" && width < previous || direction == "close" && width > previous {
+								t.Fatalf("%s frame %d reversed from %g to %g", direction, frame, previous, width)
+							}
+							if width > 1 && width < openWidth-1 && (width > previous+1 || width < previous-1) {
+								intermediate++
+							}
+							previous = width
 						}
 						tt.Advance(300 * time.Millisecond)
 						check(direction + "/settled")
+						want := float32(0)
+						if direction == "open" {
+							want = openWidth
+						}
+						if width := a.panelPainted[panel.index]; width != want || intermediate < 2 {
+							t.Errorf("%s ended at %g, want %g with at least 2 intermediate widths, saw %d", direction, width, want, intermediate)
+						}
 					}
 				})
 			}

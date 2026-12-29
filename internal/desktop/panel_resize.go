@@ -107,6 +107,9 @@ func (a *App) endPaneDrag() {
 // cancelPaneDrag puts every pane a live drag moved back where that drag
 // started, for Escape. It reports whether any pane had a drag to cancel.
 func (a *App) cancelPaneDrag() bool {
+	if a.cancelCardDrag() {
+		return true
+	}
 	origin := a.dragOrigin
 	if !origin.known {
 		return false

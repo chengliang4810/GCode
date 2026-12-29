@@ -146,6 +146,9 @@ func (a *App) layoutPanels(viewport float32, open [3]bool, reduced bool) {
 			}
 		}
 	}
+	if a.panelAnimating(0) {
+		viewport = float32(a.panelArea(a.panelPainted[0]).W)
+	}
 	a.frameColumns = paintPanels(viewport, a.panelPainted, a.fit)
 }
 

@@ -87,10 +87,17 @@ func TestSidebarExplicitNavigationRevealsSameConversationAndDeepProject(t *testi
 	if a.expanded["project:"+target.ProjectID] || a.sidebarUI.projectsClosed {
 		t.Fatal("explicit navigation to the same conversation did not open its ancestors")
 	}
-	r, ok := tt.Find(target.Title)
-	if !ok || r.X >= a.sidebarWidth || r.Y < 0 || r.Y+r.H > 600-54 {
-		t.Fatalf("selected conversation did not scroll into the list viewport: %+v", r)
+	checkVisible := func(title string) {
+		t.Helper()
+		list, found := tt.Find("Sessions list")
+		row, ok := tt.AccessByRole(ui.RoleButton, title)
+		r := row.UnclippedBounds
+		if !found || !ok || r.X >= a.sidebarWidth || r.Y < list.Y || r.Y+r.H > list.Y+list.H {
+			t.Fatalf("selected conversation %q outside the visible list: row=%+v list=%+v", title, r, list)
+		}
 	}
+	checkVisible(target.Title)
+	captureWorkbenchAudit(t, tt, "sidebar-viewport")
 	for i := range 30 {
 		desktopExecute(t, a.service, contracts.CreateProject{ProjectCreate: &contracts.ProjectCreate{Path: t.TempDir(), Name: fmt.Sprintf("Deep project %d", i)}})
 	}
@@ -105,11 +112,7 @@ func TestSidebarExplicitNavigationRevealsSameConversationAndDeepProject(t *testi
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
-	targetRow, ok := tt.AccessByRole(ui.RoleButton, target.Title)
-	r = targetRow.Bounds
-	if !ok || r.X >= a.sidebarWidth || r.Y < 0 || r.Y+r.H > 600-54 {
-		t.Fatalf("deep project selection stayed outside viewport: %+v found=%v session=%q target=%q", r, ok, a.sessionID, target.ID)
-	}
+	checkVisible(target.Title)
 	a.expanded["project:"+deepID] = true
 	a.refreshSidebarRows()
 	tt.Frame()

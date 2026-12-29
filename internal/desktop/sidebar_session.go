@@ -28,8 +28,8 @@ var sidebarSessionMenuIcons = func() map[string]*mygo.MenuIcon {
 
 func (a *App) sessionRow(session contracts.Session, projectRow bool) {
 	type rowState struct {
-		editing, selected, inPane bool
-		failure                   string
+		editing, selected, showGrip bool
+		failure                     string
 	}
 	ui.DynamicOn(func() rowState {
 		a.sidebarUI.updates().Get()
@@ -37,18 +37,18 @@ func (a *App) sessionRow(session contracts.Session, projectRow bool) {
 		a.paneRevision().Get()
 		state := rowState{
 			editing: a.sidebarUI.renameID == session.ID, selected: a.sessionID == session.ID,
-			inPane: a.sessionInPane(session.ID),
+			showGrip: a.activeSessionSignal().Get() != "" && !a.sessionInPane(session.ID),
 		}
 		if state.editing {
 			state.failure = a.sidebarUI.renameError
 		}
 		return state
 	}, func(state rowState) {
-		a.renderSessionRow(session, projectRow, state.editing, state.selected, state.inPane, state.failure)
+		a.renderSessionRow(session, projectRow, state.editing, state.selected, state.showGrip, state.failure)
 	})
 }
 
-func (a *App) renderSessionRow(session contracts.Session, projectRow, renameActive, selected, inPane bool, failure string) {
+func (a *App) renderSessionRow(session contracts.Session, projectRow, renameActive, selected, showGrip bool, failure string) {
 	c := ui.Current()
 	settings := a.state.Settings
 	renameError := renameActive && failure != ""
@@ -74,6 +74,11 @@ func (a *App) renderSessionRow(session contracts.Session, projectRow, renameActi
 	renaming := renameActive
 
 	if !renaming {
+		if !session.ManagedExecution() && !session.Archived {
+			row.OnDrop(func(drag boardCardDrag, _ ui.Point) {
+				a.dropBoardCard(drag, session.ID)
+			})
+		}
 		doubleClick := false
 		row.ObserveInput(func(event ui.InputEvent) {
 			if event.Kind == ui.InputPointerDown && event.Button == 0 {
@@ -189,7 +194,7 @@ func (a *App) renderSessionRow(session contracts.Session, projectRow, renameActi
 				})
 			} else {
 				ui.Text(session.Title).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-				if !inPane {
+				if showGrip {
 					a.sidebarSessionGrip(session, hovered)
 				}
 				ui.DynamicOn(hovered.Get, func(in bool) { a.sidebarSessionCorner(session, in) })
@@ -252,7 +257,7 @@ func (a *App) sidebarSessionGrip(session contracts.Session, hovered *ui.Signal[b
 	grip.DragLook(designsystem.DragLift()).DragFrom(func() any {
 		return a.sidebarConversationDrag(session)
 	})
-	grip.OnDragging(func(held bool) { a.paneDragHeld(held, false) })
+	grip.OnDragging(a.paneDragHeld)
 	grip.OnDragMissed(func(ui.Point) { a.clearPaneDrop() })
 	grip.Children(func() { icon("drag-handle", design.WorkspacePaneGripSize) })
 }

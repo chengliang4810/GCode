@@ -11,14 +11,12 @@ import (
 )
 
 func (a *App) sidebarView() {
-	// The sidebar's tone: the reference's sidebar_tone, a wash over the
-	// shell glass with a hairline on its right edge, painted under the
-	// sidebar's own content (crates/ui/src/shell.rs).
 	c := ui.Current()
-	tone := design.SidebarTone(a.palette)
-	ui.Column().Label(tr("Session sidebar")).Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(tone)).Draw(func(p *ui.Painter, bounds ui.Rect) {
-		p.Fill(ui.Rect{X: bounds.X + bounds.W - 1, Y: bounds.Y, W: 1, H: bounds.H}, a.palette.Border, 0)
-	}).Children(func() {
+	sidebar := ui.Column().Label(tr("Session sidebar")).Style(style.Width(style.Fill), style.Height(style.Fill))
+	if !a.usesWorkspaceCard() {
+		sidebar.Style(style.Background(design.SidebarTone(a.palette)))
+	}
+	sidebar.Children(func() {
 		bar := c.TitleBar()
 		ui.Row().Key("sidebar-titlebar").Style(style.Dynamic(func() style.Attr {
 			title := bar.Get()
@@ -196,7 +194,7 @@ func (a *App) sidebarView() {
 					return true
 				})
 				if reveal >= 0 {
-					list.ScrollTo(reveal, 0)
+					list.ScrollTo(reveal, style.Center)
 				}
 				ui.Watch(a.sidebarUI.updates().Get, func(revision, previous uint64) {
 					if revision == previous {
@@ -276,6 +274,7 @@ func (a *App) sidebarNavigation() {
 	})).Children(func() {
 		label := tr("New conversation")
 		newConversation := controlSidebarRow(label, false).Key("sidebar-new-conversation").OnClick(a.newConversation)
+		newConversation.OnDrop(func(drag boardCardDrag, _ ui.Point) { a.dropBoardCard(drag, "") })
 		for _, shortcut := range a.state.Settings.Shortcuts {
 			if shortcut.ID == "newSession" {
 				newConversation.Description(paletteShortcut(shortcut.Keys))

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/design"
 	"gcode/internal/host"
 	"gcode/internal/storage"
 )
@@ -75,6 +76,12 @@ func TestDesktopLocalPanelToggleHeight(t *testing.T) {
 				if !found || initial.Bounds.Height < 900 {
 					t.Fatalf("%s initial pane is missing or compressed: %+v", panel.name, initial)
 				}
+				// The conversation card stops at the window inset. Its title
+				// continues to follow the sidebar through the last few pixels.
+				var titleInset float64
+				if panel.name == "sidebar" {
+					titleInset = app.waitKey("conversation-title").Bounds.X - initial.Bounds.Width
+				}
 				footer := app.waitKey("sidebar-settings")
 				for _, direction := range []struct{ name, key string }{
 					{"close", panel.closeKey}, {"open", panel.openKey},
@@ -106,14 +113,18 @@ func TestDesktopLocalPanelToggleHeight(t *testing.T) {
 						// the reveal at the adjacent column's seam instead.
 						visibleWidth := float64(0)
 						if present {
-							edge := float64(1600)
+							edge := float64(1600 - design.WorkspaceInset)
 							switch panel.name {
 							case "sidebar":
 								neighbor, ok := panelMotionNode(tree, "Conversation pane")
 								if !ok {
 									t.Fatal("conversation seam is missing")
 								}
-								edge = neighbor.Bounds.X - 1
+								title, err := tree.findKey("conversation-title")
+								if err != nil {
+									t.Fatal(err)
+								}
+								edge = min(neighbor.Bounds.X, title.Bounds.X-titleInset)
 							case "workspace":
 								neighbor, ok := panelMotionNode(tree, "Files explorer")
 								if !ok {
@@ -139,10 +150,10 @@ func TestDesktopLocalPanelToggleHeight(t *testing.T) {
 								app.capture(panel.name + "-" + direction.name + "-during")
 							}
 						}
+						// A tree request already takes a round trip and builds
+						// the next frame. Avoid sleeping through a short close.
 						if intermediate >= 2 || !headless {
 							time.Sleep(12 * time.Millisecond)
-						} else {
-							time.Sleep(4 * time.Millisecond)
 						}
 					}
 					name := panel.name + "-" + direction.name

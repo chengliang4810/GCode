@@ -65,7 +65,7 @@ func TestDesktopLocalPanelDragToClose(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			const width = 1800
+			const width = 1800 - float64(design.WorkspaceInset)
 			files := width - settings.FilesWidth
 			type divider struct {
 				name, label, openKey, seamKey string
@@ -73,7 +73,7 @@ func TestDesktopLocalPanelDragToClose(t *testing.T) {
 			}
 			panels := []divider{
 				{"sidebar", "Session sidebar", "titlebar-sidebar", "seam:chat", settings.SidebarWidth, float64(design.SidebarMin), -1},
-				{"workspace", "Tools workspace", "titlebar-right-pane", "seam:right", files - settings.RightPaneWidth, files - float64(design.RightMin), 1},
+				{"workspace", "Tools workspace", "titlebar-right-pane", "seam:right", files - settings.RightPaneWidth - float64(design.WorkspaceGap)/2, files - float64(design.RightMin+design.WorkspaceGap/2), 1},
 				{"files", "Files explorer", "titlebar-files", "seam:files", files, width - float64(design.FilesMin), 1},
 			}
 			waitSeam := func(panel divider, description string, expected float64, pressed bool) {

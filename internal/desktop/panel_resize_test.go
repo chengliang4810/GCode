@@ -224,6 +224,9 @@ func TestPanelDragWhileNeighborIsOpening(t *testing.T) {
 				t.Fatalf("missing animated neighbor for %s", test.name)
 			}
 			x, direction := pane.X, float32(1)
+			if test.index == 1 {
+				x -= design.WorkspaceGap / 2
+			}
 			if test.index == 0 {
 				x, direction = pane.X+pane.W, -1
 			}
@@ -283,7 +286,7 @@ func TestDragTakesOverOpeningPanel(t *testing.T) {
 			check := func(phase string) {
 				t.Helper()
 				got, ok := tt.Find(panel.content)
-				left, right := target.X, float32(1600)
+				left, right := target.X+design.WorkspaceGap/2, 1600-design.WorkspaceInset
 				if panel.index == 0 {
 					left, right = 0, target.X
 				}
