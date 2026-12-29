@@ -103,6 +103,7 @@ func (v *fileVersions) mutateFile(ctx context.Context, cwd, path string, write *
 		return model.ToolOutput{}, err
 	}
 	var updated string
+	var count int
 	var hunks []map[string]any
 	if write != nil {
 		updated = *write
@@ -111,7 +112,7 @@ func (v *fileVersions) mutateFile(ctx context.Context, cwd, path string, write *
 		if info == nil {
 			return model.ToolOutput{}, fmt.Errorf("%s: %w", path, os.ErrNotExist)
 		}
-		updated, hunks, err = applyTextEdits(ctx, original, edits)
+		updated, hunks, count, err = applyTextEdits(ctx, original, edits)
 		if err != nil {
 			return model.ToolOutput{}, err
 		}
@@ -132,7 +133,7 @@ func (v *fileVersions) mutateFile(ctx context.Context, cwd, path string, write *
 	}
 	message := "Wrote " + target
 	if write == nil {
-		message = fmt.Sprintf("Edited %s (%d replacements)", target, len(edits))
+		message = fmt.Sprintf("Edited %s (%d replacements)", target, count)
 	}
 	if hunks == nil {
 		hunks = []map[string]any{}

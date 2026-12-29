@@ -19,16 +19,18 @@ import (
 type editTool struct{ versions *fileVersions }
 
 type textEdit struct {
-	OldText string  `json:"oldText"`
-	NewText *string `json:"newText"`
+	OldText    string  `json:"oldText"`
+	NewText    *string `json:"newText"`
+	ReplaceAll bool    `json:"replace_all"`
 }
 
 func (editTool) Definition() model.Tool {
 	edit := objectSchema(map[string]any{
-		"oldText": map[string]any{"type": "string", "minLength": 1},
-		"newText": map[string]any{"type": "string"},
+		"oldText":     map[string]any{"type": "string", "minLength": 1},
+		"newText":     map[string]any{"type": "string"},
+		"replace_all": map[string]any{"type": "boolean", "description": "Replace every non-overlapping exact match. Default: false."},
 	}, "oldText", "newText")
-	return toolDefinition("edit", "Replace unique, non-overlapping text blocks in the original workspace file.", map[string]any{
+	return toolDefinition("edit", "Replace non-overlapping text blocks in the original workspace file.", map[string]any{
 		"path":  map[string]any{"type": "string", "minLength": 1},
 		"edits": map[string]any{"type": "array", "items": edit, "minItems": 1},
 	}, "path", "edits")
@@ -91,60 +93,68 @@ func fuzzyText(text string) string {
 type textReplacement struct {
 	index, start, end int
 	insert            string
+	repeat            string
 }
 
-func applyTextEdits(ctx context.Context, original string, edits []textEdit) (string, []map[string]any, error) {
+func applyTextEdits(ctx context.Context, original string, edits []textEdit) (string, []map[string]any, int, error) {
 	const bom = "\ufeff"
 	source := strings.TrimPrefix(original, bom)
 	normalized := lineFeeds(source)
-	fuzzy := fuzzyText(normalized)
+	var fuzzy string
 	matches := make([]textReplacement, 0, len(edits))
 	for i, op := range edits {
 		if err := ctx.Err(); err != nil {
-			return "", nil, err
+			return "", nil, 0, err
 		}
 		target := lineFeeds(op.OldText)
+		start := strings.Index(normalized, target)
+		if op.ReplaceAll {
+			if start < 0 || target == "" {
+				return "", nil, 0, fmt.Errorf("edits[%d] did not match exactly; read the file again", i)
+			}
+			matches = append(matches, textReplacement{i, start, start + len(target), lineFeeds(*op.NewText), target})
+			continue
+		}
+		if fuzzy == "" {
+			fuzzy = fuzzyText(normalized)
+		}
 		key := fuzzyText(target)
 		if key != "" && strings.Count(fuzzy, key) > 1 {
-			return "", nil, fmt.Errorf("edits[%d] matches more than once; include unique context", i)
+			return "", nil, 0, fmt.Errorf("edits[%d] matches more than once; include unique context", i)
 		}
-		start := strings.Index(normalized, target)
 		end := start + len(target)
 		if start >= 0 {
 			if strings.Contains(normalized[start+1:], target) {
-				return "", nil, fmt.Errorf("edits[%d] must match a unique block", i)
+				return "", nil, 0, fmt.Errorf("edits[%d] must match a unique block", i)
 			}
 		} else {
 			at := strings.Index(fuzzy, key)
 			if key == "" || at < 0 {
-				return "", nil, fmt.Errorf("edits[%d] did not match; read the file again", i)
+				return "", nil, 0, fmt.Errorf("edits[%d] did not match; read the file again", i)
 			}
 			if strings.Contains(fuzzy[at+1:], key) {
-				return "", nil, fmt.Errorf("edits[%d] must match a unique block", i)
+				return "", nil, 0, fmt.Errorf("edits[%d] must match a unique block", i)
 			}
 			start = fuzzyOffset(normalized, fuzzy, at)
 			end = fuzzyOffset(normalized, fuzzy, at+len(key))
 			if start < 0 || end <= start || fuzzyText(normalized[start:end]) != key {
-				return "", nil, fmt.Errorf("edits[%d] has no exact source boundaries; include more context", i)
+				return "", nil, 0, fmt.Errorf("edits[%d] has no exact source boundaries; include more context", i)
 			}
 		}
-		matches = append(matches, textReplacement{i, start, end, lineFeeds(*op.NewText)})
+		matches = append(matches, textReplacement{i, start, end, lineFeeds(*op.NewText), ""})
 	}
 	slices.SortFunc(matches, func(a, b textReplacement) int { return cmp.Compare(a.start, b.start) })
-	for i := 1; i < len(matches); i++ {
-		if matches[i].start < matches[i-1].end {
-			return "", nil, fmt.Errorf("edits[%d] and edits[%d] overlap", matches[i-1].index, matches[i].index)
-		}
+	updated, hunks, count, err := spliceFile(ctx, source, normalized, matches)
+	if err != nil {
+		return "", nil, 0, err
 	}
-	rawEdits(source, matches)
-	updated, hunks := spliceFile(source, matches)
 	if updated == source {
-		return "", nil, errors.New("edits would not change the file")
+		return "", nil, 0, errors.New("edits would not change the file")
 	}
 	if strings.HasPrefix(original, bom) {
 		updated = bom + updated
 	}
-	return updated, hunks, nil
+	return updated, hunks, count, nil
 }
 
 // Map only match boundaries back to the original bytes. A compatibility
@@ -182,50 +192,60 @@ func lineEnd(text string, position int) int {
 	return len(text)
 }
 
-func rawEdits(original string, edits []textReplacement) {
-	if !strings.ContainsRune(original, '\r') {
-		return
+// Keep only one pending occurrence per edit, even for a dense replace_all.
+func nextReplacement(source string, edits []textReplacement) []textReplacement {
+	op := edits[0]
+	if op.repeat == "" {
+		return edits[1:]
 	}
-	// Only CRLF changes byte offsets during newline normalization.
-	shift, next := 0, strings.Index(original, "\r\n")
-	toRaw := func(at int) int {
+	offset := strings.Index(source[op.end:], op.repeat)
+	if offset < 0 {
+		return edits[1:]
+	}
+	op.start = op.end + offset
+	op.end = op.start + len(op.repeat)
+	i := 0
+	for i+1 < len(edits) && edits[i+1].start < op.start {
+		edits[i] = edits[i+1]
+		i++
+	}
+	edits[i] = op
+	return edits
+}
+
+// Only CRLF changes byte offsets. Consume normalized positions in order.
+func rawEditOffsets(source string) func(int) int {
+	shift, next := 0, strings.Index(source, "\r\n")
+	return func(at int) int {
 		for next >= 0 && next < at+shift {
 			shift++
 			from := next + 2
-			next = strings.Index(original[from:], "\r\n")
+			next = strings.Index(source[from:], "\r\n")
 			if next >= 0 {
 				next += from
 			}
 		}
 		return at + shift
 	}
-	for i, op := range edits {
-		op.start, op.end = toRaw(op.start), toRaw(op.end)
-		newline := lineEnd(original, op.start) - 1
-		if original[newline] != '\n' {
-			newline = strings.LastIndexByte(original[:op.start], '\n')
-		}
-		if newline < 0 {
-			op.insert = strings.ReplaceAll(op.insert, "\n", "\r")
-		} else if newline > 0 && original[newline-1] == '\r' {
-			op.insert = strings.ReplaceAll(op.insert, "\n", "\r\n")
-		}
-		edits[i] = op
-	}
 }
 
-func spliceFile(source string, edits []textReplacement) (string, []map[string]any) {
+func spliceFile(ctx context.Context, source, normalized string, edits []textReplacement) (string, []map[string]any, int, error) {
+	toRaw := rawEditOffsets(source)
+	hasCR := strings.ContainsRune(source, '\r')
+	lastLF := strings.LastIndexByte(source, '\n')
 	var output strings.Builder
 	var patch []map[string]any
 	oldLine, newLine, at := 1, 1, 0
+	count, previous, previousEnd := 0, 0, 0
 	for len(edits) > 0 {
-		start := strings.LastIndexByte(source[:edits[0].start], '\n') + 1
+		first := toRaw(edits[0].start)
+		start := strings.LastIndexByte(source[:first], '\n') + 1
 		skipped := source[at:start]
 		output.WriteString(skipped)
-		count := strings.Count(skipped, "\n")
-		oldLine += count
-		newLine += count
-		pos, end := start, edits[0].start+1
+		lines := strings.Count(skipped, "\n")
+		oldLine += lines
+		newLine += lines
+		pos, end := start, lineEnd(source, first)
 		var block strings.Builder
 		push := func(text string) {
 			if strings.HasPrefix(text, "\n") && strings.HasSuffix(block.String(), "\r") {
@@ -233,24 +253,57 @@ func spliceFile(source string, edits []textReplacement) (string, []map[string]an
 			}
 			block.WriteString(text)
 		}
-		for len(edits) > 0 && edits[0].start < end {
+		for len(edits) > 0 {
+			if err := ctx.Err(); err != nil {
+				return "", nil, 0, err
+			}
 			op := edits[0]
-			edits = edits[1:]
-			push(source[pos:op.start])
-			push(op.insert)
-			pos = op.end
-			end = lineEnd(source, pos)
+			if op.start < previousEnd {
+				return "", nil, 0, fmt.Errorf("edits[%d] and edits[%d] overlap", previous, op.index)
+			}
+			from := toRaw(op.start)
+			if from >= end {
+				break
+			}
+			previous, previousEnd = op.index, op.end
+			edits = nextReplacement(normalized, edits)
+			push(source[pos:from])
+			insert := op.insert
+			if hasCR && strings.Contains(insert, "\n") {
+				newline := end - 1
+				if source[newline] != '\n' {
+					newline = lastLF
+				}
+				if newline < 0 {
+					insert = strings.ReplaceAll(insert, "\n", "\r")
+				} else if newline > 0 && source[newline-1] == '\r' {
+					insert = strings.ReplaceAll(insert, "\n", "\r\n")
+				}
+			}
+			if len(insert) > fileMutationLimit-output.Len()-block.Len() {
+				return "", nil, 0, errors.New("output exceeds the 32 MiB file edit limit")
+			}
+			push(insert)
+			pos = toRaw(op.end)
+			if pos >= end {
+				end = lineEnd(source, pos)
+			}
+			count++
 		}
 		push(source[pos:end])
 		old, newBlock := source[start:end], block.String()
-		patch = appendHunk(patch, old, newBlock, oldLine, newLine)
+		if len(patch) < maxToolLines {
+			patch = appendHunk(patch, old, newBlock, oldLine, newLine)
+		} else {
+			patch[len(patch)-1]["truncated"] = true
+		}
 		output.WriteString(newBlock)
 		oldLine += strings.Count(old, "\n")
 		newLine += strings.Count(newBlock, "\n")
 		at = end
 	}
 	output.WriteString(source[at:])
-	return output.String(), patch
+	return output.String(), patch, count, nil
 }
 
 func appendHunk(hunks []map[string]any, before, after string, oldLine, newLine int) []map[string]any {

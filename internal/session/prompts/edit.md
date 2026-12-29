@@ -1,3 +1,3 @@
 - edit: Make precise file edits with exact text replacement, including multiple disjoint edits in one call
 - Use read on the relevant lines before editing. Batch changes to one file in a single call.
-- Each edits[].oldText must exactly and uniquely match the original file. Keep matches short and non-overlapping; merge nearby changes without including large unchanged regions.
+- Match each oldText uniquely in the original file, or set replace_all: true on that edit for all exact matches. Keep matches short and non-overlapping. Merge nearby changes.

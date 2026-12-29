@@ -12,7 +12,7 @@
 | `grep` | 必填正则 `pattern`，`path` 可指定文件或目录，默认工作目录。`output_mode` 默认 `files_with_matches`，可选 `content`（行号和匹配内容，`context` 指定上下文行数）或 `count`（每个文件的匹配行数）。可用 `glob`、`type` 限定文件，用 `-i` 忽略大小写、`multiline` 跨行匹配。 |
 | `glob` | 必填路径模式 `pattern`，如 `**/*.go`，可用 `path` 指定搜索目录，也可单独传绝对模式。仅列文件，按修改时间从新到旧返回。 |
 | `write` | 使用 `path`、`content` 创建或覆盖文件，补齐父目录。覆盖已有文件前须用 `read` 完整读取，可分多次读完同一版本的全部行。 |
-| `edit` | 先用 `read` 读取相关片段。使用 `path`、非空 `edits` 数组。每项含 `oldText`、`newText`。针对同一原文先精确匹配，必要时规范化匹配。任一项缺失、匹配多处或与其他项重叠时整批失败。 |
+| `edit` | 先用 `read` 读取相关片段。传入 `path` 和非空 `edits` 数组，每项含 `oldText`、`newText`。默认先精确匹配，必要时规范化匹配，结果必须唯一。单项设置 `replace_all: true` 时替换全部互不重叠的精确匹配。各项都基于同一份原文，任一项无匹配或与其他项重叠时整批失败。 |
 | `shell` | 必填 `command`，可选 `description`、按秒计的 `timeout`、`run_in_background`。每次调用创建独立进程。[后台任务](subagents.md)完成后自动通知主对话。 |
 
 每个会话和子代理独立记录读取的文件版本。`edit` 和 `write` 在写入前检查磁盘内容。版本变化时拒绝写入，须重新读取后再修改。写入成功后只更新当前会话的版本记录。

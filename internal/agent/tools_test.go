@@ -369,7 +369,7 @@ func TestShellCancellationProfilesAndOutput(t *testing.T) {
 
 func TestEditRejectsPartialCompatibilityExpansion(t *testing.T) {
 	replacement := "x"
-	if _, _, err := applyTextEdits(t.Context(), "Ａ ﬁ", []textEdit{{OldText: "f", NewText: &replacement}}); err == nil {
+	if _, _, _, err := applyTextEdits(t.Context(), "Ａ ﬁ", []textEdit{{OldText: "f", NewText: &replacement}}); err == nil {
 		t.Fatal("partial ligature silently rewritten")
 	}
 }
