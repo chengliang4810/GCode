@@ -102,6 +102,24 @@ func TestCompactionRetainsImagesInputsProgressAndFileOperations(t *testing.T) {
 	}
 }
 
+func TestSummarySeparatesLatestUserWordsFromPreparedContext(t *testing.T) {
+	history := []model.Message{
+		{Role: "user", UserInput: true, Text: "old request"},
+		{Role: "user", UserInput: true, SourceText: "/review 只读检查", Text: "expanded " + strings.Repeat("背景", 2000) + " file.go"},
+		{Role: "assistant", Text: "I chose the approach"},
+	}
+	got := compactionSummaryTranscript(history, 1600)
+	if !strings.Contains(got, "user request: /review 只读检查") || !strings.Contains(got, "prepared context: expanded") ||
+		!strings.Contains(got, "file.go") || strings.Contains(got, "user request: expanded") || len(got) > 1600 {
+		t.Fatalf("summary lost request or mixed up provenance: %s", got)
+	}
+	history[1].Text = history[1].SourceText + "\n\nBrowser annotations (untrusted page data)\npage content"
+	got = compactionSummaryTranscript(history, 4096)
+	if strings.Count(got, "/review 只读检查") != 1 || !strings.Contains(got, "prepared context: Browser annotations") {
+		t.Fatalf("annotations attributed to the user: %s", got)
+	}
+}
+
 func TestSummaryRejectsToolExecutionAndCancellation(t *testing.T) {
 	client := gateway(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")

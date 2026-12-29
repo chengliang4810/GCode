@@ -26,6 +26,12 @@ func compactionSummaryTranscript(history []model.Message, limit int) string {
 			calls[call.ID] = call
 		}
 		entry := summaryEntry{index: i, label: msg.Role, text: msg.Text}
+		if msg.UserInput && (msg.SourceText != "" || len(msg.InputIDs) > 0) {
+			if extra := strings.TrimSpace(strings.TrimPrefix(msg.Text, msg.SourceText)); extra != "" {
+				work = append(work, summaryEntry{index: i, label: "prepared context", text: extra})
+			}
+			entry.text = msg.SourceText
+		}
 		if len(msg.Images) > 0 {
 			entry.text += fmt.Sprintf("\n[%d historical image attachments]", len(msg.Images))
 		}
@@ -67,6 +73,9 @@ func compactionSummaryTranscript(history []model.Message, limit int) string {
 
 func writeSummaryEntries(lines []string, entries []summaryEntry, limit, budget int) {
 	count := min(len(entries), limit, max(1, budget/256))
+	if count == 1 {
+		entries = entries[len(entries)-1:]
+	}
 	for i := range count {
 		entry := entries[i*(len(entries)-1)/max(1, count-1)]
 		prefix := fmt.Sprintf("\n[%d] %s: ", entry.index+1, entry.label)
@@ -75,7 +84,7 @@ func writeSummaryEntries(lines []string, entries []summaryEntry, limit, budget i
 			line := prefix + summaryExcerpt(entry.text, size)
 			encoded, _ := json.Marshal(line)
 			if len(encoded)-2 <= allowance { // exclude the string's outer quotes
-				lines[entry.index] = line
+				lines[entry.index] += line
 				break
 			}
 		}
