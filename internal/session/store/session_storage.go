@@ -247,7 +247,7 @@ func (e *Repository) Commit(required ...string) (resultErr error) {
 			return errors.New("reopen the storage directory after an incomplete index sync")
 		}
 	}
-	records := maps.Clone(e.Records)
+	records := make(map[string]string, len(e.state.Sessions))
 	outputRefs := maps.Clone(e.OutputRefs)
 	if outputRefs == nil {
 		outputRefs = make(map[string][]string)
@@ -258,9 +258,6 @@ func (e *Repository) Commit(required ...string) (resultErr error) {
 	}
 	imageCandidates := make(map[RootImage]struct{})
 	dirty := e.Dirty
-	if records == nil {
-		records = map[string]string{}
-	}
 	type pendingRecord struct {
 		rootID, sessionID, name string
 	}
@@ -277,6 +274,11 @@ func (e *Repository) Commit(required ...string) (resultErr error) {
 		e.collectSessionImages(unreferencedImages(e.Images, imageCandidates))
 	}()
 	for i, session := range e.state.Sessions {
+		// Keep the committed cursor for unloaded, unchanged or unavailable sessions.
+		previous, exists := e.Records[session.ID]
+		if exists {
+			records[session.ID] = previous
+		}
 		if !e.Transcripts.Loaded(session.ID) {
 			continue
 		}
@@ -314,7 +316,6 @@ func (e *Repository) Commit(required ...string) (resultErr error) {
 				disk.Queue = append(disk.Queue, queued)
 			}
 		}
-		previous := records[session.ID]
 		var record string
 		refs := images[session.ID]
 		refs.RootID = session.StorageRootID
@@ -350,15 +351,15 @@ func (e *Repository) Commit(required ...string) (resultErr error) {
 	snapshot := contracts.Snapshot{
 		Terminals: slices.DeleteFunc(slices.Clone(e.state.Terminals), func(terminal contracts.Terminal) bool { return terminal.SessionID != "" }),
 	}
-	for sessionID := range records {
-		if e.state.SessionIndex(sessionID) < 0 {
-			delete(records, sessionID)
-			delete(outputRefs, sessionID)
-			if _, queued := e.PendingCleanup[sessionID]; queued {
-				delete(images, sessionID)
-			} else {
-				updateSessionImageRefs(images, sessionID, ImageRefs{}, imageCandidates)
-			}
+	for sessionID := range e.Records {
+		if _, retained := records[sessionID]; retained {
+			continue
+		}
+		delete(outputRefs, sessionID)
+		if _, queued := e.PendingCleanup[sessionID]; queued {
+			delete(images, sessionID)
+		} else {
+			updateSessionImageRefs(images, sessionID, ImageRefs{}, imageCandidates)
 		}
 	}
 	if err := e.PersistStandaloneTerminals(&snapshot); err != nil {
