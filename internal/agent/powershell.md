@@ -1,1 +1,1 @@
-Host: %s. Shell: %s (fresh, non-interactive, no profile). Use PowerShell syntax and $env:NAME. Quote paths and use -LiteralPath. Use semicolons or newlines, not Bash operators. Check $LASTEXITCODE after native commands.
+Each command runs in a fresh non-interactive process without a profile. Use PowerShell syntax and $env:NAME. Quote paths and use -LiteralPath. Use semicolons or newlines, not Bash operators. Check $LASTEXITCODE after native commands.

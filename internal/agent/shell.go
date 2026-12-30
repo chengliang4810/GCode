@@ -82,19 +82,14 @@ func chooseWindowsShell(candidates ...ShellRuntime) ShellRuntime {
 	return ShellRuntime{Name: "unavailable"}
 }
 
-func EnvironmentInstructions(shell string) string {
+func ShellInstructions(shell string) string {
 	switch shell {
 	case "pwsh", "powershell":
-		if shell == "pwsh" {
-			shell = "pwsh (PowerShell 7)"
-		} else {
-			shell = "powershell (Windows PowerShell)"
-		}
-		return fmt.Sprintf(strings.TrimSpace(powershellGuidance), runtime.GOOS, shell)
+		return strings.TrimSpace(powershellGuidance)
 	case "unavailable":
 		return "Shell unavailable. Use the dedicated file and search tools."
 	}
-	return fmt.Sprintf(strings.TrimSpace(shellGuidance), runtime.GOOS, shell)
+	return strings.TrimSpace(shellGuidance)
 }
 
 func newShellCommand(ctx context.Context, cwd string, shell ShellRuntime, command string, env map[string]string) (*exec.Cmd, error) {

@@ -81,7 +81,7 @@ func TestDesktopLocalGoalTodoStack(t *testing.T) {
 						t.Error("resume lost the saved objective")
 					}
 					args, _ := json.Marshal(map[string]any{"plan": items})
-					fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"goal-todo-%d\",\"function\":{\"name\":\"update_plan\",\"arguments\":%s}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n", n, strconv.Quote(string(args)))
+					fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"goal-todo-%d\",\"function\":{\"name\":\"update_plan\",\"arguments\":%s}}]},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":20,\"completion_tokens\":4,\"total_tokens\":24}}\n\ndata: [DONE]\n\n", n, strconv.Quote(string(args)))
 					return
 				}
 				fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"GOAL_WORK_READY\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
@@ -103,7 +103,6 @@ func TestDesktopLocalGoalTodoStack(t *testing.T) {
 			app.act("input", "setValue", "/goal")
 			app.act("send", "press", "")
 			app.act("goal-editor-input:"+sessionID, "setValue", "Original native goal")
-			app.act("goal-editor-budget:"+sessionID, "setValue", "4500")
 			app.capture("create-goal")
 			app.act("goal-editor-save:"+sessionID, "press", "")
 			app.await("first tool action completed", func() error {
@@ -216,7 +215,6 @@ func TestDesktopLocalGoalTodoStack(t *testing.T) {
 			app.act("goal-editor-reload:"+sessionID, "press", "")
 			editorValue("Original native goal")
 			app.act("goal-editor-input:"+sessionID, "setValue", "Edited native goal")
-			app.act("goal-editor-budget:"+sessionID, "setValue", "5000")
 			app.capture("goal-editor")
 			app.act("goal-editor-save:"+sessionID, "press", "")
 			app.await("real core saves the goal edit", func() error {
@@ -225,7 +223,7 @@ func TestDesktopLocalGoalTodoStack(t *testing.T) {
 					return err
 				}
 				for _, session := range state.Sessions {
-					if session.ID == sessionID && session.Goal != nil && session.Goal.Objective == "Edited native goal" && session.Goal.Revision > 1 && session.Goal.TokenBudget != nil && *session.Goal.TokenBudget == 5000 {
+					if session.ID == sessionID && session.Goal != nil && session.Goal.Objective == "Edited native goal" && session.Goal.Revision > 1 {
 						return nil
 					}
 				}
@@ -301,8 +299,11 @@ func TestDesktopLocalGoalTodoStack(t *testing.T) {
 				}
 				for _, session := range state.Sessions {
 					if session.ID == sessionID && session.Goal != nil && session.Goal.Status == contracts.GoalComplete && session.Status == contracts.Idle {
-						if session.Goal.ID != pausedGoalID || session.Goal.Revision < 3 || session.Goal.TokenBudget == nil || *session.Goal.TokenBudget != 5000 {
+						if session.Goal.ID != pausedGoalID || session.Goal.Revision < 3 || session.Goal.Objective != "Edited native goal" {
 							return fmt.Errorf("resume did not isolate execution while retaining the saved revision")
+						}
+						if session.Goal.TokensUsed < 48 {
+							return fmt.Errorf("goal usage across pause and resume was not retained: %d", session.Goal.TokensUsed)
 						}
 						return nil
 					}
@@ -337,78 +338,6 @@ func TestDesktopLocalGoalTodoStack(t *testing.T) {
 			})
 		})
 	}
-}
-
-func TestDesktopLocalGoalBudget(t *testing.T) {
-	binary, artifacts := testPaths(t)
-	var calls atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var request json.RawMessage
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-			t.Error(err)
-			return
-		}
-		if calls.Add(1) > 7 {
-			http.Error(w, "unexpected continuation", http.StatusBadRequest)
-			return
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		switch {
-		case strings.Contains(string(request), "confirmed-budget"):
-			fmt.Fprint(w, `data: {"choices":[{"delta":{"content":"Checked the build."},"finish_reason":"stop"}]}`)
-		case strings.Contains(string(request), "Verify the final build"):
-			fmt.Fprint(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"confirmed-budget","function":{"name":"update_goal","arguments":"{\"status\":\"complete\"}"}}]},"finish_reason":"tool_calls"}]}`)
-		default:
-			fmt.Fprint(w, `data: {"choices":[{"delta":{"content":"First review complete."},"finish_reason":"stop"}],"usage":{"prompt_tokens":20,"completion_tokens":4,"total_tokens":24}}`)
-		}
-		fmt.Fprint(w, "\n\ndata: [DONE]\n\n")
-	}))
-	defer server.Close()
-	data := filepath.Join(artifacts, "data")
-	sessionID := createGoalConversation(t, data, server.URL)
-	app := startAppReady(t, binary, artifacts, "budget", data, "back-to-conversations", "--local", "--language", "zh-CN", "--appearance", "light", "--width", "900", "--height", "600")
-	app.act("back-to-conversations", "press", "")
-	app.act("sidebar-session:"+sessionID, "press", "")
-	wait := func(status contracts.GoalStatus) *contracts.SessionGoal {
-		t.Helper()
-		var goal *contracts.SessionGoal
-		app.await("saved goal status "+string(status), func() error {
-			state, err := readCommittedSnapshot(data)
-			if err != nil {
-				return err
-			}
-			for _, session := range state.Sessions {
-				if session.ID == sessionID && session.Status == contracts.Idle && session.Goal != nil && session.Goal.Status == status {
-					goal = session.Goal
-					return nil
-				}
-			}
-			return fmt.Errorf("goal has not settled")
-		})
-		return goal
-	}
-	app.act("input", "setValue", "/goal")
-	app.act("send", "press", "")
-	app.act("goal-editor-input:"+sessionID, "setValue", "Review the build")
-	app.act("goal-editor-budget:"+sessionID, "setValue", "10")
-	app.act("goal-editor-save:"+sessionID, "press", "")
-	limited := wait(contracts.GoalBudgetLimited)
-	if limited.TokensUsed < 24 || limited.TokenBudget == nil || *limited.TokenBudget != 10 {
-		t.Fatalf("usage not recorded: %+v", limited)
-	}
-	app.waitKey("goal-usage:" + sessionID)
-	app.capture("limited")
-	requests := calls.Load()
-	app.act("goal-edit:"+sessionID, "press", "")
-	app.act("goal-editor-input:"+sessionID, "setValue", "Verify the final build")
-	app.act("goal-editor-budget:"+sessionID, "setValue", "")
-	app.capture("increase-budget")
-	app.act("goal-editor-save:"+sessionID, "press", "")
-	complete := wait(contracts.GoalComplete)
-	if complete.ID != limited.ID || complete.Objective != "Verify the final build" || complete.TokenBudget != nil || calls.Load() <= requests {
-		t.Fatalf("unexpected completed goal: %+v", complete)
-	}
-	app.capture("complete")
 }
 
 func createGoalConversation(t *testing.T, data, baseURL string) string {

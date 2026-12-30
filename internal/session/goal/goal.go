@@ -13,11 +13,10 @@ import (
 )
 
 func New(id string, input contracts.GoalInput, now time.Time) *contracts.SessionGoal {
-	g := &contracts.SessionGoal{
-		ID: id, Objective: strings.TrimSpace(input.Objective), TokenBudget: input.TokenBudget, Revision: 1,
+	return &contracts.SessionGoal{
+		ID: id, Objective: strings.TrimSpace(input.Objective), Revision: 1,
 		Status: contracts.GoalActive, CreatedAt: now, UpdatedAt: now, LastSeenAt: now,
 	}
-	return g.Clone()
 }
 
 func Settle(g *contracts.SessionGoal, now time.Time) {
@@ -34,10 +33,6 @@ func SetStatus(g *contracts.SessionGoal, status contracts.GoalStatus, reason str
 	g.Revision++
 }
 
-func Spent(g *contracts.SessionGoal) bool {
-	return g.TokenBudget != nil && g.TokensUsed >= *g.TokenBudget
-}
-
 func Account(g *contracts.SessionGoal, usage model.Usage, now time.Time) {
 	if !g.Running() {
 		return
@@ -49,40 +44,21 @@ func Account(g *contracts.SessionGoal, usage model.Usage, now time.Time) {
 		g.TokensUsed += min(int64(max(n, 0)), math.MaxInt64-g.TokensUsed)
 	}
 	g.LastSeenAt = now
-	if Spent(g) {
-		SetStatus(g, contracts.GoalBudgetLimited, "Token budget reached.", now)
-	}
 }
-
-//go:embed remaining.md
-var remainingBudget string
 
 //go:embed active.md
 var activeGoal string
 
-//go:embed budget.md
-var budgetGoal string
-
 func Instructions(g *contracts.SessionGoal) string {
-	if g == nil {
+	if !g.Running() {
 		return ""
 	}
-	switch g.Status {
-	case contracts.GoalActive:
-		objective, _ := json.Marshal(g.Objective)
-		text := fmt.Sprintf(strings.TrimSpace(activeGoal), objective)
-		if g.TokenBudget != nil {
-			text += "\n" + fmt.Sprintf(strings.TrimSpace(remainingBudget), *g.TokenBudget, max(0, *g.TokenBudget-g.TokensUsed))
-		}
-		return text
-	case contracts.GoalBudgetLimited:
-		return fmt.Sprintf(strings.TrimSpace(budgetGoal), g.TokensUsed)
-	}
-	return ""
+	objective, _ := json.Marshal(g.Objective)
+	return fmt.Sprintf(strings.TrimSpace(activeGoal), objective)
 }
 
-func Result(threadID string, g *contracts.SessionGoal, report bool, now time.Time) (model.ToolOutput, error) {
-	result := map[string]any{"goal": nil, "remainingTokens": nil, "completionBudgetReport": nil}
+func Result(threadID string, g *contracts.SessionGoal, now time.Time) (model.ToolOutput, error) {
+	result := map[string]any{"goal": nil}
 	if g != nil {
 		snapshot := g.Clone()
 		Settle(snapshot, now)
@@ -90,13 +66,6 @@ func Result(threadID string, g *contracts.SessionGoal, report bool, now time.Tim
 			"threadId": threadID, "objective": g.Objective, "status": g.Status,
 			"tokensUsed": g.TokensUsed, "timeUsedSeconds": snapshot.TimeUsedMS / 1000,
 			"createdAt": g.CreatedAt.Unix(), "updatedAt": g.UpdatedAt.Unix(),
-		}
-		if g.TokenBudget != nil {
-			value["tokenBudget"] = *g.TokenBudget
-			result["remainingTokens"] = max(0, *g.TokenBudget-g.TokensUsed)
-		}
-		if report && g.Status == contracts.GoalComplete && (g.TokenBudget != nil || snapshot.TimeUsedMS >= 1000) {
-			result["completionBudgetReport"] = "Report final usage from the goal fields, including the token budget if set and elapsed time if positive."
 		}
 		result["goal"] = value
 	}

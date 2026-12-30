@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"strconv"
 	"strings"
 	"time"
 
@@ -13,22 +12,21 @@ import (
 )
 
 type goalEditorState struct {
-	open                    *ui.Signal[bool]
-	failure                 *ui.Signal[string]
-	goalID                  string
-	revision                uint64
-	original, initialBudget string
-	draft, budget           string
+	open     *ui.Signal[bool]
+	failure  *ui.Signal[string]
+	goalID   string
+	revision uint64
+	original string
+	draft    string
 }
 
 func (state *goalEditorState) changed() bool {
-	return strings.TrimSpace(state.draft) != state.original || strings.TrimSpace(state.budget) != state.initialBudget
+	return strings.TrimSpace(state.draft) != state.original
 }
 
 func (state *goalEditorState) clearDraft() {
 	state.goalID, state.revision = "", 0
-	state.original, state.initialBudget = "", ""
-	state.draft, state.budget = "", ""
+	state.original, state.draft = "", ""
 	state.failure.Set("")
 }
 
@@ -38,10 +36,7 @@ func (state *goalEditorState) load(goal *contracts.SessionGoal) {
 		return
 	}
 	state.goalID, state.revision, state.original = goal.ID, goal.Revision, goal.Objective
-	if goal.TokenBudget != nil {
-		state.initialBudget = strconv.FormatInt(*goal.TokenBudget, 10)
-	}
-	state.draft, state.budget = state.original, state.initialBudget
+	state.draft = state.original
 }
 
 func (a *App) sessionGoal(sessionID string) *contracts.SessionGoal {
@@ -77,17 +72,12 @@ func (a *App) saveGoalEditor(sessionID string, state *goalEditorState) {
 	if !state.changed() || a.goalActions[sessionID] {
 		return
 	}
-	limit, valid := contracts.ParseGoalBudget(state.budget)
-	if !valid {
-		state.failure.Set(a.t("Enter a positive token budget or leave it blank."))
-		return
-	}
-	input := contracts.GoalInput{Objective: strings.TrimSpace(state.draft), TokenBudget: limit}
+	input := contracts.GoalInput{Objective: strings.TrimSpace(state.draft)}
 	if err := input.Validate(); err != nil {
 		state.failure.Set(a.t("The goal must contain 1 to 4000 characters."))
 		return
 	}
-	if (state.goalID == "" || a.sessionGoal(sessionID).ResumesOnEdit(limit)) && !a.state.HasSessionModel(sessionID) {
+	if (state.goalID == "" || a.sessionGoal(sessionID).ResumesOnEdit()) && !a.state.HasSessionModel(sessionID) {
 		return
 	}
 	state.failure.Set("")
@@ -95,7 +85,7 @@ func (a *App) saveGoalEditor(sessionID string, state *goalEditorState) {
 		a.updateGoal(contracts.UpdateGoal{Action: contracts.GoalSet, SessionID: sessionID, Goal: &input}, state)
 		return
 	}
-	edit := contracts.GoalEditInput{Objective: input.Objective, TokenBudget: input.TokenBudget, ExpectedRevision: state.revision}
+	edit := contracts.GoalEditInput{Objective: input.Objective, ExpectedRevision: state.revision}
 	a.updateGoal(contracts.UpdateGoal{Action: contracts.GoalEdit, SessionID: sessionID, ID: state.goalID, GoalEdit: &edit}, state)
 }
 
@@ -109,18 +99,14 @@ func (a *App) goalEditorView(sessionID string) {
 		return a.t("Edit goal")
 	}
 	save := func() { a.saveGoalEditor(sessionID, state) }
-	var draft, budget *ui.Signal[string]
+	var draft *ui.Signal[string]
 	a.drawSettingsDialogContent("goal-editor:"+sessionID, title, state.open, 640, busy, state.failure.Get, func() {
-		draft, budget = ui.NewSignal(state.draft), ui.NewSignal(state.budget)
+		draft = ui.NewSignal(state.draft)
 		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).OnShortcut(ui.Cmd, ui.KeyS, save).Children(func() {
 			ui.Text(tr("Goal objective"))
 			objective := designsystem.TextAreaSignal(draft).Element.Key("goal-editor-input:"+sessionID).Label(tr("Goal objective")).
 				Style(s.Width(s.Fill), s.Height(180)).AutoFocus().OnChange(func() { state.draft = draft.Peek() })
 			retainDialogFocus(objective, busy)
-			ui.Text(tr("Token budget (optional)"))
-			limit := designsystem.TextInputSignal(budget).Element.Key("goal-editor-budget:" + sessionID).Label(tr("Token budget (optional)")).
-				Style(s.Width(s.Fill)).OnChange(func() { state.budget = budget.Peek() })
-			retainDialogFocus(limit, busy)
 		})
 		ui.Dynamic(func() {
 			a.transcriptUpdates().Get()
@@ -136,7 +122,7 @@ func (a *App) goalEditorView(sessionID string) {
 					return i18n.Duration(a.state.Settings.General.Language, goalElapsed(goal, now))
 				})).Key("goal-editor-duration:" + sessionID)
 			})
-			if goal.Reason != "" && goal.Reason != "Token budget reached." && goal.Reason != "Paused by the user." {
+			if goal.Reason != "" && goal.Reason != "Paused by the user." {
 				ui.Text(a.t(goal.Reason)).Key("goal-reason:" + sessionID).Style(s.Width(s.Fill)).Selectable()
 			}
 		})
@@ -151,15 +137,13 @@ func (a *App) goalEditorView(sessionID string) {
 					}
 					state.load(current)
 					draft.Set(state.draft)
-					budget.Set(state.budget)
 				})
 			}
 			ui.Spacer().Style(s.Grow(1))
 			textButton(tr("Cancel")).Key("goal-editor-cancel:" + sessionID).Disabled(busy).OnClick(func() { state.open.Set(false); state.clearDraft() })
 			ui.DynamicOn(func() bool {
 				a.transcriptUpdates().Get()
-				limit, valid := contracts.ParseGoalBudget(budget.Get())
-				return valid && a.sessionGoal(sessionID).ResumesOnEdit(limit)
+				return a.sessionGoal(sessionID).ResumesOnEdit()
 			}, func(resumes bool) {
 				create := state.goalID == ""
 				label := "Save goal"
@@ -170,7 +154,7 @@ func (a *App) goalEditorView(sessionID string) {
 				}
 				primaryButton(tr(label)).Key("goal-editor-save:" + sessionID).Disabled(func() bool {
 					objective := strings.TrimSpace(draft.Get())
-					unchanged := objective == state.original && strings.TrimSpace(budget.Get()) == state.initialBudget
+					unchanged := objective == state.original
 					return busy() || objective == "" || unchanged || (create || resumes) && !a.state.HasSessionModel(sessionID)
 				}).OnClick(save)
 			})

@@ -88,7 +88,7 @@ func readableDetailSource(block contracts.Block, live bool) activityDetailSource
 	tool := block.Tool
 	if tool != nil {
 		switch tool.Category() {
-		case contracts.ToolMemory, contracts.ToolBrowser, contracts.ToolTaskStatus, contracts.ToolSendMessage, contracts.ToolRespondToCoordinator:
+		case contracts.ToolMemory, contracts.ToolBrowser, contracts.ToolTaskStatus, contracts.ToolSendMessage:
 			source.args, source.command, source.path = "", "", ""
 			source.output = transcript.ToolBody(block, localize.Language())
 			return source
@@ -124,9 +124,6 @@ func readableDetailSource(block contracts.Block, live bool) activityDetailSource
 				fmt.Sprintf(tr("Goal: %s"), goal.Objective),
 				fmt.Sprintf(tr("Status: %s"), tr(goalStatusLabel(goal))),
 				fmt.Sprintf(tr("Token used: %d"), goal.TokensUsed),
-			}
-			if goal.TokenBudget != nil {
-				lines = append(lines, fmt.Sprintf(tr("Token budget: %d"), *goal.TokenBudget))
 			}
 			if goal.Reason != "" {
 				lines = append(lines, fmt.Sprintf(tr("Reason: %s"), goal.Reason))

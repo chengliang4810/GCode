@@ -215,14 +215,13 @@ func TestMemoryActivityOnlyShowsActionAndStatus(t *testing.T) {
 
 func TestSubagentCommunicationRows(t *testing.T) {
 	for _, c := range []struct {
-		kind  contracts.ToolKind
-		label string
+		to, label string
 	}{
-		{contracts.ToolSendMessage, "Message agent"},
-		{contracts.ToolRespondToCoordinator, "Report progress"},
+		{"private-id", "Message agent"},
+		{"", "Report progress"},
 	} {
 		block := contracts.Block{Kind: "tool", Tool: &contracts.ToolCall{
-			Kind: c.kind, Summary: "Review", Command: "First line\nSecond line", Args: `{"to":"private-id"}`, Status: "completed",
+			Name: "send_message", TaskID: c.to, Summary: "Review", Command: "First line\nSecond line", Status: "completed",
 		}}
 		row, ok := RowOf(block, false, "en")
 		if !ok || row.Label != c.label || row.Detail != "Review" || row.Body != "First line\nSecond line" {

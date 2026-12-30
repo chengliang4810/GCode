@@ -150,7 +150,7 @@ func TestChromeAction(t *testing.T) {
 	}
 	route := share()
 	target := route.target
-	tools := core.browserTools(route, true)
+	tools := core.browserTools(route, true, false)
 	call := func(name string, args string) (model.ToolOutput, error) {
 		t.Helper()
 		for _, tool := range tools {
@@ -161,7 +161,7 @@ func TestChromeAction(t *testing.T) {
 		t.Fatalf("missing tool %s", name)
 		return model.ToolOutput{}, nil
 	}
-	controls, err := call("browser_read_dom", "{}")
+	controls, err := call("browser_read", `{"mode":"dom"}`)
 	dom := controls.Text
 	if err != nil || strings.Contains(dom, "private-field") || !strings.Contains(dom, "#name") || !strings.Contains(dom, "#save") {
 		t.Fatalf("unexpected page controls: %v", err)
@@ -172,13 +172,13 @@ func TestChromeAction(t *testing.T) {
 	if _, err := bridge.Open(ctx, target, other.URL); err == nil {
 		t.Fatal("unexpected origin accepted")
 	}
-	if _, err := call("browser_type", `{"selector":"#name","text":"GCode"}`); err != nil {
+	if _, err := call("browser_interact", `{"action":"type","selector":"#name","text":"GCode"}`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := call("browser_click", `{"selector":"#save"}`); err != nil {
+	if _, err := call("browser_interact", `{"action":"click","selector":"#save"}`); err != nil {
 		t.Fatal(err)
 	}
-	if result, err := call("browser_read", "{}"); err != nil || !strings.Contains(result.Text, "GCode verified") {
+	if result, err := call("browser_read", `{"mode":"text"}`); err != nil || !strings.Contains(result.Text, "GCode verified") {
 		t.Fatalf("page verification failed: %v", err)
 	}
 	step("check", "", "")
@@ -214,7 +214,7 @@ func TestChromeAction(t *testing.T) {
 	step("revoke", "", "")
 	disconnected()
 	current := share()
-	if _, err := call("browser_read", "{}"); !errors.Is(err, browser.ErrEngineChanged) {
+	if _, err := call("browser_read", `{"mode":"text"}`); !errors.Is(err, browser.ErrEngineChanged) {
 		t.Fatalf("old task reused the new connection: %v", err)
 	}
 	if _, err := bridge.Read(ctx, target, false); !errors.Is(err, browser.ErrChromeAuthorization) {

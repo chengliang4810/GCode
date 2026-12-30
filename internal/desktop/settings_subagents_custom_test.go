@@ -234,9 +234,9 @@ func TestCustomSubagentEditorLayoutAcrossWindowsAndThemes(t *testing.T) {
 				}
 				tt.Frame()
 			}
-			longest, found := tt.Find(app.t("Available tools") + " respond_to_coordinator")
-			if !found || longest.W < 160 {
-				t.Fatalf("coordinator label needs room before the next checkbox: %+v", longest)
+			messageTool, found := tt.Find(app.t("Available tools") + " send_message")
+			if !found || messageTool.W < 160 {
+				t.Fatalf("send_message label needs room before the next checkbox: %+v", messageTool)
 			}
 			for _, name := range []string{"grep", "glob", "skill"} {
 				label := app.t("Available tools") + " " + name

@@ -42,7 +42,7 @@ func (e *Host) goalTool(ctx context.Context, sessionID string, run *sessions.Exe
 		return empty, err
 	}
 	if next == previous {
-		return goals.Result(sessionID, previous, false, now)
+		return goals.Result(sessionID, previous, now)
 	}
 	err = e.retryRunSaveLocked(sessionID, run, func() error {
 		index := e.state.SessionIndex(sessionID)
@@ -70,5 +70,5 @@ func (e *Host) goalTool(ctx context.Context, sessionID string, run *sessions.Exe
 	run.Goal = goals.Scope{SessionID: sessionID, ID: next.ID}
 	run.Continuation.Accept(next)
 	e.publishLocked(contracts.Event{Kind: contracts.EventGoalChanged, SessionID: sessionID, RunID: run.ID})
-	return goals.Result(sessionID, next, true, now)
+	return goals.Result(sessionID, next, now)
 }

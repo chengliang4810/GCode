@@ -153,7 +153,7 @@ func TestCacheRootSurvivesNestedForksAndRestart(t *testing.T) {
 	}
 }
 
-func TestCacheRootSeparatesSubagentOnSameProvider(t *testing.T) {
+func TestCacheRootSharedWithSubagentOnSameProvider(t *testing.T) {
 	var mu sync.Mutex
 	var keys []string
 	core, _ := goalTestCore(t, model.Responses, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -180,7 +180,7 @@ func TestCacheRootSeparatesSubagentOnSameProvider(t *testing.T) {
 	waitSubagentState(t, core, runsFinished)
 	mu.Lock()
 	defer mu.Unlock()
-	if len(keys) != 3 || keys[0] == "" || keys[1] == "" || keys[0] == keys[1] || keys[0] != keys[2] {
-		t.Fatalf("child did not use an independent cache key: %v", keys)
+	if len(keys) != 3 || keys[0] == "" || keys[0] != keys[1] || keys[0] != keys[2] {
+		t.Fatalf("child did not inherit the parent cache key: %v", keys)
 	}
 }

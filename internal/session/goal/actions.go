@@ -47,7 +47,7 @@ func Apply(session *contracts.Session, command contracts.UpdateGoal, running boo
 	case contracts.GoalEdit:
 		return edit(session, *command.GoalEdit, running, now)
 	case contracts.GoalPause:
-		if goal.Status == contracts.GoalComplete || goal.Status == contracts.GoalBudgetLimited {
+		if goal.Status == contracts.GoalComplete {
 			return None, nil
 		}
 		SetStatus(goal, contracts.GoalPaused, "Paused by the user.", now)
@@ -58,9 +58,6 @@ func Apply(session *contracts.Session, command contracts.UpdateGoal, running boo
 	case contracts.GoalResume:
 		if goal.Status == contracts.GoalComplete {
 			return None, errors.New("the goal is already complete")
-		}
-		if Spent(goal) {
-			return None, errors.New("increase or remove the token budget before resuming")
 		}
 		if running {
 			if goal.Running() && goal.ID == activeID {
@@ -81,24 +78,15 @@ func edit(session *contracts.Session, change contracts.GoalEditInput, running bo
 	}
 	goal = goal.Clone()
 	goal.Objective = strings.TrimSpace(change.Objective)
-	goal.TokenBudget = nil
-	if change.TokenBudget != nil {
-		goal.TokenBudget = new(*change.TokenBudget)
-	}
 	goal.Revision++
 	goal.UpdatedAt = now
 	action := Save
-	switch goal.Status {
-	case contracts.GoalActive, contracts.GoalComplete, contracts.GoalBudgetLimited:
-		if Spent(goal) {
-			SetStatus(goal, contracts.GoalBudgetLimited, "Token budget reached.", now)
-		} else if goal.ResumesOnEdit(goal.TokenBudget) {
-			if session.Archived || running {
-				return None, errors.New("restore the conversation and finish the current turn before restarting the goal")
-			}
-			SetStatus(goal, contracts.GoalActive, "", now)
-			action = Resume
+	if goal.ResumesOnEdit() {
+		if session.Archived || running {
+			return None, errors.New("restore the conversation and finish the current turn before restarting the goal")
 		}
+		SetStatus(goal, contracts.GoalActive, "", now)
+		action = Resume
 	}
 	session.Goal = goal
 	return action, nil

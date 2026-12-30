@@ -66,7 +66,7 @@ func (e *Host) compactLocked(sessionID, requestID string) error {
 		bound := sessionModel{core: e, target: target, sessionID: session.ID, run: run}
 		loaded, tools, err := e.compactHookResources(ctx, session, root, profileSnapshot)
 		hookRules = append(hookRules, loaded.Hooks...)
-		_, invoke := e.runHookRunner(session, run, hookRules, hooks.Options{Model: bound, Protocol: target.provider.Protocol, Tools: tools, Warnings: loaded.Warnings, EnvFile: loaded.EnvFile, Environment: loaded.Environment, OnceState: onceState})
+		_, invoke := e.runHookRunner(session, run, hookRules, hooks.Options{Model: bound, Protocol: target.provider.Protocol, Tools: tools, EnvFile: loaded.EnvFile, Environment: loaded.Environment, OnceState: onceState})
 		var compacted []model.Message
 		var startupContext []model.Message
 		if err == nil {
@@ -81,7 +81,6 @@ func (e *Host) compactLocked(sessionID, requestID string) error {
 		}
 		if err == nil {
 			request := model.Request{System: prompt.System, Sections: prompt.Sections, Tools: prompt.Tools, Effort: prompt.Effort, History: history}
-			sessions.AppendWarnings(&request, loaded.Warnings)
 			compacted, err = compaction.Compact(ctx, bound, request, bound.contextLimits(), false)
 		}
 		if err == nil {

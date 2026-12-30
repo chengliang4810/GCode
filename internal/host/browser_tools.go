@@ -15,16 +15,21 @@ import (
 	"gcode/internal/model"
 )
 
-func (e *Host) browserTools(route browserRoute, vision bool) []agent.Tool {
+func (e *Host) browserTools(route browserRoute, vision, readOnly bool) []agent.Tool {
 	var tools []agent.Tool
 	for _, name := range contracts.BrowserToolNames() {
 		if name == "browser_screenshot" && (!vision || route.engine == browser.Chrome) {
 			continue
 		}
-		if (name == "browser_console" || name == "browser_eval") && route.engine != browser.Embedded {
+		if name == "browser_eval" && (readOnly || route.engine != browser.Embedded) {
 			continue
 		}
-		tools = append(tools, sessionTool{definition: browserDefinition(name, route.engine), execute: func(ctx context.Context, raw json.RawMessage) (model.ToolOutput, error) {
+		def := browserDefinition(name, route.engine, readOnly)
+		tools = append(tools, sessionTool{definition: def, execute: func(ctx context.Context, raw json.RawMessage) (model.ToolOutput, error) {
+			args, err := parseBrowserArgs(def, raw)
+			if err != nil {
+				return model.ToolOutput{}, err
+			}
 			if err := route.check(); err != nil {
 				return model.ToolOutput{}, err
 			}
@@ -32,8 +37,8 @@ func (e *Host) browserTools(route browserRoute, vision bool) []agent.Tool {
 			defer cancel()
 			stop := context.AfterFunc(route.ctx, cancel)
 			defer stop()
-			out, err := runBrowserTool(ctx, route.driver, route.target, name, raw)
-			if name != "browser_close" {
+			out, err := runBrowserTool(ctx, route.driver, route.target, args)
+			if args.operation != "close" {
 				if changed := route.check(); changed != nil {
 					return model.ToolOutput{}, changed
 				}
@@ -53,109 +58,150 @@ func (e *Host) browserTools(route browserRoute, vision bool) []agent.Tool {
 	return tools
 }
 
-func browserDefinition(name string, engine browser.Engine) model.Tool {
+func browserDefinition(name string, engine browser.Engine, readOnly bool) model.Tool {
 	props := map[string]any{}
 	required := []string{}
-	field := func(key, description string) {
-		props[key] = map[string]any{"type": "string", "description": description, "minLength": 1}
-		required = append(required, key)
-	}
 	var description string
 	switch name {
-	case "browser_open":
-		description = "Open an HTTP(S) page in this conversation's isolated temporary tab."
-		field("url", "Absolute HTTP(S) URL without credentials.")
+	case "browser_navigate":
+		description = "Navigate this conversation's isolated temporary tab. Only open takes a URL."
+		if engine == browser.Chrome {
+			description = "Navigate the shared Chrome tab. Open requires a same-origin URL. Close stops sharing; the tab stays open."
+		}
+		actions := []string{"open", "close"}
+		if !readOnly {
+			actions = append(actions, "back", "forward", "reload")
+		}
+		props["action"] = map[string]any{"type": "string", "enum": actions}
+		props["url"] = map[string]any{"type": "string", "minLength": 1, "description": "Absolute HTTP(S) URL without credentials."}
+		required = []string{"action"}
 	case "browser_read":
-		description = "Read visible text from the current page."
-	case "browser_read_dom":
-		description = "Inspect interactive elements and their selectors on the current page."
-	case "browser_click":
-		description = "Click an element on an authorized page owned by the user."
-		field("selector", "Selector from the latest browser_read_dom result.")
-	case "browser_type":
-		description = "Fill a field on an authorized user-owned page. Never enter credentials."
-		field("selector", "Selector from the latest browser_read_dom result.")
-		props["text"] = map[string]any{"type": "string"}
-		required = append(required, "text")
-		props["press_enter"] = map[string]any{"type": "boolean", "description": "Press Enter after filling."}
-	case "browser_press":
-		description = "Press a key in the focused element on an authorized user-owned page."
-		field("key", "Page key such as Enter, Tab, Escape or ArrowDown.")
-	case "browser_scroll":
-		description = "Scroll at the center of the viewport by viewport fractions. Positive values scroll right or down."
+		description = "Read visible text or inspect interactive elements and selectors with dom."
+		modes := []string{"text", "dom"}
+		if engine == browser.Embedded {
+			modes = append(modes, "console")
+			description += " Console returns recent page logs."
+		}
+		props["mode"] = map[string]any{"type": "string", "enum": modes}
+		required = []string{"mode"}
+	case "browser_interact":
+		description = "Scroll by viewport fractions (dy required, dx optional). Positive values move down or right."
+		actions := []string{"scroll"}
+		if !readOnly {
+			description = "On authorized user-owned pages, click by selector, type with selector and text, or press a key. Never enter credentials. " + description
+			actions = append(actions, "click", "type", "press")
+			props["selector"] = map[string]any{"type": "string", "minLength": 1, "description": "Selector from the latest browser_read dom result."}
+			props["text"] = map[string]any{"type": "string"}
+			props["press_enter"] = map[string]any{"type": "boolean", "description": "Press Enter after typing."}
+			props["key"] = map[string]any{"type": "string", "minLength": 1}
+		}
+		props["action"] = map[string]any{"type": "string", "enum": actions}
 		props["dx"] = map[string]any{"type": "number"}
 		props["dy"] = map[string]any{"type": "number"}
-		required = append(required, "dy")
+		required = []string{"action"}
 	case "browser_screenshot":
 		description = "Capture only this conversation's temporary web viewport for visual checks."
-	case "browser_console":
-		description = "Read recent console messages from the temporary page."
 	case "browser_eval":
 		description = "Evaluate JavaScript only in this conversation's isolated temporary tab on the user's own authorized local development or test page. Never access native bridges or personal data."
-		field("code", "JavaScript for a local page check, up to 32 KiB.")
-	case "browser_back":
-		description = "Go back in the current tab."
-	case "browser_forward":
-		description = "Go forward in the current tab."
-	case "browser_reload":
-		description = "Reload the current page."
-	case "browser_close":
-		description = "Close this conversation's temporary tab."
-	}
-	if engine == browser.Chrome {
-		switch name {
-		case "browser_open":
-			description = "Navigate the Chrome tab explicitly shared with this conversation. Same origin only."
-		case "browser_close":
-			description = "Stop sharing this Chrome tab. The tab stays open."
-		}
+		props["code"] = map[string]any{"type": "string", "minLength": 1, "description": "JavaScript for a local page check, up to 32 KiB."}
+		required = []string{"code"}
 	}
 	return model.Tool{Name: name, Description: description, Parameters: map[string]any{
 		"type": "object", "properties": props, "required": required, "additionalProperties": false,
 	}}
 }
 
-func runBrowserTool(ctx context.Context, c browser.Automation, target browser.Target, name string, raw json.RawMessage) (model.ToolOutput, error) {
-	var args struct {
-		URL, Selector, Text, Key, Code string
-		PressEnter                     bool `json:"press_enter"`
-		DX, DY                         float64
+type browserArgs struct {
+	operation                                    string
+	Action, Mode, URL, Selector, Text, Key, Code string
+	PressEnter                                   bool `json:"press_enter"`
+	DX, DY                                       float64
+}
+
+func parseBrowserArgs(def model.Tool, raw json.RawMessage) (browserArgs, error) {
+	var args browserArgs
+	raw, err := agent.PrepareToolArguments(def, raw)
+	if err != nil {
+		return args, err
 	}
 	if err := json.Unmarshal(raw, &args); err != nil {
-		return model.ToolOutput{}, err
+		return args, errors.New("invalid browser arguments")
 	}
+	switch def.Name {
+	case "browser_read":
+		args.operation = args.Mode
+	case "browser_screenshot", "browser_eval":
+		args.operation = def.Name
+	case "browser_navigate", "browser_interact":
+		args.operation = args.Action
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			return args, errors.New("invalid browser arguments")
+		}
+		delete(fields, "action")
+		switch args.Action {
+		case "open":
+			if len(fields) != 1 || fields["url"] == nil {
+				return args, errors.New("open requires url")
+			}
+		case "click":
+			if len(fields) != 1 || fields["selector"] == nil {
+				return args, errors.New("click requires only selector")
+			}
+		case "type":
+			delete(fields, "press_enter")
+			if len(fields) != 2 || fields["selector"] == nil || fields["text"] == nil {
+				return args, errors.New("type requires selector and text, with optional press_enter")
+			}
+		case "press":
+			if len(fields) != 1 || fields["key"] == nil {
+				return args, errors.New("press requires only key")
+			}
+		case "scroll":
+			delete(fields, "dx")
+			if len(fields) != 1 || fields["dy"] == nil {
+				return args, errors.New("scroll requires dy, with optional dx")
+			}
+		default:
+			if len(fields) != 0 {
+				return args, errors.New("unexpected parameters for navigation action")
+			}
+		}
+	default:
+		return args, browser.ErrUnavailable
+	}
+	return args, nil
+}
+
+func runBrowserTool(ctx context.Context, c browser.Automation, target browser.Target, args browserArgs) (model.ToolOutput, error) {
 	var tab browser.Tab
 	var text string
 	var err error
 	var result browser.InputResult
-	switch name {
-	case "browser_open":
+	switch args.operation {
+	case "open":
 		u, parseErr := url.Parse(args.URL)
 		if parseErr != nil || u.Hostname() == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") {
 			return model.ToolOutput{}, errBrowserURL
 		}
 		tab, err = c.Open(ctx, target, args.URL)
-	case "browser_read", "browser_read_dom":
-		text, err = c.Read(ctx, target, name == "browser_read_dom")
+	case "text", "dom":
+		text, err = c.Read(ctx, target, args.operation == "dom")
 	case "browser_eval":
 		text, err = c.Evaluate(ctx, target, args.Code)
-	case "browser_console":
+	case "console":
 		text, err = c.Console(ctx, target)
-	case "browser_click":
+	case "click":
 		result, err = c.Input(ctx, target, browser.Input{Kind: "click", Selector: args.Selector})
-	case "browser_type":
+	case "type":
 		result, err = c.Input(ctx, target, browser.Input{Kind: "type", Selector: args.Selector, Text: args.Text, PressEnter: args.PressEnter})
-	case "browser_press":
+	case "press":
 		result, err = c.Input(ctx, target, browser.Input{Kind: "key", Key: args.Key})
-	case "browser_scroll":
+	case "scroll":
 		result, err = c.Input(ctx, target, browserScrollInput(args.DX, args.DY))
-	case "browser_back":
-		tab, err = c.Navigate(ctx, target, browser.Back)
-	case "browser_forward":
-		tab, err = c.Navigate(ctx, target, browser.Forward)
-	case "browser_reload":
-		tab, err = c.Navigate(ctx, target, browser.Reload)
-	case "browser_close":
+	case "back", "forward", "reload":
+		tab, err = c.Navigate(ctx, target, browser.Navigation(args.operation))
+	case "close":
 		err = c.Close(ctx, target)
 	case "browser_screenshot":
 		data, captureErr := c.Capture(ctx, target)
@@ -184,7 +230,7 @@ func runBrowserTool(ctx context.Context, c browser.Automation, target browser.Ta
 	if tab.Loading {
 		text += " (loading)"
 	}
-	if name == "browser_scroll" {
+	if args.operation == "scroll" {
 		if result.Scrolled {
 			text = strings.TrimSpace(text + " Scrolled")
 		} else {

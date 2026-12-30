@@ -9,36 +9,33 @@ import (
 type ToolKind string
 
 const (
-	ToolExec                 ToolKind = "exec"
-	ToolGrep                 ToolKind = "grep"
-	ToolGlob                 ToolKind = "glob"
-	ToolReadFile             ToolKind = "readFile"
-	ToolWriteFile            ToolKind = "writeFile"
-	ToolEditFile             ToolKind = "editFile"
-	ToolWebFetch             ToolKind = "webFetch"
-	ToolWebSearch            ToolKind = "webSearch"
-	ToolHTML                 ToolKind = "html"
-	ToolBrowser              ToolKind = "browser"
-	ToolMemory               ToolKind = "memory"
-	ToolTodo                 ToolKind = "todo"
-	ToolTaskOutput           ToolKind = "taskOutput"
-	ToolTaskStatus           ToolKind = "taskStatus"
-	ToolSendMessage          ToolKind = "sendMessage"
-	ToolRespondToCoordinator ToolKind = "respondToCoordinator"
-	ToolTaskStop             ToolKind = "taskStop"
-	ToolGoalUpdate           ToolKind = "goalUpdate"
-	ToolGoalRead             ToolKind = "goalRead"
-	ToolGoalCreate           ToolKind = "goalCreate"
-	ToolAgent                ToolKind = "agent"
-	ToolMCP                  ToolKind = "mcp"
-	ToolUnknown              ToolKind = "unknown"
+	ToolExec        ToolKind = "exec"
+	ToolGrep        ToolKind = "grep"
+	ToolGlob        ToolKind = "glob"
+	ToolReadFile    ToolKind = "readFile"
+	ToolWriteFile   ToolKind = "writeFile"
+	ToolEditFile    ToolKind = "editFile"
+	ToolWebFetch    ToolKind = "webFetch"
+	ToolWebSearch   ToolKind = "webSearch"
+	ToolHTML        ToolKind = "html"
+	ToolBrowser     ToolKind = "browser"
+	ToolMemory      ToolKind = "memory"
+	ToolTodo        ToolKind = "todo"
+	ToolTaskOutput  ToolKind = "taskOutput"
+	ToolTaskStatus  ToolKind = "taskStatus"
+	ToolSendMessage ToolKind = "sendMessage"
+	ToolTaskStop    ToolKind = "taskStop"
+	ToolGoalUpdate  ToolKind = "goalUpdate"
+	ToolGoalRead    ToolKind = "goalRead"
+	ToolGoalCreate  ToolKind = "goalCreate"
+	ToolAgent       ToolKind = "agent"
+	ToolMCP         ToolKind = "mcp"
+	ToolUnknown     ToolKind = "unknown"
 )
 
 func BrowserToolNames() []string {
 	return []string{
-		"browser_open", "browser_read", "browser_read_dom", "browser_click", "browser_type",
-		"browser_press", "browser_scroll", "browser_screenshot", "browser_console", "browser_eval",
-		"browser_back", "browser_forward", "browser_reload", "browser_close",
+		"browser_navigate", "browser_read", "browser_interact", "browser_screenshot", "browser_eval",
 	}
 }
 
@@ -82,8 +79,6 @@ func ToolKindFor(name string) ToolKind {
 		return ToolTaskStatus
 	case "send_message":
 		return ToolSendMessage
-	case "respond_to_coordinator":
-		return ToolRespondToCoordinator
 	case "kill_shell", "task_stop":
 		return ToolTaskStop
 	case "get_goal":

@@ -14,7 +14,7 @@ func History(ctx context.Context, directory string) (contracts.GitHistoryResult,
 	result := contracts.GitHistoryResult{}
 	root, err := Output(ctx, directory, "rev-parse", "--show-toplevel")
 	if err != nil {
-		if errors.Is(err, errNotRepository) {
+		if errors.Is(err, ErrNotRepository) {
 			return result, nil
 		}
 		return result, err

@@ -11,7 +11,7 @@
 | `html_preview`、`html_render` | 预览显示检查状态。发布成功时[交互页面](html-render.md)直接出现在回复里，失败时显示工具错误。工具详情省略页面源码 |
 | `request_user_input`、`read_session` | 结构化问题或被引用的会话 |
 | `subagent` | 委派任务、执行状态和对应会话 |
-| `send_message`、`respond_to_coordinator` | 发消息或汇报进度，折叠时显示摘要，展开后显示正文 |
+| `send_message` | 发消息或汇报进度，折叠时显示摘要，展开后显示正文 |
 | `task_status` | 任务名称、查询时的状态、已运行时间、最近活动及可用的工具和汇报摘要 |
 | `memory` | 搜索、添加、修改或忘记及执行状态。工具记录省略查询、记忆内容、参数和结果中的内部编号 |
 | `bash_output`、`kill_shell`、`task_output`、`task_stop` | 任务名称、输出或停止结果 |

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -47,7 +48,7 @@ func checkSubagentRoundTrip(t *testing.T, protocol model.Protocol) {
 	childID := regexp.MustCompile(`child_session_id: ([A-Za-z0-9_-]+)`)
 	checkTools := func(body map[string]any, parent bool) {
 		t.Helper()
-		tools := map[string]bool{}
+		tools := map[string]int{}
 		definitions, _ := body["tools"].([]any)
 		for _, item := range definitions {
 			f := item.(map[string]any)
@@ -55,10 +56,23 @@ func checkSubagentRoundTrip(t *testing.T, protocol model.Protocol) {
 				f = function
 			}
 			if name, ok := f["name"].(string); ok {
-				tools[name] = true
+				tools[name]++
+				if name != "send_message" {
+					continue
+				}
+				schema, ok := f["parameters"].(map[string]any)
+				if !ok {
+					schema, _ = f["input_schema"].(map[string]any)
+				}
+				props, _ := schema["properties"].(map[string]any)
+				required, _ := schema["required"].([]any)
+				_, hasTo := props["to"]
+				if hasTo != parent || slices.Contains(required, "to") != parent || !slices.Contains(required, "summary") || !slices.Contains(required, "message") || schema["additionalProperties"] != false {
+					t.Errorf("incorrect send_message schema for parent=%t: %v", parent, schema)
+				}
 			}
 		}
-		if !tools["task_status"] || tools["send_message"] != parent || tools["subagent"] != parent || tools["respond_to_coordinator"] == parent {
+		if tools["task_status"] != 1 || tools["send_message"] != 1 || (tools["subagent"] > 0) != parent {
 			t.Errorf("incorrect tool permissions for parent=%t: %v", parent, tools)
 		}
 	}
@@ -160,7 +174,7 @@ func checkSubagentRoundTrip(t *testing.T, protocol model.Protocol) {
 			if strings.Count(messages, "<coordinator-message>") != 1 || !strings.Contains(messages, "Check platform constraints too") {
 				t.Error("the child did not receive exactly one instruction")
 			}
-			subagentWireCall(w, protocol, "respond_to_coordinator", `{"summary":"Halfway","message":"Found a platform restriction"}`)
+			subagentWireCall(w, protocol, "send_message", `{"summary":"Halfway","message":"Found a platform restriction"}`)
 		case 3:
 			if !strings.Contains(messages, "Update queued") {
 				t.Error("progress delivery failed")
@@ -309,9 +323,9 @@ func TestTaskStatusDoesNotConsumeProgressOrCompletionWhileParentBusy(t *testing.
 		case 1:
 			subagentWireCall(w, model.Chat, "shell", fmt.Sprintf(`{"command":"curl -fsS %s","description":"Private service"}`, service.URL))
 		case 2:
-			subagentWireCall(w, model.Chat, "respond_to_coordinator", `{"summary":"Reachable","message":"Endpoint available"}`)
+			subagentWireCall(w, model.Chat, "send_message", `{"summary":"Reachable","message":"Endpoint available"}`)
 		case 3:
-			subagentWireCall(w, model.Chat, "respond_to_coordinator", `{"summary":"Valid","message":"Data validated"}`)
+			subagentWireCall(w, model.Chat, "send_message", `{"summary":"Valid","message":"Data validated"}`)
 		default:
 			subagentText(w, model.Chat, "Service checked")
 		}

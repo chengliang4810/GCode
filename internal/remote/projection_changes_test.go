@@ -177,6 +177,19 @@ func TestWorkspaceProjectionLargeEditMessage(t *testing.T) {
 	if index < 0 || before == nil {
 		t.Fatal("edit tool or baseline unavailable")
 	}
+	read := slices.IndexFunc(tools, func(tool agent.Tool) bool { return tool.Definition().Name == "read" })
+	if read < 0 {
+		t.Fatal("read tool unavailable")
+	}
+	for _, offset := range []int{1, rows + 2} {
+		args, err := json.Marshal(map[string]any{"path": "large.txt", "offset": offset, "limit": 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tools[read].Execute(t.Context(), s.CWD, args); err != nil {
+			t.Fatal(err)
+		}
+	}
 	out, err := tools[index].Execute(t.Context(), s.CWD, json.RawMessage(call.Arguments))
 	if err != nil {
 		t.Fatal(err)

@@ -12,9 +12,6 @@ import (
 //go:embed updated.md
 var updatedObjective string
 
-//go:embed budget_reminder.md
-var budgetReminder string
-
 //go:embed continue.md
 var continueGoal string
 
@@ -26,7 +23,6 @@ type Scope struct {
 type Continuation struct {
 	revision                uint64
 	objective               string
-	budgetSeen              bool
 	automatic               bool
 	activity                bool
 	succeeded, unavailable  bool
@@ -38,7 +34,7 @@ func (c *Continuation) Accept(g *contracts.SessionGoal) {
 }
 
 func (c *Continuation) Current(g *contracts.SessionGoal) bool {
-	return c.revision == g.Revision || g.Status == contracts.GoalBudgetLimited && c.objective == g.Objective
+	return c.revision == g.Revision
 }
 
 func (c *Continuation) Admit(g *contracts.SessionGoal) string {
@@ -46,7 +42,6 @@ func (c *Continuation) Admit(g *contracts.SessionGoal) string {
 	if c.revision != g.Revision {
 		c.Accept(g)
 	}
-	c.budgetSeen = g.Status == contracts.GoalBudgetLimited
 	text := Instructions(g)
 	if updated && g.Running() {
 		return strings.TrimSpace(updatedObjective) + "\n" + text
@@ -74,9 +69,6 @@ func (c *Continuation) Tool(success, unavailable bool) {
 }
 
 func (c *Continuation) Next(g *contracts.SessionGoal, busy bool, now time.Time) []model.Message {
-	if g.Status == contracts.GoalBudgetLimited && !c.budgetSeen {
-		return []model.Message{{Role: "user", Text: strings.TrimSpace(budgetReminder)}}
-	}
 	if !g.Running() || busy {
 		return nil
 	}

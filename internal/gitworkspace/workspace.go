@@ -115,7 +115,7 @@ func allowPlainProject(project contracts.Project, err error) bool {
 	if project.GitDetected || ProjectBinding(project).ID != "" {
 		return false
 	}
-	if errors.Is(err, errNotRepository) {
+	if errors.Is(err, ErrNotRepository) {
 		return true
 	}
 	if !errors.Is(err, exec.ErrNotFound) || !filepath.IsAbs(project.Path) {

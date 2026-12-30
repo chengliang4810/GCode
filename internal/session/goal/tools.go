@@ -19,10 +19,9 @@ func Definitions() []model.Tool {
 		return model.Tool{Name: name, Description: description, Parameters: schema}
 	}
 	return []model.Tool{
-		tool("get_goal", "Read the current thread goal, status and remaining budget.", map[string]any{}),
+		tool("get_goal", "Read the current thread goal, status and usage.", map[string]any{}),
 		tool("create_goal", "Create a goal only when the user explicitly requests one and no unfinished goal exists.", map[string]any{
-			"objective":    map[string]any{"type": "string"},
-			"token_budget": map[string]any{"type": "integer", "minimum": 1},
+			"objective": map[string]any{"type": "string"},
 		}, "objective"),
 		tool("update_goal", "Mark verified work complete, report a persistent blocker, or pause at the user's explicit request.", map[string]any{
 			"status": map[string]any{"type": "string", "enum": []string{"complete", "blocked", "paused"}},
@@ -32,8 +31,7 @@ func Definitions() []model.Tool {
 
 func (c *Continuation) ApplyTool(previous *contracts.SessionGoal, goalID, name string, raw json.RawMessage, now time.Time) (*contracts.SessionGoal, error) {
 	var create struct {
-		Objective   string `json:"objective"`
-		TokenBudget *int64 `json:"token_budget"`
+		Objective string `json:"objective"`
 	}
 	var update struct {
 		Status contracts.GoalStatus `json:"status"`
@@ -61,7 +59,7 @@ func (c *Continuation) ApplyTool(previous *contracts.SessionGoal, goalID, name s
 		if previous != nil && previous.Status != contracts.GoalComplete {
 			return nil, errors.New("an unfinished goal already exists")
 		}
-		input := contracts.GoalInput{Objective: create.Objective, TokenBudget: create.TokenBudget}
+		input := contracts.GoalInput{Objective: create.Objective}
 		if err := input.Validate(); err != nil {
 			return nil, err
 		}
@@ -79,10 +77,7 @@ func (c *Continuation) ApplyTool(previous *contracts.SessionGoal, goalID, name s
 		default:
 			return nil, errors.New("only complete, paused and blocked are allowed")
 		}
-		if previous.Status == contracts.GoalBudgetLimited && update.Status != contracts.GoalComplete {
-			return previous, nil
-		}
-		if !previous.Running() && previous.Status != contracts.GoalBudgetLimited {
+		if !previous.Running() {
 			return nil, errors.New("this goal is not active")
 		}
 		next = previous.Clone()

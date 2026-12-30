@@ -121,7 +121,7 @@ func TestBoardAssignmentsUseEffectiveAgentAndModel(t *testing.T) {
 		for _, raw := range body["tools"].([]any) {
 			tools[raw.(map[string]any)["function"].(map[string]any)["name"].(string)] = true
 		}
-		if tools["subagent"] || tools["send_message"] || tools["respond_to_coordinator"] {
+		if tools["subagent"] || tools["send_message"] {
 			t.Error("independent task offered nested delegation")
 		}
 		switch {
@@ -238,7 +238,7 @@ func TestLegionRunsRolesInStages(t *testing.T) {
 			}
 		}
 		implement := strings.Contains(input, "本次负责实施")
-		if tools["write"] != implement || tools["edit"] != implement || tools["subagent"] || tools["respond_to_coordinator"] || tools["memory"] {
+		if tools["write"] != implement || tools["edit"] != implement || tools["subagent"] || tools["send_message"] || tools["memory"] {
 			t.Errorf("incorrect military role permissions: %v", tools)
 		}
 		reply := func(s string) { subagentText(w, model.Chat, s) }

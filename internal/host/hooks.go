@@ -18,7 +18,6 @@ func (e *Host) runHookRunner(session contracts.Session, run *sessions.Execution,
 		return nil, func(context.Context, agent.HookInput) (agent.HookResult, error) { return agent.HookResult{}, nil }
 	}
 	options.Tools = slices.Clone(options.Tools)
-	options.Warnings = slices.Clone(options.Warnings)
 	// Background handlers may outlive the session's model and MCP connections.
 	redact, _ := e.hookTextRedactorState(session.ID, rules)
 	queue := func(execution agent.HookExecution, wakeIdle bool) error {

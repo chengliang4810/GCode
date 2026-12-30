@@ -395,7 +395,7 @@ func (v *view) appendMessages(messages []contracts.Message, compact, autoExpand 
 						continue
 					}
 					step := item{ID: r.ID, Role: "tool", Glyph: r.Glyph, Text: i18n.In("zh", r.Label), Caption: r.Detail, Detail: r.Body, Status: string(r.Status), File: r.File}
-					if block.Tool != nil && strings.HasPrefix(block.Tool.Name, "browser_") && block.Tool.Name != "browser_close" {
+					if block.Tool != nil && block.Tool.Category() == contracts.ToolBrowser && block.Tool.Command != "close" {
 						step.Browser, out.Browser = true, true
 					}
 					if step.ID == "" {

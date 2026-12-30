@@ -631,12 +631,8 @@ func (c UpdateGoal) Clone() UpdateGoal {
 	c.Goal = copyPointer(c.Goal)
 	if c.Goal != nil {
 		c.Goal.References = slices.Clone(c.Goal.References)
-		c.Goal.TokenBudget = copyPointer(c.Goal.TokenBudget)
 	}
 	c.GoalEdit = copyPointer(c.GoalEdit)
-	if c.GoalEdit != nil {
-		c.GoalEdit.TokenBudget = copyPointer(c.GoalEdit.TokenBudget)
-	}
 	return c
 }
 

@@ -19,13 +19,17 @@ func TestBrowserFailureStopsOnlyLaterBrowserActionsInBatch(t *testing.T) {
 	// A detached browser leaves the model's requested tools unavailable.
 	tools := map[string]Tool{"write": writeTool{new(fileVersions)}, "read": readTool{versions: new(fileVersions)}}
 	calls := []model.Call{
-		{ID: "open", Name: "browser_open", Arguments: "{}"},
-		{ID: "click", Name: "browser_click", Arguments: "{}"},
+		{ID: "open", Name: "browser_navigate", Arguments: `{"action":"open","url":"http://localhost/"}`},
+		{ID: "click", Name: "browser_interact", Arguments: `{"action":"click","selector":"#submit"}`},
 		{ID: "write", Name: "write", Arguments: `{"path":"note","content":"retained"}`},
-		{ID: "dom", Name: "browser_read_dom", Arguments: "{}"},
-		{ID: "type", Name: "browser_type", Arguments: "{}"},
+		{ID: "dom", Name: "browser_read", Arguments: `{"mode":"dom"}`},
+		{ID: "type", Name: "browser_interact", Arguments: `{"action":"type","selector":"#value","text":"test"}`},
 		{ID: "read", Name: "read", Arguments: `{"path":"note"}`},
-		{ID: "eval", Name: "browser_eval", Arguments: "{}"},
+		{ID: "text", Name: "browser_read", Arguments: `{"mode":"text"}`},
+		{ID: "console", Name: "browser_read", Arguments: `{"mode":"console"}`},
+		{ID: "screen", Name: "browser_screenshot", Arguments: "{}"},
+		{ID: "eval", Name: "browser_eval", Arguments: `{"code":"document.title"}`},
+		{ID: "reload", Name: "browser_navigate", Arguments: `{"action":"reload"}`},
 	}
 	record := func(m model.Message) error { results = append(results, m); return nil }
 	if err := executeTools(t.Context(), options, tools, calls, record); err != nil {
@@ -39,11 +43,11 @@ func TestBrowserFailureStopsOnlyLaterBrowserActionsInBatch(t *testing.T) {
 			t.Fatalf("out of order at %d", i)
 		}
 		switch m.CallID {
-		case "click", "type", "eval":
+		case "click", "type", "eval", "reload":
 			if !m.IsError || !strings.HasPrefix(m.Text, "Skipped") {
 				t.Fatal(m)
 			}
-		case "open", "dom":
+		case "open", "dom", "text", "console", "screen":
 			if !m.IsError || !strings.Contains(m.Text, "unknown tool") {
 				t.Fatal(m)
 			}

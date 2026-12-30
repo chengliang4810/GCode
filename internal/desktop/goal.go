@@ -1,13 +1,12 @@
 package desktop
 
 import (
-	"fmt"
-	"gcode/internal/designsystem"
 	"strings"
 	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
+	"gcode/internal/designsystem"
 	"gcode/internal/i18n"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -23,8 +22,6 @@ func goalStatusLabel(goal *contracts.SessionGoal) string {
 		return "Blocked"
 	case contracts.GoalUsageLimited:
 		return "Usage limit reached"
-	case contracts.GoalBudgetLimited:
-		return "Token budget reached"
 	default:
 		return "In progress"
 	}
@@ -55,8 +52,6 @@ func goalGlyph(status contracts.GoalStatus) string {
 		return "danger-triangle"
 	case contracts.GoalUsageLimited:
 		return "clock-circle"
-	case contracts.GoalBudgetLimited:
-		return "wallet"
 	default:
 		return "goal"
 	}
@@ -72,9 +67,6 @@ func goalElapsed(goal *contracts.SessionGoal, now time.Time) int64 {
 
 func (a *App) goalUsageText(goal *contracts.SessionGoal) string {
 	used := footerCount(uint64(max(int64(0), goal.TokensUsed)))
-	if goal.TokenBudget != nil {
-		used += " / " + footerCount(uint64(*goal.TokenBudget))
-	}
 	if goal.UnknownUsageCount > 0 {
 		return i18n.In(a.state.Settings.General.Language, "At least %s Token. Usage incomplete.", used)
 	}
@@ -182,19 +174,10 @@ func (a *App) drawGoalBanner(sessionID string, read func() contracts.Session) {
 					Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.FontSize(design.TextSize(design.TextSmall))).TooltipTruncated()
 				ui.Dynamic(func() {
 					current := goal()
-					key := "goal-duration:" + sessionID
-					var value func() string
-					if current.TokenBudget == nil {
-						value = liveDuration(current.Running(), func(now time.Time) string {
-							return i18n.Duration(a.state.Settings.General.Language, goalElapsed(current, now))
-						})
-					} else {
-						key = "goal-usage:" + sessionID
-						value = func() string {
-							return fmt.Sprintf("%s / %s", compactUsage(current.TokensUsed), compactUsage(*current.TokenBudget))
-						}
-					}
-					designsystem.Counter(value).Key(key).Tooltip(func() string { return a.goalUsageText(current) }).
+					value := liveDuration(current.Running(), func(now time.Time) string {
+						return i18n.Duration(a.state.Settings.General.Language, goalElapsed(current, now))
+					})
+					designsystem.Counter(value).Key("goal-duration:"+sessionID).Tooltip(func() string { return a.goalUsageText(current) }).
 						Style(style.NoShrink(true), style.SingleLine(true), style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted))
 				})
 				ui.Show(func() bool { return !read().Archived }, func() {

@@ -130,7 +130,10 @@ func (s *Service) Tool(session contracts.Session, input model.Message, changed f
 }
 
 func Eligible(session contracts.Session) bool {
-	return session.ID != "" && session.TopLevel() && session.ParentRunID == ""
+	if session.ID == "" || session.ParentRunID != "" || session.ManagedExecution() {
+		return false
+	}
+	return session.TopLevel() || session.SideChat && session.ParentSessionID != ""
 }
 
 func userText(session contracts.Session, input model.Message) string {

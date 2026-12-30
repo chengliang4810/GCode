@@ -30,12 +30,30 @@ func NewToolCall(call model.Call, started time.Time) *contracts.ToolCall {
 		return &tool
 	}
 	if tool.Kind == contracts.ToolBrowser {
-		if call.Name == "browser_open" {
-			var input struct{ URL string }
-			if json.Unmarshal([]byte(call.Arguments), &input) == nil {
+		var input struct{ Action, Mode, URL string }
+		if json.Unmarshal([]byte(call.Arguments), &input) != nil {
+			return &tool
+		}
+		switch call.Name {
+		case "browser_navigate":
+			switch input.Action {
+			case "open":
+				tool.Command = input.Action
 				if u, err := url.Parse(input.URL); err == nil && (u.Scheme == "https" || u.Scheme == "http") {
 					tool.Summary = u.Host
 				}
+			case "back", "forward", "reload", "close":
+				tool.Command = input.Action
+			}
+		case "browser_read":
+			switch input.Mode {
+			case "text", "dom", "console":
+				tool.Command = input.Mode
+			}
+		case "browser_interact":
+			switch input.Action {
+			case "click", "type", "press", "scroll":
+				tool.Command = input.Action
 			}
 		}
 		return &tool
@@ -86,7 +104,7 @@ func NewToolCall(call model.Call, started time.Time) *contracts.ToolCall {
 		// 参数里只有任务编号。这一行读给用户看的是任务名，由引擎按任务
 		// 注册表补；补不到就留空，界面不拿编号顶替名字。
 		tool.TaskID = args.TaskID
-	case contracts.ToolSendMessage, contracts.ToolRespondToCoordinator:
+	case contracts.ToolSendMessage:
 		tool.TaskID, tool.Command = args.To, strings.TrimSpace(args.Message)
 		tool.Summary = strings.Join(strings.Fields(args.Summary), " ")
 	case contracts.ToolAgent:
@@ -307,7 +325,7 @@ func FinishTool(message *contracts.Message, event agent.ToolEnded, at time.Time,
 				tool.TaskActivity = &activity
 				tool.TaskID, tool.TaskStatus, tool.Output = activity.TaskID, activity.Status, ""
 			}
-		case contracts.ToolSendMessage, contracts.ToolRespondToCoordinator:
+		case contracts.ToolSendMessage:
 			tool.Output = ""
 		case contracts.ToolTaskStop:
 			taskStopPresentation(tool, event.Data)

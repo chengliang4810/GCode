@@ -524,9 +524,9 @@ type bashOutputTool struct{ owner *BackgroundTasks }
 
 func (bashOutputTool) Concurrent() bool { return true }
 func (bashOutputTool) Definition() model.Tool {
-	return toolDefinition("bash_output", "Read background shell output. Completion is automatic. Do not poll or use this to wait.", map[string]any{
-		"task_id": map[string]any{"type": "string", "minLength": 1},
-		"block":   map[string]any{"type": "boolean", "default": true},
+	return toolDefinition("bash_output", "Read detailed output from a background shell task. Do not poll.", map[string]any{
+		"task_id": map[string]any{"type": "string", "minLength": 1, "description": "Background task ID returned by shell."},
+		"block":   map[string]any{"type": "boolean", "default": true, "description": "Set false for an immediate snapshot."},
 		"timeout": map[string]any{"type": "integer", "minimum": 0, "maximum": 600, "default": 30, "description": "Wait in seconds"},
 	}, "task_id")
 }
@@ -582,7 +582,7 @@ type killShellTool struct{ owner *BackgroundTasks }
 func (killShellTool) Concurrent() bool { return true }
 func (killShellTool) Definition() model.Tool {
 	return toolDefinition("kill_shell", "Stop a background shell and its child processes.", map[string]any{
-		"task_id": map[string]any{"type": "string", "minLength": 1},
+		"task_id": map[string]any{"type": "string", "minLength": 1, "description": "Background task ID returned by shell."},
 	}, "task_id")
 }
 func (t killShellTool) Execute(ctx context.Context, _ string, raw json.RawMessage) (model.ToolOutput, error) {

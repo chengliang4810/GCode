@@ -37,9 +37,10 @@
 
 | 用途 | 工具 |
 | --- | --- |
-| 导航 | `browser_open`、`browser_back`、`browser_forward`、`browser_reload`、`browser_close` |
-| 阅读与检查 | `browser_read`、`browser_read_dom`、`browser_console`、`browser_screenshot` |
-| 操作 | `browser_click`、`browser_type`、`browser_press`、`browser_scroll` |
+| 导航 | `browser_navigate` 的 `action` 可选 `open`、`back`、`forward`、`reload`、`close` |
+| 阅读与检查 | `browser_read` 的 `mode` 可选 `text`、`dom`、`console` |
+| 操作 | `browser_interact` 的 `action` 可选 `click`、`type`、`press`、`scroll` |
+| 截图 | `browser_screenshot` |
 | 本机页面调试 | `browser_eval` |
 
 内置浏览器只向智能体开放本对话的临时标签。网页没有访问 GCode 业务接口的脚本桥。脚本求值限于内置智能体标签中的 localhost 和回环地址，执行前再次核对来源。普通页面操作不代填密码或选择上传文件。截图仅提供给支持图片输入的模型。只读角色和工具权限仍然有效。浏览器操作失败后跳过同批后续写操作，可继续读取页面检查结果。
@@ -49,7 +50,7 @@
 1. 点击“导出扩展并打开文件夹”。在 Chrome 打开 `chrome://extensions`，开启“开发者模式”，选择“加载已解压的扩展程序”，选中导出的 `chrome-extension` 文件夹。升级 GCode 后重新导出并在扩展页点“重新加载”。
 2. 在目标对话生成并复制一次性授权码。在希望分享的网页上点击 GCode 扩展图标，或按 `Alt+Shift+G`。核对网站，2 分钟内粘贴授权码并同意。不要把授权码发进对话。看到已授权后再向智能体发送指令。
 3. 扩展会直接操作这个标签页，读取到的内容可能发送给当前对话使用的模型。可先自行打开一个专用的标签页。只分享适合发送给模型的内容，登录、验证码、付款和其他敏感操作由你完成。识别到密码或一次性验证码输入框时停止共享。
-4. 在 GCode 或扩展中解除授权，关闭该标签、切换网站或断开连接也会结束共享。重新授权需要新码。智能体调用 `browser_close` 只解除共享，保留原标签。
+4. 在 GCode 或扩展中解除授权，关闭该标签、切换网站或断开连接也会结束共享。重新授权需要新码。智能体调用 `browser_navigate` 的 `close` 操作 只解除共享，保留原标签。
 
 扩展面向 Chrome 116 及以上版本。使用 [activeTab](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab) 和 scripting，不申请所有网站的访问权限。只连接本机回环地址，每次只绑定一个对话和一个标签。授权限于同源网页，即协议、主机和端口均相同。扩展不提供截图、控制台、任意脚本或读取浏览器凭据的接口，也不把这个标签加入手机或远程桌面客户端的网页列表。
 
@@ -65,7 +66,7 @@ gcode-server install-browser
 
 可用 `GCODE_PINCHTAB` 指定已校验版本的绝对路径，`GCODE_CHROME` 指定 Chrome 或 Chromium 的可执行文件。缺少浏览器时请安装后重启。Linux 宿主请用普通用户启动，保留 Chromium 沙箱。最小化 Alpine Linux 3.23 amd64 环境还需安装 `gcompat` 提供 ELF 加载器。无需手工运行 PinchTab 服务或开放防火墙端口，宿主在第一次打开页面时按需启动本机进程。
 
-每个对话使用独立临时目录。最多同时运行 4 个隔离浏览器。后台任务结束后释放，普通对话在关闭、切换、归档、删除或闲置 15 分钟后释放。使用 `browser_read_dom` 返回的最新元素编号点击和填写，页面变化后重新读取。支持导航、读取、输入、滚动和截图，不提供控制台和任意脚本。
+每个对话使用独立临时目录。最多同时运行 4 个隔离浏览器。后台任务结束后释放，普通对话在关闭、切换、归档、删除或闲置 15 分钟后释放。使用 `browser_read` 的 `dom` 模式 返回的最新元素编号点击和填写，页面变化后重新读取。支持导航、读取、输入、滚动和截图，不提供控制台和任意脚本。
 
 ## 在另一台电脑上打开网页
 

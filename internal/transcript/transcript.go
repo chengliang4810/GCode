@@ -128,7 +128,7 @@ func Title(block contracts.Block) (label, detail, glyph string, ok bool) {
 		}
 		return "Render HTML", t.Summary, "global", true
 	case contracts.ToolBrowser:
-		return browserAction(t.Name), t.Summary, "global", true
+		return browserAction(t), t.Summary, "global", true
 	case contracts.ToolMemory:
 		switch t.Summary {
 		case "search":
@@ -151,9 +151,10 @@ func Title(block contracts.Block) (label, detail, glyph string, ok bool) {
 	case contracts.ToolTaskStatus:
 		return "Check task status", t.Summary, "checklist", true
 	case contracts.ToolSendMessage:
+		if t.TaskID == "" {
+			return "Report progress", t.Summary, "chat-round-line", true
+		}
 		return "Message agent", t.Summary, "chat-round-line", true
-	case contracts.ToolRespondToCoordinator:
-		return "Report progress", t.Summary, "chat-round-line", true
 	case contracts.ToolGoalUpdate:
 		return "Update goal", t.Summary, "checklist", true
 	case contracts.ToolGoalRead:
@@ -344,7 +345,7 @@ func ToolBody(block contracts.Block, language string) string {
 			return taskActivityBody(language, *tool.TaskActivity)
 		}
 		return strings.TrimSpace(tool.Output)
-	case contracts.ToolSendMessage, contracts.ToolRespondToCoordinator:
+	case contracts.ToolSendMessage:
 		return strings.TrimSpace(tool.Command + "\n" + tool.Output)
 	}
 	parts := make([]string, 0, 2)

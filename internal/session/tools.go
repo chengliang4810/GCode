@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"gcode/internal/agent"
-	"gcode/internal/contracts"
 	"gcode/internal/mcp"
 )
 
@@ -18,12 +17,8 @@ func (p Prompt) SelectTools(tools []agent.Tool) []agent.Tool {
 			if name == "write" || name == "edit" {
 				return true
 			}
-			if contracts.ToolKindFor(name) == contracts.ToolBrowser {
-				switch name {
-				case "browser_open", "browser_read", "browser_read_dom", "browser_screenshot", "browser_scroll", "browser_console", "browser_close":
-				default:
-					return true
-				}
+			if name == "browser_eval" {
+				return true
 			}
 		}
 		if p.Child == nil {

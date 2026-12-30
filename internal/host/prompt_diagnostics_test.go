@@ -102,13 +102,13 @@ func TestRequestPrefixAndDiagnosticsAcrossProtocols(t *testing.T) {
 					t.Fatal("changed system prefix or tools between turns")
 				}
 				prefix, definitions = system, string(toolsJSON)
-				for _, name := range []string{"<tools>", "<rules>", "<project_context>", "GLOBAL_DIAGNOSTIC", "OVERRIDE_DIAGNOSTIC SYSTEM_PROMPT_DYNAMIC_BOUNDARY", "<skills>", "<name>pin</name>", "<model>", "<cwd>"} {
+				for _, name := range []string{"GLOBAL_DIAGNOSTIC", "<tools>", "<rules>", "OVERRIDE_DIAGNOSTIC SYSTEM_PROMPT_DYNAMIC_BOUNDARY", "<skills>", "<name>pin</name>", "# Environment", "- Primary working directory: ", "- Is a Git repository: false", "- Platform: ", "- Shell: ", "- OS version: ", "Today's date is "} {
 					if strings.Count(system, name) != 1 {
 						t.Fatalf("missing or repeated %s", name)
 					}
 					system = strings.SplitN(system, name, 2)[1]
 				}
-				if strings.Contains(prefix, "<name>alpha</name>") || strings.Contains(prefix, "SHADOWED_DIAGNOSTIC") || strings.Contains(prefix, "HIDDEN_BODY") {
+				if strings.Contains(prefix, "<project_context>") || strings.Contains(prefix, "<project_instructions") || strings.Contains(prefix, "<model>") || strings.Contains(prefix, "<cwd>") || strings.Contains(prefix, "<name>alpha</name>") || strings.Contains(prefix, "SHADOWED_DIAGNOSTIC") || strings.Contains(prefix, "HIDDEN_BODY") {
 					t.Fatal("extra context")
 				}
 			}
@@ -133,7 +133,7 @@ func TestRequestPrefixAndDiagnosticsAcrossProtocols(t *testing.T) {
 				for _, part := range record.Parts {
 					got[part.Kind] = part
 				}
-				if got["project"].Source != filepath.Join(dir, "AGENTS.override.md") || got["global"].Tokens == 0 || got["definitions"].Tokens == 0 || !got["delegates"].Dynamic || got["input"].Tokens == 0 {
+				if got["date"].Tokens == 0 || got["environment"].Tokens == 0 || got["project"].Source != filepath.Join(dir, "AGENTS.override.md") || got["global"].Tokens == 0 || got["definitions"].Tokens == 0 || !got["delegates"].Dynamic || got["input"].Tokens == 0 {
 					t.Fatal(got)
 				}
 				for _, view := range []diagnostics.RequestView{diagnostics.System, diagnostics.Tools, diagnostics.History, diagnostics.Raw} {
@@ -209,7 +209,7 @@ func TestLinkedWorktreeInstructionsKeepNestedWorkingDirectory(t *testing.T) {
 		t.Fatalf("unexpected call count: %d", len(requests))
 	}
 	system := <-requests
-	if strings.Contains(system, "IGNORED_") || strings.Count(system, "GLOBAL_INSTRUCTIONS") != 1 || strings.Count(system, "LINKED_ROOT") != 1 || !strings.Contains(system, "<cwd>\n"+filepath.ToSlash(dir)+"\n</cwd>") {
+	if strings.Contains(system, "IGNORED_") || strings.Count(system, "GLOBAL_INSTRUCTIONS") != 1 || strings.Count(system, "LINKED_ROOT") != 1 || !strings.Contains(system, "- Primary working directory: "+filepath.ToSlash(dir)+"\n- Is a Git repository: true") {
 		t.Fatal("worktree must read its root override and preserve the nested execution directory")
 	}
 }

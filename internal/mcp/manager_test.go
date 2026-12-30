@@ -270,6 +270,17 @@ func TestMCPManagerDiscoveryExposureAndConnectionLifecycle(t *testing.T) {
 	if starts.Load() != 2 || manager.Active("second", name) {
 		t.Fatal("cross-session activation")
 	}
+	prefix := tools[name].Definition()
+	changed := prefix
+	changed.Description += " changed"
+	manager.RestoreDiscovery("second", []model.Tool{changed})
+	if manager.Active("second", name) {
+		t.Fatal("restored a changed tool")
+	}
+	manager.RestoreDiscovery("second", []model.Tool{prefix})
+	if !manager.Active("second", name) || manager.Active("second", "list_mcp_resources") {
+		t.Fatal("side chat should restore only discovered tools from its copied prompt")
+	}
 	closeFirst := manager.Detach("first")
 	if closeFirst == nil || manager.Detach("first") != nil || stops.Load() != 0 || manager.Instructions("first") != "" {
 		t.Fatal("detach must only remove the session from the manager")

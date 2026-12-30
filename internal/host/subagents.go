@@ -1,6 +1,7 @@
 package host
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -157,6 +158,7 @@ func (e *Host) spawnSubagentLocked(
 	}
 	execution := delegation.NewChild(ctx, parentID, profile, background, parentRun.Providers, parentRun.Goal, parentRun.Hook)
 	e.journal.MarkDirty(parentID)
+	e.journal.Transcripts[child.ID].Prompt.CacheRoot = cmp.Or(e.journal.Transcripts[parentID].Prompt.CacheRoot, parentID)
 	e.journal.Transcripts[child.ID].Append(model.Message{Role: "user", Text: prompt})
 	e.journal.AppendMessage(contracts.SendMessage{SessionID: child.ID, Text: prompt}.UserMessage(contracts.NewID("message"), child.CreatedAt))
 	block := contracts.Block{ID: blockID, Kind: "subagent", Subagent: &contracts.Subagent{

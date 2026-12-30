@@ -14,7 +14,7 @@ import (
 	"gcode/internal/processutil"
 )
 
-var errNotRepository = errors.New("not a git repository")
+var ErrNotRepository = errors.New("not a git repository")
 
 // rev-parse also exits 128 for an invalid -C path or broken Git metadata.
 func missingRepository(diagnostic string) bool {
@@ -70,7 +70,7 @@ func runBounded(ctx context.Context, directory, index string, input []byte, stdo
 	if err != nil {
 		message := strings.TrimSpace(diagnostic.String())
 		if probeRoot && command.ProcessState != nil && command.ProcessState.ExitCode() == 128 && missingRepository(message) {
-			return "", fmt.Errorf("git %s: %w: %w", args[0], errNotRepository, err)
+			return "", fmt.Errorf("git %s: %w: %w", args[0], ErrNotRepository, err)
 		}
 		return "", fmt.Errorf("git %s: %s: %w", args[0], message, err)
 	}

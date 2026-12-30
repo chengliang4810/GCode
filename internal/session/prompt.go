@@ -3,10 +3,12 @@ package session
 import (
 	"embed"
 	"fmt"
-	"html"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"gcode/internal/agent"
 	"gcode/internal/browser"
@@ -29,20 +31,17 @@ func markdownPrompt(name string) string {
 }
 
 type Prompt struct {
-	Shell        string
-	Directory    string
-	Instructions []resources.Instruction
-	ModelID      string
-	ProviderID   string
-	Skills       string
-	MCP          string
-	Warnings     []string
-	SideChat     bool
-	Child        *contracts.SubagentProfile
-	ReadOnlyRole bool
-	Memory       memory.Prompt
-	Delegates    []contracts.SubagentProfile
-	Browser      browser.Engine
+	Shell         string
+	Directory     string
+	Instructions  []resources.Instruction
+	GitRepository *bool
+	Skills        string
+	MCP           string
+	Child         *contracts.SubagentProfile
+	ReadOnlyRole  bool
+	Memory        memory.Prompt
+	Delegates     []contracts.SubagentProfile
+	Browser       browser.Engine
 }
 
 func (p Prompt) ReadOnly() bool {
@@ -103,7 +102,7 @@ func (b *systemBuilder) tools(active map[string]bool, engine browser.Engine, she
 			scope := "Use only this conversation's isolated temporary tab in GCode. Use page scripts only on the user's own local development or test page."
 			switch engine {
 			case browser.Isolated:
-				scope = "Use only this conversation's isolated temporary tab in headless PinchTab. Use selector references from browser_read_dom and refresh them after page changes."
+				scope = "Use only this conversation's isolated temporary tab in headless PinchTab. Use selector references from browser_read in dom mode and refresh them after page changes."
 			case browser.Chrome:
 				scope = "Use only the Chrome tab explicitly shared with this conversation. Read it before navigating. Stay on that origin. Actions affect the user's live tab. Closing releases sharing and leaves the tab open."
 			}
@@ -114,42 +113,10 @@ func (b *systemBuilder) tools(active map[string]bool, engine browser.Engine, she
 	rules = append(rules, markdownPrompt("rules"))
 	b.add("rules", "session/prompts/rules.md", "<rules>\n"+strings.Join(rules, "\n")+"\n</rules>")
 	if active["shell"] {
-		b.add("shell", "agent/shell.md", agent.EnvironmentInstructions(shell))
+		b.add("shell", "agent/shell.md", agent.ShellInstructions(shell))
 	}
 	if active["shell"] || active["subagent"] {
 		b.markdown("background")
-	}
-	if active["bash_output"] {
-		b.markdown("bash_output")
-	}
-	if active["kill_shell"] {
-		b.markdown("kill_shell")
-	}
-	if active["task_status"] {
-		b.markdown("task_status")
-	}
-	if active[delegation.SendMessage] {
-		b.markdown("coordinator")
-	}
-	if active[delegation.RespondToCoordinator] {
-		b.markdown("report_progress")
-	}
-}
-
-func (b *systemBuilder) project(files []resources.Instruction) {
-	for i, file := range files {
-		kind := "project"
-		if file.Global {
-			kind = "global"
-		}
-		content := fmt.Sprintf("<project_instructions path=\"%s\">\n%s\n</project_instructions>", html.EscapeString(file.Path), file.Text)
-		if i == 0 {
-			content = markdownPrompt("project") + "\n\n" + content
-		}
-		if i == len(files)-1 {
-			content += "\n</project_context>"
-		}
-		b.add(kind, file.Path, content)
 	}
 }
 
@@ -160,21 +127,32 @@ func (p Prompt) Apply(req *model.Request, goal string) {
 	}
 	var b systemBuilder
 	b.markdown("base")
-	b.tools(active, p.Browser, p.Shell)
-	b.project(p.Instructions)
 	if active["skill"] {
-		b.markdown("skills", p.Skills)
+		b.markdown("session_guidance")
 	}
-	if p.ModelID != "" {
-		b.markdown("model", p.ModelID, p.ProviderID)
+	for _, file := range p.Instructions {
+		if file.Global {
+			b.add("global", file.Path, strings.Trim(file.Text, "\r\n"))
+		}
 	}
-	b.add("cwd", p.Directory, "<cwd>\n"+filepath.ToSlash(p.Directory)+"\n</cwd>")
+	b.tools(active, p.Browser, p.Shell)
+	for _, file := range p.Instructions {
+		if !file.Global {
+			b.add("project", file.Path, strings.Trim(file.Text, "\r\n"))
+		}
+	}
+	if active["skill"] && strings.TrimSpace(p.Skills) != "" {
+		b.markdown("skills", strings.TrimSpace(p.Skills))
+	}
+	gitStatus := "unknown"
+	if p.GitRepository != nil {
+		gitStatus = strconv.FormatBool(*p.GitRepository)
+	}
+	b.markdown("environment", filepath.ToSlash(p.Directory), gitStatus, runtime.GOOS, p.Shell, osVersion())
+	b.markdown("date", time.Now().Format(time.DateOnly))
 	b.dynamic = true
 	b.add("memory_rules", "memory/instructions", p.Memory.Rules)
 	b.add("memory", "memory/recall", p.Memory.Recall)
-	if p.SideChat && p.Child == nil {
-		b.markdown("side_chat")
-	}
 	if p.Child != nil {
 		b.add("child", p.Child.SourcePath, fmt.Sprintf(markdownPrompt("child"), p.Child.Prompt))
 		if p.ReadOnly() {
@@ -186,18 +164,8 @@ func (p Prompt) Apply(req *model.Request, goal string) {
 	if active["tool_search"] {
 		b.add("mcp", "tool_search", p.MCP)
 	}
-	b.warnings(p.Warnings)
 	b.add("goal", "session/goal", goal)
 	req.System, req.Sections = b.text.String(), b.sections
-}
-
-func (b *systemBuilder) warnings(messages []string) {
-	if len(messages) == 0 {
-		return
-	}
-	lines := slices.Clone(messages)
-	slices.Sort(lines)
-	b.markdown("warnings", strings.Join(slices.Compact(lines), "\n"))
 }
 
 // StoredPrompt keeps request-local recall out of forks and manual compaction.
@@ -231,33 +199,4 @@ func sectionContent(req model.Request, i int) (string, bool) {
 		content = strings.TrimSuffix(content, "\n\n")
 	}
 	return content, ok
-}
-
-// AppendWarnings keeps auxiliary requests and manual summaries on the same
-// section boundary as conversation requests.
-func AppendWarnings(req *model.Request, warnings []string) {
-	if len(warnings) == 0 {
-		return
-	}
-	var b systemBuilder
-	if len(req.Sections) == 0 {
-		b.add("system", "", req.System)
-	}
-	for i, section := range req.Sections {
-		content, ok := sectionContent(*req, i)
-		if !ok {
-			return
-		}
-		b.dynamic = section.Dynamic
-		if section.Kind == "warnings" {
-			_, existing, _ := strings.Cut(content, "\n")
-			b.warnings(append(strings.Split(existing, "\n"), warnings...))
-			warnings = nil
-			continue
-		}
-		b.add(section.Kind, section.Source, content)
-	}
-	b.dynamic = true
-	b.warnings(warnings)
-	req.System, req.Sections = b.text.String(), b.sections
 }

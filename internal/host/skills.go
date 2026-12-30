@@ -171,6 +171,9 @@ func (s *turnSkills) attach(t *turn, req *model.Request) string {
 	}
 	transcript.History = withSkillListing(transcript.History, delta)
 	transcript.Context = withSkillListing(transcript.Context, delta)
+	if n := len(transcript.Context); n > 0 && transcript.Context[n-1].UserInput {
+		t.live.run.SideChat.ReplaceInput(transcript.Context[n-1])
+	}
 	e.journal.MarkDirty(id)
 	req.History = withSkillListing(req.History, delta)
 	return s.pinned
@@ -187,7 +190,7 @@ func userPickedSkill(source, name string) bool {
 }
 
 func (t *turn) skillTool(s *turnSkills, profiles []contracts.SubagentProfile) agent.Tool {
-	def := model.Tool{Name: "skill", Description: "Load a skill by name, or search available skills by keyword.", Parameters: map[string]any{
+	def := model.Tool{Name: "skill", Description: "Load SKILL.md by exact name with optional args, or use query to find skills by keyword.", Parameters: map[string]any{
 		"type": "object", "additionalProperties": false, "properties": map[string]any{
 			"skill": map[string]any{"type": "string", "description": "Exact skill name"},
 			"args":  map[string]any{"type": "string", "description": "Task or arguments"},

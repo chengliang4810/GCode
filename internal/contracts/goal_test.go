@@ -8,14 +8,13 @@ import (
 
 func TestGoalEditValidationAndClone(t *testing.T) {
 	command := UpdateGoal{Action: GoalEdit, SessionID: "session", ID: "goal",
-		GoalEdit: &GoalEditInput{Objective: "Edited objective", ExpectedRevision: 7, TokenBudget: new(int64(4000))}}
+		GoalEdit: &GoalEditInput{Objective: "Edited objective", ExpectedRevision: 7}}
 	if err := command.Validate(); err != nil {
 		t.Fatal(err)
 	}
 	cloned := command.Freeze().(UpdateGoal)
-	*cloned.GoalEdit.TokenBudget = 1
 	cloned.GoalEdit.Objective = "changed by worker"
-	if command.GoalEdit.Objective != "Edited objective" || *command.GoalEdit.TokenBudget != 4000 {
+	if command.GoalEdit.Objective != "Edited objective" {
 		t.Fatal("goal edit clone shares worker state")
 	}
 	for _, input := range []GoalEditInput{
@@ -44,12 +43,11 @@ func TestGoalValidationAndCloneOwnership(t *testing.T) {
 	now := time.Now()
 	goal := &SessionGoal{
 		Objective: "task", ActiveSince: &now,
-		TokenBudget: new(int64(2100)),
 	}
 	snapshot := CloneSnapshot(Snapshot{Sessions: []Session{{Goal: goal}}})
 	clone := snapshot.Sessions[0].Goal
-	*clone.ActiveSince, *clone.TokenBudget = now.Add(time.Hour), 1300
-	if !goal.ActiveSince.Equal(now) || *goal.TokenBudget != 2100 {
+	*clone.ActiveSince = now.Add(time.Hour)
+	if !goal.ActiveSince.Equal(now) {
 		t.Fatal("snapshot shares mutable authoritative goal state")
 	}
 	input.References = []PromptReference{{ID: "original"}}

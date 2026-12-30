@@ -25,35 +25,37 @@ func TaskStatusLabel(status string) string {
 	return status
 }
 
-func browserAction(name string) string {
-	switch name {
-	case "browser_open":
-		return "Open web page"
-	case "browser_read":
-		return "Read web page"
-	case "browser_read_dom":
-		return "Inspect page elements"
-	case "browser_click":
-		return "Click page element"
-	case "browser_type":
-		return "Fill page field"
-	case "browser_press":
-		return "Press page key"
-	case "browser_scroll":
-		return "Scroll page"
+func browserAction(tool *contracts.ToolCall) string {
+	switch tool.Name {
 	case "browser_screenshot":
 		return "Capture web page"
-	case "browser_console":
-		return "Read browser console"
 	case "browser_eval":
 		return "Run local page script"
-	case "browser_back":
+	}
+	switch tool.Command {
+	case "open":
+		return "Open web page"
+	case "text":
+		return "Read web page"
+	case "dom":
+		return "Inspect page elements"
+	case "click":
+		return "Click page element"
+	case "type":
+		return "Fill page field"
+	case "press":
+		return "Press page key"
+	case "scroll":
+		return "Scroll page"
+	case "console":
+		return "Read browser console"
+	case "back":
 		return "Navigate back"
-	case "browser_forward":
+	case "forward":
 		return "Navigate forward"
-	case "browser_reload":
+	case "reload":
 		return "Reload page"
-	case "browser_close":
+	case "close":
 		return "Close tab"
 	}
 	return "Browser"

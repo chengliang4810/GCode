@@ -18,6 +18,8 @@ func TestSubagentMessageSchemaAndBoundaries(t *testing.T) {
 		{false, `{"summary":"Question","message":"How far?"}`, false},
 		{false, `{"to":" ","summary":"Question","message":"How far?"}`, false},
 		{true, `{"summary":"Check","message":"Blocked"}`, true},
+		{true, `{"to":"","summary":"Check","message":"Blocked"}`, false},
+		{true, `{"to":null,"summary":"Check","message":"Blocked"}`, false},
 		{true, `{"to":"another-parent","summary":"Check","message":"Blocked"}`, false},
 		{true, `{"summary":"Check","message":"  "}`, false},
 		{true, `{"summary":"Check","message":"Blocked","user_approved":true}`, false},

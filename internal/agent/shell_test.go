@@ -50,8 +50,11 @@ func executeShell(t *testing.T, ctx context.Context, cwd, shell, command string,
 
 func TestShellGuidanceByRuntime(t *testing.T) {
 	for _, shell := range []string{"bash", "pwsh", "powershell"} {
-		prompt := EnvironmentInstructions(shell)
-		if !strings.Contains(prompt, "Shell: "+shell) || strings.Contains(prompt, "rg --files") != (shell == "bash") || strings.Contains(prompt, "$env:NAME") != (shell != "bash") {
+		prompt := ShellInstructions(shell)
+		if strings.Contains(prompt, "Host:") || strings.Contains(prompt, "Shell:") || strings.Contains(prompt, "%s") {
+			t.Fatalf("unexpected environment data in shell guidance: %q", prompt)
+		}
+		if strings.Contains(prompt, "rg --files") != (shell == "bash") || strings.Contains(prompt, "$env:NAME") != (shell != "bash") {
 			t.Fatal(prompt)
 		}
 	}

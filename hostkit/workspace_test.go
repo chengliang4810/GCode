@@ -15,7 +15,9 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/host"
+	"gcode/internal/model"
 	"gcode/internal/remote"
+	"gcode/internal/session"
 	"gcode/internal/storage"
 )
 
@@ -242,8 +244,8 @@ func TestMobileTranscriptPreservesOrderAndHidesReasoning(t *testing.T) {
 func TestMobileSubagentCommunication(t *testing.T) {
 	v := view{}
 	v.appendMessages([]contracts.Message{{ID: "m", Role: "assistant", Blocks: []contracts.Block{
-		{ID: "a", Kind: "tool", Tool: &contracts.ToolCall{Name: "send_message", Summary: "询问进展", Command: "审查进度如何？", Status: "completed"}},
-		{ID: "b", Kind: "tool", Tool: &contracts.ToolCall{Name: "respond_to_coordinator", Summary: "已检查", Command: "还在跑测试", Status: "completed"}},
+		{ID: "a", Kind: "tool", Tool: session.NewToolCall(model.Call{ID: "a", Name: "send_message", Arguments: `{"to":"child","summary":"询问进展","message":"审查进度如何？"}`}, time.Time{})},
+		{ID: "b", Kind: "tool", Tool: session.NewToolCall(model.Call{ID: "b", Name: "send_message", Arguments: `{"summary":"已检查","message":"还在跑测试"}`}, time.Time{})},
 		{ID: "c", Kind: "tool", Tool: &contracts.ToolCall{Name: "task_status", Summary: "审查", Status: "completed", TaskActivity: &contracts.TaskActivity{
 			Status: "running", CurrentTool: "shell", LastReport: "已检查", ElapsedSeconds: 65,
 		}}},
@@ -268,5 +270,29 @@ func TestMobileGroupResolvesToolUpdates(t *testing.T) {
 	v.appendMessages(messages, false, true)
 	if len(v.Messages) != 1 || len(v.Messages[0].Activity) != 2 || !v.Messages[0].Expanded || v.Messages[0].Text == "" || !strings.Contains(v.Messages[0].Activity[0].Detail, "today") {
 		t.Fatalf("%+v", v.Messages)
+	}
+}
+
+func TestMobileBrowserActions(t *testing.T) {
+	for _, tc := range []struct {
+		name, args, label, caption string
+		openable                   bool
+	}{
+		{"browser_navigate", `{"action":"open","url":"https://example.test/private"}`, "打开网页", "example.test", true},
+		{"browser_navigate", `{"action":"close"}`, "关闭标签页", "", false},
+		{"browser_read", `{"mode":"dom"}`, "查看网页元素", "", true},
+		{"browser_read", `{"mode":"console"}`, "读取浏览器控制台", "", true},
+		{"browser_interact", `{"action":"type","selector":"#private","text":"private"}`, "填写网页字段", "", true},
+	} {
+		tool := session.NewToolCall(model.Call{ID: "call", Name: tc.name, Arguments: tc.args}, time.Time{})
+		var v view
+		v.appendMessages([]contracts.Message{{ID: "m", Role: "assistant", Blocks: []contracts.Block{{ID: "call", Kind: "tool", Tool: tool}}}}, false, false)
+		if len(v.Messages) != 1 || len(v.Messages[0].Activity) != 1 {
+			t.Fatalf("missing browser action for %s", tc.args)
+		}
+		step := v.Messages[0].Activity[0]
+		if step.Text != tc.label || step.Caption != tc.caption || step.Glyph != "global" || step.Browser != tc.openable || v.Messages[0].Browser != tc.openable {
+			t.Errorf("unexpected browser row for %s: %+v", tc.args, step)
+		}
 	}
 }

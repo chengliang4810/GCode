@@ -24,12 +24,11 @@ import (
 func TestBrowserToolSchemasAndRoles(t *testing.T) {
 	host := new(Host)
 	inputs := map[string]string{
-		"browser_open":   `{"url":"http://localhost:8080/"}`,
-		"browser_click":  `{"selector":"#save"}`,
-		"browser_type":   `{"selector":"#text","text":"","press_enter":true}`,
-		"browser_eval":   `{"code":"document.title"}`,
-		"browser_press":  `{"key":"Enter"}`,
-		"browser_scroll": `{"dy":0.5}`,
+		"browser_navigate":   `{"action":"open","url":"http://localhost:8080/"}`,
+		"browser_read":       `{"mode":"text"}`,
+		"browser_interact":   `{"action":"type","selector":"#text","text":"","press_enter":true}`,
+		"browser_eval":       `{"code":"document.title"}`,
+		"browser_screenshot": `{}`,
 	}
 	names := func(tools []agent.Tool) []string {
 		var result []string
@@ -39,8 +38,8 @@ func TestBrowserToolSchemasAndRoles(t *testing.T) {
 		return result
 	}
 	route := browserRoute{browserPage: &browserPage{engine: browser.Embedded}}
-	all := host.browserTools(route, true)
-	if !slices.Equal(names(all), contracts.BrowserToolNames()) || slices.Contains(names(host.browserTools(route, false)), "browser_screenshot") {
+	all := host.browserTools(route, true, false)
+	if !slices.Equal(names(all), contracts.BrowserToolNames()) || slices.Contains(names(host.browserTools(route, false, false)), "browser_screenshot") {
 		t.Fatal("incorrect tool inventory or vision gate")
 	}
 	for _, tool := range all {
@@ -68,21 +67,62 @@ func TestBrowserToolSchemasAndRoles(t *testing.T) {
 	for _, prompt := range []session.Prompt{
 		{ReadOnlyRole: true}, {Child: &contracts.SubagentProfile{ID: "Explore", Tools: []string{"browser_*"}}},
 	} {
-		got := names(prompt.SelectTools(slices.Clone(all)))
-		want := []string{"browser_open", "browser_read", "browser_read_dom", "browser_scroll", "browser_screenshot", "browser_console", "browser_close"}
+		got := names(prompt.SelectTools(host.browserTools(route, true, prompt.ReadOnly())))
+		want := []string{"browser_navigate", "browser_read", "browser_interact", "browser_screenshot"}
 		if !slices.Equal(got, want) {
 			t.Fatalf("read-only browser tools: %v", got)
 		}
 	}
-	prompt := session.Prompt{Child: &contracts.SubagentProfile{Tools: []string{"browser_read*"}, DisallowedTools: []string{"browser_read_dom"}}}
+	prompt := session.Prompt{Child: &contracts.SubagentProfile{Tools: []string{"browser_read", "browser_interact"}, DisallowedTools: []string{"browser_interact"}}}
 	if got := names(prompt.SelectTools(all)); !slices.Equal(got, []string{"browser_read"}) {
 		t.Fatal(got)
 	}
 }
 
+func TestBrowserGroupedArguments(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw, operation string
+		readOnly             bool
+	}{
+		{"browser_navigate", `{"action":"open","url":"https://localhost/"}`, "open", true},
+		{"browser_navigate", `{"action":"back"}`, "back", false},
+		{"browser_navigate", `{"action":"forward"}`, "forward", false},
+		{"browser_navigate", `{"action":"reload"}`, "reload", false},
+		{"browser_navigate", `{"action":"close"}`, "close", true},
+		{"browser_read", `{"mode":"text"}`, "text", true},
+		{"browser_read", `{"mode":"dom"}`, "dom", true},
+		{"browser_read", `{"mode":"console"}`, "console", true},
+		{"browser_interact", `{"action":"click","selector":"#save"}`, "click", false},
+		{"browser_interact", `{"action":"type","selector":"#name","text":"","press_enter":false}`, "type", false},
+		{"browser_interact", `{"action":"press","key":"Enter"}`, "press", false},
+		{"browser_interact", `{"action":"scroll","dx":1,"dy":0}`, "scroll", true},
+		{"browser_navigate", `{"action":"open"}`, "", false},
+		{"browser_navigate", `{"action":"close","url":"https://localhost/"}`, "", false},
+		{"browser_navigate", `{"action":"click"}`, "", false},
+		{"browser_read", `{}`, "", false},
+		{"browser_read", `{"mode":"click"}`, "", false},
+		{"browser_read", `{"mode":"text","code":"1"}`, "", false},
+		{"browser_interact", `{"action":"click","selector":"#save","press_enter":false}`, "", false},
+		{"browser_interact", `{"action":"type","selector":"#name"}`, "", false},
+		{"browser_interact", `{"action":"press","key":"Enter","text":""}`, "", false},
+		{"browser_interact", `{"action":"scroll","dx":1}`, "", false},
+		{"browser_interact", `{"action":"scroll","dy":1,"selector":"#save"}`, "", false},
+		{"browser_interact", `{"action":"scroll","dy":null}`, "", false},
+	} {
+		for _, readOnly := range []bool{false, true} {
+			def := browserDefinition(tc.name, browser.Embedded, readOnly)
+			args, err := parseBrowserArgs(def, []byte(tc.raw))
+			want := tc.operation != "" && (!readOnly || tc.readOnly)
+			if (err == nil) != want || want && args.operation != tc.operation {
+				t.Errorf("%s %s readOnly=%t: operation=%s error=%v", tc.name, tc.raw, readOnly, args.operation, err)
+			}
+		}
+	}
+}
+
 func TestBrowserToolBoundaries(t *testing.T) {
 	for _, value := range []string{"file:///tmp/test.html", "http://user@localhost/", "javascript:void(0)", "https:///missing"} {
-		_, err := runBrowserTool(t.Context(), nil, browser.Target{SessionID: "owner", Automated: true}, "browser_open", []byte(`{"url":"`+value+`"}`))
+		_, err := runBrowserTool(t.Context(), nil, browser.Target{SessionID: "owner", Automated: true}, browserArgs{operation: "open", URL: value})
 		if !errors.Is(err, errBrowserURL) {
 			t.Errorf("invalid URL accepted: %v", err)
 		}

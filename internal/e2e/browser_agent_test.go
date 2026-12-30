@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -56,42 +57,42 @@ func runDesktopAgentBrowser(t *testing.T, engine browser.Engine) {
 	defer site.Close()
 	type step struct{ name, args, expected string }
 	steps := []step{
-		{"browser_open", fmt.Sprintf(`{"url":%q}`, site.URL+"/"), "Workbench QA"},
-		{"browser_open", fmt.Sprintf(`{"url":%q}`, site.URL+"/details"), "Detail page"},
-		{"browser_back", "{}", "Workbench QA"},
-		{"browser_read", "{}", "Browser interaction"},
-		{"browser_forward", "{}", "Detail page"},
-		{"browser_read", "{}", "Second page loaded"},
-		{"browser_back", "{}", "Workbench QA"},
-		{"browser_reload", "{}", "Workbench QA"},
-		{"browser_read_dom", "{}", "Confirm"},
+		{"browser_navigate", fmt.Sprintf(`{"action":"open","url":%q}`, site.URL+"/"), "Workbench QA"},
+		{"browser_navigate", fmt.Sprintf(`{"action":"open","url":%q}`, site.URL+"/details"), "Detail page"},
+		{"browser_navigate", `{"action":"back"}`, "Workbench QA"},
+		{"browser_read", `{"mode":"text"}`, "Browser interaction"},
+		{"browser_navigate", `{"action":"forward"}`, "Detail page"},
+		{"browser_read", `{"mode":"text"}`, "Second page loaded"},
+		{"browser_navigate", `{"action":"back"}`, "Workbench QA"},
+		{"browser_navigate", `{"action":"reload"}`, "Workbench QA"},
+		{"browser_read", `{"mode":"dom"}`, "Confirm"},
 		{"browser_eval", `{"code":"history.pushState({}, '', '#form'); return location.hash"}`, "#form"},
-		{"browser_back", "{}", "Workbench QA"},
+		{"browser_navigate", `{"action":"back"}`, "Workbench QA"},
 		{"browser_eval", `{"code":"location.hash === '' ? 'At start' : 'Wrong location'"}`, "At start"},
-		{"browser_forward", "{}", "Workbench QA"},
+		{"browser_navigate", `{"action":"forward"}`, "Workbench QA"},
 		{"browser_eval", `{"code":"location.hash"}`, "#form"},
-		{"browser_type", `{"selector":"#value","text":"原生页面"}`, "Workbench QA"},
-		{"browser_press", `{"key":"Tab"}`, "Workbench QA"},
+		{"browser_interact", `{"action":"type","selector":"#value","text":"原生页面"}`, "Workbench QA"},
+		{"browser_interact", `{"action":"press","key":"Tab"}`, "Workbench QA"},
 		{"browser_eval", `{"code":"document.activeElement.id"}`, "apply"},
-		{"browser_click", `{"selector":"#apply"}`, "Workbench QA"},
-		{"browser_read", "{}", "Saved 原生页面"},
-		{"browser_console", "{}", "Confirmation handled"},
+		{"browser_interact", `{"action":"click","selector":"#apply"}`, "Workbench QA"},
+		{"browser_read", `{"mode":"text"}`, "Saved 原生页面"},
+		{"browser_read", `{"mode":"console"}`, "Confirmation handled"},
 		{"browser_eval", `{"code":"document.getElementById('answer').innerText"}`, "Saved 原生页面"},
 		{"browser_screenshot", "{}", "data:image/"},
-		{"browser_scroll", `{"dy":0.5}`, "Scrolled"},
+		{"browser_interact", `{"action":"scroll","dy":0.5}`, "Scrolled"},
 		{"browser_eval", `{"code":"scrollY>0?'Moved down':'Still at top'"}`, "Moved down"},
-		{"browser_scroll", `{"dy":-1}`, "Scrolled"},
-		{"browser_scroll", `{"dy":-1}`, "Scroll boundary reached"},
-		{"browser_click", `{"selector":"#apply"}`, browser.ErrTakenOver.Error()},
-		{"browser_close", "{}", "OK"},
+		{"browser_interact", `{"action":"scroll","dy":-1}`, "Scrolled"},
+		{"browser_interact", `{"action":"scroll","dy":-1}`, "Scroll boundary reached"},
+		{"browser_interact", `{"action":"click","selector":"#apply"}`, browser.ErrTakenOver.Error()},
+		{"browser_navigate", `{"action":"close"}`, "OK"},
 	}
 	if engine == browser.Isolated {
 		steps = []step{
-			{"browser_open", fmt.Sprintf(`{"url":%q}`, site.URL+"/"), "Workbench QA"},
-			{"browser_read", "{}", "Browser interaction"},
-			{"browser_read_dom", "{}", "Confirm"},
+			{"browser_navigate", fmt.Sprintf(`{"action":"open","url":%q}`, site.URL+"/"), "Workbench QA"},
+			{"browser_read", `{"mode":"text"}`, "Browser interaction"},
+			{"browser_read", `{"mode":"dom"}`, "Confirm"},
 			{"browser_screenshot", "{}", "data:image/"},
-			{"browser_close", "{}", "OK"},
+			{"browser_navigate", `{"action":"close"}`, "OK"},
 		}
 	}
 	pause, resume := make(chan struct{}), make(chan struct{})
@@ -118,7 +119,14 @@ func runDesktopAgentBrowser(t *testing.T, engine browser.Engine) {
 				Role    string
 				Content json.RawMessage
 			}
-			Tools []struct{ Function struct{ Name string } }
+			Tools []struct {
+				Function struct {
+					Name       string
+					Parameters struct {
+						Properties map[string]struct{ Enum []any }
+					}
+				}
+			}
 		}
 		if err := json.Unmarshal(body, &request); err != nil {
 			finish(err)
@@ -128,8 +136,15 @@ func runDesktopAgentBrowser(t *testing.T, engine browser.Engine) {
 			var tools = map[string]bool{}
 			for _, tool := range request.Tools {
 				tools[tool.Function.Name] = true
+				if tool.Function.Name == "browser_read" {
+					modes := tool.Function.Parameters.Properties["mode"].Enum
+					if slices.Contains(modes, "console") != (engine == browser.Embedded) {
+						finish(fmt.Errorf("unexpected browser_read modes: %v", modes))
+						return
+					}
+				}
 			}
-			if engine == browser.Isolated && (tools["browser_console"] || tools["browser_eval"]) {
+			if engine == browser.Isolated && tools["browser_eval"] {
 				finish(fmt.Errorf("embedded tools exposed in the isolated browser"))
 				return
 			}

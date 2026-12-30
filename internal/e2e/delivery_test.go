@@ -367,7 +367,11 @@ func checkBackgroundNotifications(t *testing.T, compact bool) {
 				t.Error(err)
 				return
 			}
-			send(map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": "invoke-" + tool, "function": map[string]any{"name": tool, "arguments": string(encoded)}}}}, "tool_calls")
+			id := "invoke-" + tool
+			if tool == "send_message" && args["to"] == nil {
+				id = "invoke-report-progress"
+			}
+			send(map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": id, "function": map[string]any{"name": tool, "arguments": string(encoded)}}}}, "tool_calls")
 		}
 		for _, msg := range body.Messages {
 			if msg.Role != "user" || !strings.Contains(string(msg.Content), task) {
@@ -383,7 +387,7 @@ func checkBackgroundNotifications(t *testing.T, compact bool) {
 				if !strings.Contains(string(raw), "Report the first finding") {
 					t.Error("child did not receive the coordinator message")
 				}
-				call("respond_to_coordinator", map[string]any{"summary": "First finding", "message": report})
+				call("send_message", map[string]any{"summary": "First finding", "message": report})
 			case 3:
 				if wait(r, child) {
 					reply(agentResult)
@@ -448,7 +452,6 @@ func checkBackgroundNotifications(t *testing.T, compact bool) {
 	var childID string
 	awaitTurn := func(text string, turns int) {
 		t.Helper()
-		opened := false
 		app.await(text, func() error {
 			state, err := readCommittedSnapshot(data)
 			if err != nil {
@@ -498,24 +501,18 @@ func checkBackgroundNotifications(t *testing.T, compact bool) {
 			if !activityTreeContains(tree, text) {
 				return fmt.Errorf("main conversation has not rendered %q", text)
 			}
-			if turns == 1 && !opened {
-				var messageGroup string
+			if turns == 1 && !activityTreeContains(tree, "Message agent: Ask for progress") {
 				for _, node := range tree.Nodes {
 					var key string
 					if json.Unmarshal(node.Key, &key) == nil && strings.HasPrefix(key, "activity-toggle:") && (compact || strings.HasSuffix(key, ":invoke-send_message")) {
-						messageGroup = key
-						break
+						if slices.Contains(node.States, "expanded") {
+							return fmt.Errorf("missing coordinator message label")
+						}
+						app.act(key, "press", "")
+						return fmt.Errorf("opening activity")
 					}
 				}
-				if messageGroup == "" {
-					return fmt.Errorf("missing message tool record")
-				}
-				opened = true
-				app.act(messageGroup, "press", "")
-				return fmt.Errorf("opening activity")
-			}
-			if turns == 1 && !activityTreeContains(tree, "Message agent: Ask for progress") {
-				return fmt.Errorf("missing coordinator message label")
+				return fmt.Errorf("missing message tool record")
 			}
 			node, err := tree.findKey("transcript-agent:" + childID)
 			if err != nil {

@@ -83,11 +83,8 @@ func TestMCPToolNameLimitsFollowModelProtocolWithoutRenaming(t *testing.T) {
 						t.Errorf("incorrect protocol tool catalog: %v", names)
 					}
 					raw, _ := json.Marshal(body)
-					if !strings.Contains(string(raw), "namespace limit of 128") {
-						t.Error("worker was not told why the overlong tool was skipped")
-					}
-					if protocol == model.Chat && !strings.Contains(string(raw), "limit 64") {
-						t.Error("worker was not told about Chat's tool name limit")
+					if strings.Contains(string(raw), "namespace limit of 128") || strings.Contains(string(raw), "limit 64") || strings.Contains(string(raw), "Resource warnings:") {
+						t.Error("MCP diagnostics leaked into the model request")
 					}
 					subagentWireCall(w, protocol, prefix+selected, `{}`)
 					return

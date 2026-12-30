@@ -24,8 +24,7 @@ func TestSessionRecoveryAfterAbruptProcessExit(t *testing.T) {
 		session := newTestSession(t, core, "", "committed title")
 		core.state.Sessions[core.state.SessionIndex(session.ID)].Status = contracts.Working
 		began := time.Unix(100, 0)
-		budget := int64(24000)
-		core.state.Sessions[core.state.SessionIndex(session.ID)].Goal = &contracts.SessionGoal{ID: "goal", Objective: "finish the file", Revision: 8, Status: contracts.GoalActive, ActiveSince: &began, LastSeenAt: began.Add(6 * time.Second), TimeUsedMS: 250, TokenBudget: &budget}
+		core.state.Sessions[core.state.SessionIndex(session.ID)].Goal = &contracts.SessionGoal{ID: "goal", Objective: "finish the file", Revision: 8, Status: contracts.GoalActive, ActiveSince: &began, LastSeenAt: began.Add(6 * time.Second), TimeUsedMS: 250, TokensUsed: 24000}
 		core.state.Runs = []contracts.Run{{ID: "run", SessionID: session.ID, Status: contracts.RunStatusRunning, StartedAt: time.Now()}}
 		core.journal.AppendMessage(contracts.SendMessage{SessionID: session.ID, Text: "change one file"}.UserMessage(contracts.NewID("message"), time.Now()))
 		core.journal.Transcripts[session.ID].Append(model.Message{Role: "user", Text: "change one file", UserInput: true, InputIDs: []string{core.state.Messages[session.ID][0].ID}})
@@ -66,7 +65,7 @@ func TestSessionRecoveryAfterAbruptProcessExit(t *testing.T) {
 			t.Fatal("index did not recover the session")
 		}
 		session := core.state.Sessions[0]
-		if goal := session.Goal; goal == nil || goal.Status != contracts.GoalPaused || goal.Revision != 9 || goal.ActiveSince != nil || goal.TimeUsedMS != 6250 || goal.TokenBudget == nil || *goal.TokenBudget != 24000 {
+		if goal := session.Goal; goal == nil || goal.Status != contracts.GoalPaused || goal.Revision != 9 || goal.ActiveSince != nil || goal.TimeUsedMS != 6250 || goal.TokensUsed != 24000 {
 			t.Fatalf("index goal did not pause at the recorded time: %+v", goal)
 		}
 		if session.Title != "committed title" || session.Status != contracts.Idle || session.LastOutcome != "interrupted" || len(core.runs) != 0 {
@@ -84,7 +83,7 @@ func TestSessionRecoveryAfterAbruptProcessExit(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if goal := disk.Session.Goal; goal == nil || goal.Status != contracts.GoalPaused || goal.Revision != 9 || goal.TimeUsedMS != 6250 || goal.Reason != "The host restarted. Resume the goal to continue." {
+		if goal := disk.Session.Goal; goal == nil || goal.Status != contracts.GoalPaused || goal.Revision != 9 || goal.TimeUsedMS != 6250 || goal.TokensUsed != 24000 || goal.Reason != "The host restarted. Resume the goal to continue." {
 			t.Fatalf("recovered session goal differs from index: %+v", goal)
 		}
 		for _, view := range [][]model.Message{disk.History, disk.Context} {

@@ -309,13 +309,6 @@ func TestShellUsesEmbeddedRipgrepOnlyInChild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shell := DetectShell().Name
-	prompt := EnvironmentInstructions(shell)
-	for _, s := range []string{runtime.GOOS, shell} {
-		if !strings.Contains(prompt, s) {
-			t.Fatalf("missing %q in %s", s, prompt)
-		}
-	}
 	for _, dialect := range []string{"bash", "pwsh", "powershell"} {
 		if resolveShell(dialect).path == "" {
 			continue

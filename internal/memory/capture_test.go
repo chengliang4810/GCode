@@ -78,6 +78,8 @@ func TestCaptureRejectsNonHumanAndDelegatedInputs(t *testing.T) {
 	for _, blocked := range []contracts.Session{
 		{}, {ID: "agent", SubagentType: "explorer"}, {ID: "child", ParentSessionID: "main"},
 		{ID: "side", SideChat: true}, {ID: "managed", ParentRunID: "owner"},
+		{ID: "task", SideChat: true, ParentSessionID: "main", SubagentType: "explorer"},
+		{ID: "task", SideChat: true, ParentSessionID: "main", ParentRunID: "owner"},
 	} {
 		if saved, err := s.Capture(blocked, human); err != nil || saved ||
 			s.Recall(blocked, "PostgreSQL") != "" || s.Prompt(blocked, human) != (Prompt{}) || s.Tool(blocked, human, nil) != nil {
@@ -95,6 +97,26 @@ func TestCaptureRejectsNonHumanAndDelegatedInputs(t *testing.T) {
 		if saved, err := s.Capture(main, m); err != nil || saved || s.Prompt(main, m) != (Prompt{}) || s.Tool(main, m, nil) != nil {
 			t.Errorf("accepted synthetic message %+v", m)
 		}
+	}
+}
+
+func TestSideChatMemoryRequiresOwnHumanInput(t *testing.T) {
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	side := contracts.Session{ID: "side", ParentSessionID: "main", SideChat: true}
+	input := model.Message{Role: "user", SourceText: "I prefer PostgreSQL"}
+	if saved, err := s.Capture(side, input); err != nil || saved || s.Tool(side, input, nil) != nil || s.Prompt(side, input) != (Prompt{}) {
+		t.Fatal("inherited input gained memory access")
+	}
+	input.UserInput = true
+	if saved, err := s.Capture(side, input); err != nil || !saved || s.Tool(side, input, nil) == nil {
+		t.Fatal("side chat's own input did not receive memory access")
+	}
+	main := contracts.Session{ID: side.ParentSessionID}
+	if got := s.Prompt(side, input); got.Rules == "" || got != s.Prompt(main, input) {
+		t.Fatal("side chat and parent received different memory instructions for the same input")
 	}
 }
 

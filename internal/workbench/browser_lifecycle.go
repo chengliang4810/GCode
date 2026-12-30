@@ -211,7 +211,11 @@ func (s *State) watchBrowserHistory(b *browser) {
 			return
 		}
 		if page.IsLoading() {
-			return // A document navigation will send its own load event.
+			// A same-document traversal can briefly report loading without a finish event.
+			if time.Now().Before(deadline) {
+				ui.Current().After(50*time.Millisecond, check)
+			}
+			return
 		}
 		if page.URL() == before && page.CanGoBack() == back && page.CanGoForward() == forward && time.Now().Before(deadline) {
 			ui.Current().After(50*time.Millisecond, check)

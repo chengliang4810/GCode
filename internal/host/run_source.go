@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"gcode/internal/contracts"
@@ -14,18 +15,21 @@ import (
 // it must not turn stale metadata into a seemingly fresh observation.
 func (e *Host) refreshRunSource(ctx context.Context, session contracts.Session, run *sessions.Execution,
 	inspect func(context.Context, string) (*gitworkspace.Repository, error),
-) error {
+) (*bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, gitworkspace.SourceTimeout)
 	defer cancel()
 	if ctx.Err() != nil {
-		return nil
+		return nil, nil
 	}
 	started := time.Now()
 	repo, err := inspect(ctx, session.CWD)
-	if err != nil || ctx.Err() != nil || repo == nil || repo.Root == "" || (repo.Branch == "" && repo.Head == "") {
-		return nil
+	if errors.Is(err, gitworkspace.ErrNotRepository) {
+		return new(false), nil
 	}
-	return e.commitRunSource(ctx, session, run, started, repo.Source(session.CWD))
+	if err != nil || ctx.Err() != nil || repo == nil || repo.Root == "" || (repo.Branch == "" && repo.Head == "") {
+		return nil, nil
+	}
+	return new(true), e.commitRunSource(ctx, session, run, started, repo.Source(session.CWD))
 }
 
 func (e *Host) commitRunSource(ctx context.Context, session contracts.Session, run *sessions.Execution,

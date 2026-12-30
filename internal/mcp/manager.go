@@ -139,6 +139,28 @@ func (m *Manager) Active(owner, name string) bool {
 	return item == nil || item.loaded
 }
 
+// RestoreDiscovery only exposes matching tools from the new session's own catalog.
+func (m *Manager) RestoreDiscovery(owner string, prefix []model.Tool) {
+	s := m.lookup(owner)
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, tool := range prefix {
+		item := s.deferred[tool.Name]
+		if item == nil || item.loaded || tool.Description != item.Description {
+			continue
+		}
+		if tool.MCP.Server != "" && tool.MCP != item.MCP {
+			continue
+		}
+		if reflect.DeepEqual(tool.Parameters, item.Parameters) {
+			item.loaded = true
+		}
+	}
+}
+
 func (m *Manager) Instructions(owner string) string {
 	s := m.lookup(owner)
 	if s == nil {

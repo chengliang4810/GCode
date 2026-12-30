@@ -31,8 +31,8 @@ func TestHookRuntimeAgentFiltersMCPNamesForBoundProtocol(t *testing.T) {
 			core, cwd := goalTestCore(t, protocol, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				body := subagentRequest(t, r)
 				raw, _ := json.Marshal(body)
-				if !strings.Contains(string(raw), "discovery diagnostic fixture") {
-					t.Error("hook lost discovery diagnostics")
+				if strings.Contains(string(raw), "Resource warnings:") {
+					t.Error("unexpected resource warnings in hook")
 				}
 				if modelCalls.Add(1) == 1 {
 					var names []string
@@ -46,8 +46,8 @@ func TestHookRuntimeAgentFiltersMCPNamesForBoundProtocol(t *testing.T) {
 					if !slices.Contains(names, "mcp__fixture__short") || slices.Contains(names, longName) != (protocol != model.Chat) {
 						t.Errorf("incorrect hook tool catalog: %v", names)
 					}
-					if protocol == model.Chat && !strings.Contains(string(raw), "limit 64") {
-						t.Error("hook verifier did not receive protocol skip reason")
+					if strings.Contains(string(raw), "limit 64") {
+						t.Error("hook received protocol skip reason")
 					}
 					subagentWireCall(w, protocol, selected, `{}`)
 					return
@@ -112,7 +112,7 @@ func TestHookRuntimeAgentFiltersMCPNamesForBoundProtocol(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			evaluate := hooks.Evaluator(hooks.Options{Model: gateway, Protocol: provider.Protocol, Tools: tools, Warnings: []string{"discovery diagnostic fixture"}}, contracts.Session{})
+			evaluate := hooks.Evaluator(hooks.Options{Model: gateway, Protocol: provider.Protocol, Tools: tools}, contracts.Session{})
 			result, err := evaluate(context.Background(), contracts.HookRule{Type: "agent", Model: "haiku", Prompt: "Verify using MCP."}, agent.HookInput{CWD: cwd})
 			if err != nil || result.Output != `{"ok":true}` || modelCalls.Load() != 2 || toolCalls.Load() != 1 {
 				t.Fatalf("hook verifier result=%+v error=%v models=%d tools=%d", result, err, modelCalls.Load(), toolCalls.Load())
@@ -121,12 +121,12 @@ func TestHookRuntimeAgentFiltersMCPNamesForBoundProtocol(t *testing.T) {
 	}
 }
 
-func TestHookRuntimeCompactionRetainsMCPDiagnosticsAtModelBoundary(t *testing.T) {
+func TestHookRuntimeCompactionOmitsResourceWarnings(t *testing.T) {
 	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body := subagentRequest(t, r)
 		data, _ := json.Marshal(body)
-		if strings.Count(string(data), "MCP skipped fixture") != 1 || !strings.Contains(string(data), "new warning") {
-			t.Error("compaction dropped MCP diagnostics")
+		if strings.Contains(string(data), "Resource warnings:") || !strings.Contains(string(data), "current goal") {
+			t.Error("unexpected compaction prompt")
 		}
 		subagentText(w, model.Chat, "Summary.")
 	}))
@@ -136,8 +136,7 @@ func TestHookRuntimeCompactionRetainsMCPDiagnosticsAtModelBoundary(t *testing.T)
 		history = append(history, model.Message{Role: "user", Text: "Earlier work"})
 	}
 	request := model.Request{History: history}
-	sessions.Prompt{Directory: t.TempDir(), Warnings: []string{"MCP skipped fixture"}}.Apply(&request, "current goal")
-	sessions.AppendWarnings(&request, []string{"MCP skipped fixture", "new warning"})
+	sessions.Prompt{Directory: t.TempDir()}.Apply(&request, "current goal")
 	_, err := compaction.Compact(context.Background(), backend, request, compaction.Limits{}, false)
 	if err != nil {
 		t.Fatal(err)

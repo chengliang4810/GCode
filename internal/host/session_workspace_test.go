@@ -57,8 +57,8 @@ func TestRemovedWorktreeReturnsOnNextTask(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Error(err)
 			}
-			cwd := "<cwd>\n" + filepath.ToSlash(repository) + "\n</cwd>"
-			if len(body.Messages) == 0 || body.Messages[0].Role != "system" || strings.Count(body.Messages[0].Content, "<cwd>") != 1 || !strings.Contains(body.Messages[0].Content, cwd) {
+			cwd := "- Primary working directory: " + filepath.ToSlash(repository) + "\n- Is a Git repository: true"
+			if len(body.Messages) == 0 || body.Messages[0].Role != "system" || strings.Count(body.Messages[0].Content, "# Environment") != 1 || !strings.Contains(body.Messages[0].Content, cwd) {
 				t.Errorf("model request must name the restored working directory once: %s", cwd)
 			}
 			verify.Store(false)

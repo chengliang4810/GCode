@@ -299,9 +299,9 @@ func requestOverview(a *App, record *diagnostics.ModelRequest) {
 
 var requestPartLabels = map[string]string{
 	"base": "Base prompt", "tools": "Tool summaries", "rules": "Tool guidelines", "shell": "Shell", "background": "Background tasks",
-	"global": "Global instructions", "project": "Project instructions", "skills": "Skills", "model": "Model", "cwd": "Working directory",
-	"side_chat": "Side chat", "child": "Subagent", "readonly": "Read only", "delegates": "Delegation", "mcp": "MCP servers",
-	"warnings": "Resource warnings", "goal": "Goal", "definitions": "Tool definitions", "history": "Message history", "input": "Current input", "system": "System prompt"}
+	"global": "Global instructions", "project": "Project instructions", "skills": "Skills", "environment": "Environment", "date": "Date",
+	"child": "Subagent", "readonly": "Read only", "delegates": "Delegation", "mcp": "MCP servers",
+	"goal": "Goal", "definitions": "Tool definitions", "history": "Message history", "input": "Current input", "system": "System prompt"}
 
 func requestPartName(kind string) string {
 	if name := requestPartLabels[kind]; name != "" {

@@ -25,7 +25,6 @@ type Options struct {
 	Model       agent.Model
 	Protocol    model.Protocol
 	Tools       []agent.Tool
-	Warnings    []string
 	Environment map[string]string
 	EnvFile     string
 	OnceState   *agent.HookOnceState
@@ -60,7 +59,6 @@ func Evaluator(options Options, session contracts.Session) agent.HookEvaluator {
 			Effort: session.ReasoningLevel, History: []model.Message{{Role: "user", Text: rule.Prompt}}}
 		if rule.Type == "prompt" {
 			request.SetSystem("session/hooks/condition_prompt.md", strings.TrimSpace(conditionPrompt))
-			sessions.AppendWarnings(&request, options.Warnings)
 			result, err := options.Model.Stream(ctx, request, nil)
 			if err != nil {
 				return agent.HookEvaluation{}, err
@@ -79,12 +77,11 @@ func Evaluator(options Options, session contracts.Session) agent.HookEvaluator {
 			if contracts.ToolKindFor(tool.Definition().Name) == contracts.ToolBrowser {
 				continue
 			}
-			if !slices.Contains([]string{"skill", "subagent", "send_message", "respond_to_coordinator", "request_user_input", "task_status", "bash_output", "kill_shell", "task_stop", "task_output"}, tool.Definition().Name) {
+			if !slices.Contains([]string{"skill", "subagent", "send_message", "request_user_input", "task_status", "bash_output", "kill_shell", "task_stop", "task_output"}, tool.Definition().Name) {
 				tools = append(tools, tool)
 			}
 		}
-		tools, warnings := sessions.FilterMCPTools(tools, options.Protocol)
-		sessions.AppendWarnings(&request, slices.Concat(options.Warnings, warnings))
+		tools, _ = sessions.FilterMCPTools(tools, options.Protocol)
 		reply := ""
 		err := agent.Run(ctx, agent.Options{Model: &verifier{inner: options.Model}, Request: request, CWD: input.CWD, Tools: tools, SkipSessionStart: true,
 			Record: func(message model.Message) error {

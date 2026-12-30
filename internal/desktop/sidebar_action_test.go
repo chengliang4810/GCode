@@ -18,7 +18,7 @@ func TestSidebarProjectActionGlyph(t *testing.T) {
 	a := thinkingStreamingApp(t)
 	id := a.state.Runs[0].SessionID
 	msg := &a.state.Messages[id][1]
-	for _, name := range []string{"shell", "read", "write", "edit", "grep", "glob", "web_fetch", "web_search", "browser_open", "bash_output", "kill_shell", "update_plan", "unknown"} {
+	for _, name := range []string{"shell", "read", "write", "edit", "grep", "glob", "web_fetch", "web_search", "browser_navigate", "browser_read", "browser_interact", "browser_screenshot", "browser_eval", "bash_output", "kill_shell", "update_plan", "unknown"} {
 		b := contracts.Block{Kind: "tool", Tool: &contracts.ToolCall{Name: name, Status: "running"}}
 		msg.Blocks = []contracts.Block{b}
 		_, _, want := activityTitle(b)

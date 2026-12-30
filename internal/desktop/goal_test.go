@@ -8,7 +8,6 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
-	"gcode/internal/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -47,20 +46,16 @@ func TestGoalStatusBannerActionsAtNarrowWidth(t *testing.T) {
 	for _, tc := range []struct {
 		status        contracts.GoalStatus
 		label, action string
-	}{{contracts.GoalActive, "Active goal", "Pause goal"}, {contracts.GoalPaused, "Paused goal", "Resume goal"}, {contracts.GoalComplete, "Completed goal", ""}, {contracts.GoalBlocked, "Blocked goal", "Resume goal"}, {contracts.GoalBudgetLimited, "Token budget reached", ""}, {contracts.GoalUsageLimited, "Usage limit reached", "Resume goal"}} {
+	}{{contracts.GoalActive, "Active goal", "Pause goal"}, {contracts.GoalPaused, "Paused goal", "Resume goal"}, {contracts.GoalComplete, "Completed goal", ""}, {contracts.GoalBlocked, "Blocked goal", "Resume goal"}, {contracts.GoalUsageLimited, "Usage limit reached", "Resume goal"}} {
 		t.Run(string(tc.status), func(t *testing.T) {
-			budget := int64(50_000)
-			goal := &contracts.SessionGoal{ID: "g", Objective: "Verify the build and review all output files", Status: tc.status, TokensUsed: 12_500, TokenBudget: &budget, UnknownUsageCount: 1}
-			if tc.status == contracts.GoalBudgetLimited {
-				goal.TokensUsed = 56000
-			}
+			goal := &contracts.SessionGoal{ID: "g", Objective: "Verify the build and review all output files", Status: tc.status, TokensUsed: 12_500, TimeUsedMS: 1234, UnknownUsageCount: 1}
 			session := contracts.Session{ID: "s", Goal: goal}
 			tt := ui.NewTesterWith(func() {
 				ui.Current().SetTheme(design.Palette("gcode-dark", true).UI())
 				a.drawGoalBanner(session.ID, func() contracts.Session { return session })
 			}, 360, 180, ui.TesterOptions{Preferences: ui.Preferences{TextScale: 1.3}})
 			defer tt.Close()
-			if !tt.HasText(tc.label) || !tt.HasText(i18n.CompactTokens(goal.TokensUsed)+" / "+i18n.CompactTokens(budget)) {
+			if !tt.HasText(tc.label) || !tt.HasText("1s") {
 				t.Fatalf("status missing: %v", tt.Texts())
 			}
 			for _, name := range []string{"Edit goal", "Clear goal", "Pause goal", "Resume goal"} {
@@ -70,7 +65,7 @@ func TestGoalStatusBannerActionsAtNarrowWidth(t *testing.T) {
 					t.Fatalf("control %s: %+v, found=%v", name, node, found)
 				}
 			}
-			if text := a.goalUsageText(goal); !strings.Contains(text, "Usage incomplete.") || !strings.Contains(text, "50,000") {
+			if text := a.goalUsageText(goal); !strings.Contains(text, "Usage incomplete.") || !strings.Contains(text, "12,500") {
 				t.Fatalf("unknown usage: %s", text)
 			}
 			captureFrostEvidence(t, tt, fmt.Sprintf("goal-banner-%s", tc.status))
@@ -109,7 +104,7 @@ func TestGoalRequiresModelOnlyForExecution(t *testing.T) {
 	a.openGoalEditor(id)
 	tt.Frame()
 	check("Save goal", false)
-	session.Goal.Status = contracts.GoalBudgetLimited
+	session.Goal.Status = contracts.GoalComplete
 	a.publishTranscriptUpdates()
 	tt.Frame()
 	check("Save and resume", true)

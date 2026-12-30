@@ -49,7 +49,7 @@ func executeTools(ctx context.Context, options Options, tools map[string]Tool, c
 				defer work.Done()
 				if browserFailed && contracts.ToolKindFor(call.Name) == contracts.ToolBrowser {
 					switch call.Name {
-					case "browser_read", "browser_read_dom", "browser_console", "browser_screenshot":
+					case "browser_read", "browser_screenshot":
 					default:
 						results[index].err = errors.New("Skipped after a browser failure in this batch. Inspect the current page before acting. Do not repeat uncertain submissions.")
 						return

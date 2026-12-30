@@ -23,22 +23,28 @@ func TestBrowserEngineCapabilities(t *testing.T) {
 		t.Run(string(engine), func(t *testing.T) {
 			for _, vision := range []bool{true, false} {
 				r := browserRoute{browserPage: &browserPage{engine: engine}}
-				tools := e.browserTools(r, vision)
+				tools := e.browserTools(r, vision, false)
 				var names []string
 				for _, tool := range tools {
 					def := tool.Definition()
 					names = append(names, def.Name)
+					if def.Name == "browser_read" {
+						_, err := parseBrowserArgs(def, []byte(`{"mode":"console"}`))
+						if (err == nil) != (engine == browser.Embedded) {
+							t.Fatalf("unexpected console capability for %s", engine)
+						}
+					}
 					if engine == browser.Chrome && strings.Contains(def.Description, "temporary") {
 						t.Fatalf("incorrect Chrome scope in %s", def.Name)
 					}
-					if engine == browser.Chrome && def.Name == "browser_close" && !strings.Contains(def.Description, "stays open") {
+					if engine == browser.Chrome && def.Name == "browser_navigate" && !strings.Contains(def.Description, "stays open") {
 						t.Fatal("incorrect close behavior")
 					}
 				}
 				for _, name := range contracts.BrowserToolNames() {
 					want := true
 					switch name {
-					case "browser_eval", "browser_console":
+					case "browser_eval":
 						want = engine == browser.Embedded
 					case "browser_screenshot":
 						want = vision && engine != browser.Chrome
@@ -113,7 +119,7 @@ func TestHeadlessBrowserTools(t *testing.T) {
 	if err := route.check(); err != nil {
 		t.Fatal(err)
 	}
-	tools := e.browserTools(route, true)
+	tools := e.browserTools(route, true, false)
 	call := func(name string, args map[string]string) (model.ToolOutput, error) {
 		t.Helper()
 		raw, err := json.Marshal(args)
@@ -136,10 +142,10 @@ func TestHeadlessBrowserTools(t *testing.T) {
 		}
 		return result
 	}
-	invoke("browser_open", map[string]string{"url": server.URL})
+	invoke("browser_navigate", map[string]string{"action": "open", "url": server.URL})
 	selector := func(name string) string {
 		t.Helper()
-		dom := invoke("browser_read_dom", map[string]string{})
+		dom := invoke("browser_read", map[string]string{"mode": "dom"})
 		var rows []struct{ Selector, Name string }
 		if err := json.Unmarshal([]byte(dom.Text), &rows); err != nil {
 			t.Fatal(err)
@@ -152,9 +158,9 @@ func TestHeadlessBrowserTools(t *testing.T) {
 		t.Fatalf("could not find %s on local page", name)
 		return ""
 	}
-	invoke("browser_type", map[string]string{"selector": selector("Message"), "text": "GCode"})
-	invoke("browser_click", map[string]string{"selector": selector("Save")})
-	if got := invoke("browser_read", map[string]string{}); !strings.Contains(got.Text, "Saved GCode") {
+	invoke("browser_interact", map[string]string{"action": "type", "selector": selector("Message"), "text": "GCode"})
+	invoke("browser_interact", map[string]string{"action": "click", "selector": selector("Save")})
+	if got := invoke("browser_read", map[string]string{"mode": "text"}); !strings.Contains(got.Text, "Saved GCode") {
 		t.Fatal("could not verify form through the browser tools")
 	}
 	if got := invoke("browser_screenshot", map[string]string{}); len(got.Images) != 1 {
@@ -163,7 +169,7 @@ func TestHeadlessBrowserTools(t *testing.T) {
 	if err := e.ArchiveSession(ctx, contracts.ArchiveSession{ID: id, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := call("browser_open", map[string]string{"url": server.URL}); !errors.Is(err, browser.ErrEngineChanged) {
+	if _, err := call("browser_navigate", map[string]string{"action": "open", "url": server.URL}); !errors.Is(err, browser.ErrEngineChanged) {
 		t.Fatalf("archived conversation retained access: %v", err)
 	}
 	if err := e.ArchiveSession(ctx, contracts.ArchiveSession{ID: id, Enabled: false}); err != nil {

@@ -41,7 +41,7 @@ agent: Explore
 
 ## 系统提示词和附加上下文
 
-会话通过 `internal/session.Prompt.Apply` 按本次请求实际可用的工具组装 System。固定文案从 Markdown 内嵌，基础描述、工具摘要和规则沿用 Pi 的写法。顺序为基础描述、可用工具和规则、Shell 与后台任务说明、全局和项目指令、常驻技能摘要、模型和工作目录。侧边对话、子代理、MCP、资源告警和 Goal 按需追加。工具定义和资源摘要按名称稳定排列，资源的发现和覆盖顺序不变。
+会话通过 `internal/session.Prompt.Apply` 按本次请求实际可用的工具组装 System。固定文案从 Markdown 内嵌，基础描述、工具摘要和规则沿用 Pi 的写法。顺序为基础描述、技能指引、全局指令、可用工具和规则、Shell 与后台任务说明、项目指令、常驻技能摘要、环境和日期。记忆、子代理、MCP和 Goal 按需追加。工具定义和资源摘要按名称稳定排列，资源的发现和覆盖顺序不变。
 
 Chat Completions 使用首条 `system` 消息，Responses 使用首条 `developer` 输入，Anthropic Messages 在 `system` 中为稳定段设置缓存断点，动态段单独发送。分段位置由组装过程记录，文件内容中的同名文本不会改变边界。可在[模型请求](logs.md#查看模型请求)里核对发送内容和分项估算。
 

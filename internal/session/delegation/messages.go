@@ -11,10 +11,7 @@ import (
 	"gcode/internal/model"
 )
 
-const (
-	SendMessage          = "send_message"
-	RespondToCoordinator = "respond_to_coordinator"
-)
+const SendMessage = "send_message"
 
 type Message struct {
 	To      string `json:"to,omitempty"`
@@ -28,15 +25,13 @@ func MessageDefinition(child bool) model.Tool {
 		"message": map[string]any{"type": "string", "minLength": 1, "maxLength": 20000},
 	}
 	required := []string{"summary", "message"}
-	name := RespondToCoordinator
 	description := "Send a progress update or answer to your parent. Continue working, then return your final result normally."
 	if !child {
-		name = SendMessage
-		description = "Message your own subagent. A completed child resumes in the background. Use task_status for inspection."
+		description = "Message a direct child asynchronously. A completed child resumes in the background."
 		fields["to"] = map[string]any{"type": "string", "minLength": 1, "maxLength": 200, "description": "child_session_id from subagent."}
 		required = append(required, "to")
 	}
-	return model.Tool{Name: name, Description: description, Parameters: map[string]any{
+	return model.Tool{Name: SendMessage, Description: description, Parameters: map[string]any{
 		"type": "object", "properties": fields, "required": required, "additionalProperties": false,
 	}}
 }

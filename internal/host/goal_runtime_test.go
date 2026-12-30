@@ -30,9 +30,9 @@ func TestGoalToolLifecycleAcrossProtocols(t *testing.T) {
 				}
 				switch calls.Add(1) {
 				case 1:
-					goalResponse(w, protocol, "", &model.Call{ID: "create", Name: "create_goal", Arguments: `{"objective":"Inspect local sources","token_budget":1000}`}, true)
+					goalResponse(w, protocol, "", &model.Call{ID: "create", Name: "create_goal", Arguments: `{"objective":"Inspect local sources"}`}, true)
 				case 2:
-					if !strings.Contains(string(body), "remainingTokens") {
+					if !strings.Contains(string(body), "tokensUsed") {
 						t.Error("missing structured goal result")
 					}
 					goalResponse(w, protocol, "Work in progress", nil, true)
@@ -44,8 +44,8 @@ func TestGoalToolLifecycleAcrossProtocols(t *testing.T) {
 				case 4:
 					goalResponse(w, protocol, "", &model.Call{ID: "finish", Name: "update_goal", Arguments: `{"status":"complete"}`}, true)
 				case 5:
-					if !strings.Contains(string(body), "completionBudgetReport") {
-						t.Error("missing completion report")
+					if !strings.Contains(string(body), `\"tokensUsed\":24`) {
+						t.Error("missing final goal usage")
 					}
 					goalResponse(w, protocol, "Inspected the sources.", nil, true)
 				default:
@@ -57,26 +57,23 @@ func TestGoalToolLifecycleAcrossProtocols(t *testing.T) {
 			before, _ := core.Snapshot(t.Context())
 			state := waitSubagentState(t, core, runsFinished, before.Sessions[0].ID)
 			g := state.Sessions[0].Goal
-			if calls.Load() != 5 || g == nil || g.Status != contracts.GoalComplete || g.ActiveSince != nil || g.TokensUsed != 24 || g.TokenBudget == nil || *g.TokenBudget != 1000 {
+			if calls.Load() != 5 || g == nil || g.Status != contracts.GoalComplete || g.ActiveSince != nil || g.TokensUsed != 24 {
 				t.Fatalf("calls=%d, goal=%+v, runs=%+v", calls.Load(), g, state.Runs)
 			}
 		})
 	}
 }
 
-func TestGoalBudgetEditRestartAndResume(t *testing.T) {
+func TestCompletedGoalResumesOnEditAfterRestart(t *testing.T) {
 	var calls atomic.Int32
 	core, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch calls.Add(1) {
 		case 1:
-			goalResponse(w, model.Chat, "", &model.Call{ID: "create", Name: "create_goal", Arguments: `{"objective":"Inspect local sources","token_budget":5}`}, true)
+			goalResponse(w, model.Chat, "", &model.Call{ID: "create", Name: "create_goal", Arguments: `{"objective":"Inspect local sources"}`}, true)
 		case 2:
-			goalResponse(w, model.Chat, "First part ready.", nil, true)
+			goalResponse(w, model.Chat, "", &model.Call{ID: "initial-finish", Name: "update_goal", Arguments: `{"status":"complete"}`}, true)
 		case 3:
-			if !strings.Contains(stringMustRequest(t, r), "budget reached") {
-				t.Error("budget wrap-up context missing")
-			}
-			goalResponse(w, model.Chat, "Reached the budget.", nil, true)
+			goalResponse(w, model.Chat, "Inspected local sources.", nil, true)
 		case 4:
 			if !strings.Contains(stringMustRequest(t, r), "Check local config") {
 				t.Error("edited objective missing")
@@ -93,14 +90,14 @@ func TestGoalBudgetEditRestartAndResume(t *testing.T) {
 	sid := before.Sessions[0].ID
 	state := waitSubagentState(t, core, runsFinished, sid)
 	g := state.Sessions[0].Goal
-	if g == nil || g.Status != contracts.GoalBudgetLimited || g.TokensUsed != 8 || calls.Load() != 3 {
+	if g == nil || g.Status != contracts.GoalComplete || g.TokensUsed != 8 || calls.Load() != 3 {
 		t.Fatalf("calls=%d goal=%+v", calls.Load(), g)
 	}
 	resume := contracts.UpdateGoal{Action: contracts.GoalResume, SessionID: sid, ID: g.ID}
 	if err := resume.Apply(t.Context(), core); err == nil {
-		t.Fatal("resumed with depleted budget")
+		t.Fatal("resumed a completed goal without an edit")
 	}
-	edit := contracts.UpdateGoal{Action: contracts.GoalEdit, SessionID: sid, ID: g.ID, GoalEdit: &contracts.GoalEditInput{Objective: "Check local config", ExpectedRevision: g.Revision, TokenBudget: new(int64(400))}}
+	edit := contracts.UpdateGoal{Action: contracts.GoalEdit, SessionID: sid, ID: g.ID, GoalEdit: &contracts.GoalEditInput{Objective: "Check local config", ExpectedRevision: g.Revision}}
 	home := filepath.Dir(core.storage.ConfigDirectory())
 	if err := core.Close(); err != nil {
 		t.Fatal(err)
@@ -111,7 +108,7 @@ func TestGoalBudgetEditRestartAndResume(t *testing.T) {
 	if err != nil || len(state.Sessions) != 1 || state.Sessions[0].ID != sid {
 		t.Fatalf("reopen session %q: %v, got %d sessions", sid, err, len(state.Sessions))
 	}
-	if g := state.Sessions[0].Goal; g == nil || g.Status != contracts.GoalBudgetLimited || calls.Load() != 3 {
+	if g := state.Sessions[0].Goal; g == nil || g.Status != contracts.GoalComplete || g.TokensUsed != 8 || calls.Load() != 3 {
 		t.Fatalf("reopened goal=%+v, calls=%d", g, calls.Load())
 	}
 	if err := edit.Apply(t.Context(), reopened); err != nil {
@@ -121,7 +118,7 @@ func TestGoalBudgetEditRestartAndResume(t *testing.T) {
 	if err := edit.Apply(t.Context(), reopened); err == nil {
 		t.Fatal("accepted stale revision")
 	}
-	if state.Sessions[0].Goal.Status != contracts.GoalComplete || calls.Load() != 5 {
+	if current := state.Sessions[0].Goal; current == nil || current.ID != g.ID || current.Status != contracts.GoalComplete || current.TokensUsed != 16 || calls.Load() != 5 {
 		t.Fatal(state.Sessions[0].Goal)
 	}
 }

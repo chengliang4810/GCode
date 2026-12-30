@@ -14,7 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestGoalRealCoreBudgetEditAndResume(t *testing.T) {
+func TestGoalRealCoreEditAndResume(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprint(dark), func(t *testing.T) {
 			var calls atomic.Int32
@@ -33,6 +33,8 @@ func TestGoalRealCoreBudgetEditAndResume(t *testing.T) {
 				switch {
 				case strings.Contains(text, "Recheck the final package") && !strings.Contains(text, "verified-again"):
 					fmt.Fprint(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"verified-again","function":{"name":"update_goal","arguments":"{\"status\":\"complete\"}"}}]},"finish_reason":"tool_calls"}]}`+"\n\n")
+				case !strings.Contains(text, "first-check"):
+					fmt.Fprint(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"first-check","function":{"name":"update_goal","arguments":"{\"status\":\"complete\"}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":20,"completion_tokens":4,"total_tokens":24}}`+"\n\n")
 				case strings.Contains(text, "approved-goal"):
 					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Finished the approved goal.\"},\"finish_reason\":\"stop\"}]}\n\n")
 				case strings.Contains(text, "Verify the edited goal"):
@@ -94,16 +96,10 @@ func TestGoalRealCoreBudgetEditAndResume(t *testing.T) {
 			}
 			tt.Frame()
 			typeIn("Goal objective", "Verify the current build")
-			typeIn("Token budget (optional)", "-1")
 			click("Create goal")
-			if !tt.HasText("Enter a positive token budget") || calls.Load() != 0 {
-				t.Fatalf("invalid budget: %v", tt.Texts())
-			}
-			typeIn("Token budget (optional)", "10")
-			click("Create goal")
-			limited := wait(contracts.GoalBudgetLimited)
-			if limited.TokenBudget == nil || *limited.TokenBudget != 10 || limited.TokensUsed < 24 || !tt.HasText("Token budget reached") {
-				t.Fatalf("limited: %+v, %v", limited, tt.Texts())
+			first := wait(contracts.GoalComplete)
+			if first.TokensUsed < 24 || !tt.HasText("Completed goal") {
+				t.Fatalf("first goal: %+v, %v", first, tt.Texts())
 			}
 			previous := calls.Load()
 			click("Edit goal")
@@ -114,23 +110,15 @@ func TestGoalRealCoreBudgetEditAndResume(t *testing.T) {
 				t.Fatal("lost form changes on close")
 			}
 			click("Reload goal")
-			if app.goalEditor(id).draft != limited.Objective {
+			if app.goalEditor(id).draft != first.Objective {
 				t.Fatal("reload did not restore saved objective")
 			}
-			typeIn("Token budget (optional)", "12")
-			click("Save goal")
-			stillLimited := app.currentSession().Goal
-			if stillLimited == nil || stillLimited.Status != contracts.GoalBudgetLimited || stillLimited.TokenBudget == nil || *stillLimited.TokenBudget != 12 || calls.Load() != previous {
-				t.Fatalf("insufficient budget incorrectly resumed: %+v", stillLimited)
-			}
-			click("Edit goal")
 			typeIn("Goal objective", "Verify the edited goal")
-			typeIn("Token budget (optional)", "5000")
 			tt.Advance(300 * time.Millisecond)
 			captureFrostEvidence(t, tt, fmt.Sprintf("goal-desktop-editor-%t", dark))
 			click("Save and resume")
 			complete := wait(contracts.GoalComplete)
-			if complete.ID != limited.ID || !tt.HasText("Completed goal") || complete.TokenBudget == nil || *complete.TokenBudget != 5000 || complete.Objective != "Verify the edited goal" || calls.Load() <= previous {
+			if complete.ID != first.ID || !tt.HasText("Completed goal") || complete.TokensUsed < first.TokensUsed || complete.Objective != "Verify the edited goal" || calls.Load() <= previous {
 				t.Fatalf("completed: %+v", complete)
 			}
 			previous = calls.Load()
@@ -198,7 +186,7 @@ func TestGoalRealCoreComposerCreationPauseResumeAndStop(t *testing.T) {
 	}
 	waitForRun()
 	start := app.currentSession().Goal
-	if start == nil || start.TokenBudget != nil || start.Objective != "Check the project" {
+	if start == nil || start.Objective != "Check the project" {
 		t.Fatalf("slash goal: %+v", start)
 	}
 	pause()

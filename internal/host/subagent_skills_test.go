@@ -19,7 +19,7 @@ func TestSubagentDiscoversSkillsWithoutPreloadingTheirBodies(t *testing.T) {
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body := subagentRequest(t, r)
 		messages := fmt.Sprint(body["messages"])
-		if strings.Contains(messages, projectPrompt) || !strings.Contains(messages, "go-review") || !strings.Contains(messages, "SKILL.md") {
+		if strings.Contains(messages, projectPrompt) || !strings.Contains(messages, "<name>go-review</name> Review Go") {
 			t.Errorf("expected skill metadata only: %s", messages)
 		}
 		if strings.Contains(messages, "FILE_AGENT_PROMPT") {

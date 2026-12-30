@@ -6,6 +6,7 @@ import (
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/mcp"
+	"gcode/internal/model"
 )
 
 func (e *Host) loadMCPTools(ctx context.Context, root string, session contracts.Session, environment map[string]string) ([]agent.Tool, []string, error) {
@@ -18,6 +19,15 @@ func (e *Host) loadMCPTools(ctx context.Context, root string, session contracts.
 		settings.Servers[i] = config.WithEnvironment(environment)
 	}
 	discovered, warnings, err := e.mcpSessions.Tools(ctx, session.ID, session.CWD, settings.Servers)
+	if err == nil && session.SideChat && !session.ManagedExecution() && len(discovered) > 0 {
+		e.mu.Lock()
+		var prefix []model.Tool
+		if transcript := e.journal.Transcripts[session.ID]; transcript != nil {
+			prefix = transcript.Prompt.Tools
+		}
+		e.mu.Unlock()
+		e.mcpSessions.RestoreDiscovery(session.ID, prefix)
+	}
 	tools := make([]agent.Tool, len(discovered))
 	for i, tool := range discovered {
 		tools[i] = tool

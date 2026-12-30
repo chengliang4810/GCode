@@ -58,13 +58,16 @@ func TestBrowserHistoryOmitsPrivatePayloads(t *testing.T) {
 func TestBrowserActivitySummaries(t *testing.T) {
 	var m contracts.Message
 	for _, name := range contracts.BrowserToolNames() {
-		call := model.Call{ID: name, Name: name, Arguments: `{"url":"https://private@example.test/private?q=private","text":"private","code":"private"}`}
+		call := model.Call{ID: name, Name: name, Arguments: `{"action":"open","mode":"text","url":"https://private@example.test/private?q=private","text":"private","code":"private"}`}
+		if name == "browser_interact" {
+			call.Arguments = `{"action":"type","selector":"#input","text":"private"}`
+		}
 		tool := NewToolCall(call, time.Now())
 		ShowTool(&m, tool, false)
 		ended := agent.ToolEnded{Call: call, Output: "private page output"}
 		if name == "browser_screenshot" {
 			ended.Data = contracts.Attachment{Name: "screenshot.png", Width: 200}
-		} else if name == "browser_type" {
+		} else if name == "browser_interact" {
 			ended.Err = errors.New("private input")
 		}
 		if !FinishTool(&m, ended, time.Now(), nil) {
@@ -78,7 +81,7 @@ func TestBrowserActivitySummaries(t *testing.T) {
 		if !ok || row.Label == "Browser" || i18n.In("zh-CN", row.Label) == row.Label || row.Body == "" {
 			t.Fatalf("missing localized browser action for %s", name)
 		}
-		if name == "browser_open" && row.Detail != "example.test" {
+		if name == "browser_navigate" && row.Detail != "example.test" {
 			t.Fatal("expected host only")
 		}
 	}

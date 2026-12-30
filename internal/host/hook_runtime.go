@@ -7,6 +7,7 @@ import (
 	"gcode/internal/contracts"
 	"gcode/internal/resources"
 	sessions "gcode/internal/session"
+	"log"
 	"strings"
 	"time"
 )
@@ -65,6 +66,13 @@ func (e *Host) compactHookResources(ctx context.Context, session contracts.Sessi
 		return loaded, nil, err
 	}
 	remote, warnings, err := e.loadMCPTools(ctx, root, session, loaded.Environment)
-	loaded.Warnings = append(loaded.Warnings, warnings...)
+	reportResourceWarnings(len(loaded.Warnings), len(warnings), 0)
 	return loaded, append(tools, remote...), err
+}
+
+// Resource diagnostics may include local paths and third-party error text.
+func reportResourceWarnings(resources, servers, skipped int) {
+	if resources+servers+skipped > 0 {
+		log.Printf("resource warnings: local=%d mcp=%d protocol_skips=%d", resources, servers, skipped)
+	}
 }

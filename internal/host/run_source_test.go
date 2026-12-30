@@ -208,7 +208,7 @@ func TestRunSourceDiscardsLateCanceledAndFailedObservations(t *testing.T) {
 				}
 				return &gitworkspace.Repository{Root: "/checkout", Branch: "late", Head: "late-sha"}, nil
 			}
-			if err := core.refreshRunSource(ctx, session, run, inspect); err != nil {
+			if _, err := core.refreshRunSource(ctx, session, run, inspect); err != nil {
 				t.Fatal(err)
 			}
 			if !reflect.DeepEqual(core.state.Sessions, expected) {
@@ -262,8 +262,8 @@ func TestRunSourcePartialGitFailureKeepsObservation(t *testing.T) {
 			}}
 			run := &sessions.Execution{ID: "run"}
 			core := &Host{runs: map[string]*sessions.Execution{session.ID: run}, state: contracts.Snapshot{Sessions: []contracts.Session{session}}}
-			if err := core.refreshRunSource(t.Context(), session, run, gitworkspace.InspectSource); err != nil {
-				t.Fatal(err)
+			if repo, err := core.refreshRunSource(t.Context(), session, run, gitworkspace.InspectSource); err != nil || repo != nil {
+				t.Fatalf("failed probe returned %v, %v", repo, err)
 			}
 			if !reflect.DeepEqual(core.state.Sessions[0], session) {
 				t.Fatal("a partial Git failure cleared source or refreshed its time")
@@ -280,7 +280,7 @@ func TestRunSourceProbeHasDeadline(t *testing.T) {
 			<-ctx.Done()
 			return nil, ctx.Err()
 		}
-		if err := core.refreshRunSource(t.Context(), contracts.Session{}, &sessions.Execution{}, probe); err != nil {
+		if _, err := core.refreshRunSource(t.Context(), contracts.Session{}, &sessions.Execution{}, probe); err != nil {
 			t.Fatal(err)
 		}
 		if elapsed := time.Since(start); elapsed != gitworkspace.SourceTimeout {

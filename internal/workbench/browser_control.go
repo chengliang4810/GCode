@@ -191,7 +191,19 @@ func (c *browserController) afterNavigation(ctx context.Context, t web.Target, t
 	}
 	t.TabID = tab.ID
 	page, err := c.readyPage(ctx, t, nil)
-	return page.tab, err
+	if err != nil {
+		return web.Tab{}, err
+	}
+	// WebKit can deliver the title callback after the load completion callback.
+	titleCtx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	if title, err := page.run(titleCtx, "document.title"); err == nil && title != "" {
+		page.tab.Title = title
+	}
+	if page.grant.Err() != nil {
+		return web.Tab{}, web.ErrTakenOver
+	}
+	return page.tab, ctx.Err()
 }
 
 func (c *browserController) Select(ctx context.Context, t web.Target) (web.Tab, error) {

@@ -187,6 +187,7 @@ func TestSideChatRunningParentBoundaryAndProtocolRequests(t *testing.T) {
 	for _, protocol := range []model.Protocol{model.Chat, model.Responses, model.Messages} {
 		t.Run(string(protocol), func(t *testing.T) {
 			requests := make(chan string, 4)
+			parentRequests := make(chan string, 1)
 			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				data, err := io.ReadAll(r.Body)
 				if err != nil {
@@ -199,6 +200,11 @@ func TestSideChatRunningParentBoundaryAndProtocolRequests(t *testing.T) {
 					requests <- body
 					writeSideChatResponse(w, protocol, false)
 				} else {
+					select {
+					case parentRequests <- body:
+					default:
+						t.Error("unexpected extra parent request")
+					}
 					writeSideChatResponse(w, protocol, true)
 				}
 			}))
@@ -214,6 +220,7 @@ func TestSideChatRunningParentBoundaryAndProtocolRequests(t *testing.T) {
 			}
 			defer func() { _ = core.Close() }()
 			ctx := context.Background()
+			writeResourceFile(t, core.storage.ConfigDirectory(), "skills/side-check/SKILL.md", "---\nname: side-check\ndescription: Check fork behavior\n---\nOnly when invoked.")
 			config := model.Provider{ID: "p", Name: "P", Protocol: protocol, BaseURL: provider.URL, Models: []model.Model{{ID: "m"}}}
 			if err = core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: config}}); err != nil {
 				t.Fatal(err)
@@ -237,6 +244,12 @@ func TestSideChatRunningParentBoundaryAndProtocolRequests(t *testing.T) {
 				t.Fatal(err)
 			}
 			waitSideChatSession(t, core, parent.ID, contracts.AwaitingInput)
+			var parentBody string
+			select {
+			case parentBody = <-parentRequests:
+			default:
+				t.Fatal("parent did not issue a model request")
+			}
 			if err = core.ForkSession(ctx, contracts.ForkSession{Action: contracts.ForkSideChat, SessionID: parent.ID}); err != nil {
 				t.Fatal(err)
 			}
@@ -283,11 +296,12 @@ func TestSideChatRunningParentBoundaryAndProtocolRequests(t *testing.T) {
 			select {
 			case body := <-requests:
 				for _, want := range []string{"STABLE_USER", "Stable_Call", "STABLE_TOOL_RESULT", "STABLE_ANSWER",
-					"PARENT_CURRENT_INPUT", "SIDE_QUESTION", "reference context only", "explicitly requests it in this side chat"} {
+					"PARENT_CURRENT_INPUT", "SIDE_QUESTION", "side-check"} {
 					if !strings.Contains(body, want) {
 						t.Errorf("%s request omitted %q: %s", protocol, want, body)
 					}
 				}
+				checkSideChatPrefix(t, protocol, parentBody, body)
 				if strings.Contains(body, "Active_Call") || strings.Contains(body, "ACTIVE_PARENT_QUESTION") {
 					t.Fatal("side request included active parent execution")
 				}
@@ -303,6 +317,42 @@ func TestSideChatRunningParentBoundaryAndProtocolRequests(t *testing.T) {
 				t.Fatalf("side chat transcript is not independent: %+v", snapshot.Messages[side.ID])
 			}
 		})
+	}
+}
+
+func checkSideChatPrefix(t *testing.T, protocol model.Protocol, parentBody, sideBody string) {
+	t.Helper()
+	var parent, side map[string]any
+	if err := json.Unmarshal([]byte(parentBody), &parent); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(sideBody), &side); err != nil {
+		t.Fatal(err)
+	}
+	history := "messages"
+	if protocol == model.Responses {
+		history = "input"
+	}
+	messages := side[history].([]any)
+	if protocol == model.Messages {
+		// Consecutive user turns share one message. The cache marker follows
+		// the final text block, so compare the inherited blocks without it.
+		last := messages[len(messages)-1].(map[string]any)
+		content := last["content"].([]any)
+		if len(content) < 2 || content[len(content)-1].(map[string]any)["text"] != "SIDE_QUESTION" {
+			t.Fatal("side question was not appended")
+		}
+		last["content"] = content[:len(content)-1]
+		before := parent[history].([]any)
+		previous := before[len(before)-1].(map[string]any)["content"].([]any)
+		delete(previous[len(previous)-1].(map[string]any), "cache_control")
+	} else {
+		side[history] = messages[:len(messages)-1]
+	}
+	for _, key := range []string{"model", "tools", "system", "instructions", "reasoning", "reasoning_effort", "thinking", "output_config", "prompt_cache_key", history} {
+		if !reflect.DeepEqual(parent[key], side[key]) {
+			t.Errorf("side chat changed %s", key)
+		}
 	}
 }
 

@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"gcode/internal/agent"
-	"gcode/internal/browser"
 	"gcode/internal/contracts"
 	"gcode/internal/gitworkspace"
 	"gcode/internal/memory"
@@ -43,7 +42,7 @@ func (t *turn) tools(ctx context.Context, loaded resources.Runtime, skills *turn
 	child := run.Subagent
 	root := e.storage.ConfigDirectory()
 	target := t.live.target
-	prompt := sessions.Prompt{Shell: e.shellRuntime().Name, Directory: session.CWD, ModelID: target.model.ID, ProviderID: target.provider.ID, SideChat: session.SideChat}
+	prompt := sessions.Prompt{Shell: e.shellRuntime().Name, Directory: session.CWD}
 	if child != nil {
 		prompt.Child = &child.Profile
 	} else if t.assignedAgent != "" {
@@ -64,17 +63,13 @@ func (t *turn) tools(ctx context.Context, loaded resources.Runtime, skills *turn
 	tools, toolErr := e.sessionRuntimeTools(session, loaded)
 	if t.browser.check() == nil {
 		prompt.Browser = t.browser.engine
-		tools = append(tools, e.browserTools(t.browser, slices.Contains(target.model.InputTypes, "image"))...)
+		tools = append(tools, e.browserTools(t.browser, slices.Contains(target.model.InputTypes, "image"), prompt.ReadOnly())...)
 	}
 	remote, mcpWarnings, mcpErr := e.loadMCPTools(ctx, root, session, loaded.Environment)
 	remote, skipped := sessions.FilterMCPTools(remote, target.provider.Protocol)
-	mcpWarnings = append(append(loaded.Warnings, mcpWarnings...), skipped...)
+	reportResourceWarnings(len(loaded.Warnings), len(mcpWarnings), len(skipped))
 	tools = append(tools, remote...)
 	toolErr = errors.Join(toolErr, mcpErr)
-	prompt.Warnings = mcpWarnings
-	if t.browser.browserPage != nil && t.browser.engine == browser.Chrome && t.browser.check() != nil {
-		prompt.Warnings = append(prompt.Warnings, "Chrome sharing is disconnected. If browser access is needed, ask the user to authorize the tab in GCode before the next turn. Never request a code in chat.")
-	}
 	prompt.MCP = e.mcpSessions.Instructions(session.ID)
 	tools = append(tools, progress.Tool{})
 	if prompt.Child == nil && !t.boardTask {
@@ -102,7 +97,8 @@ func (t *turn) tools(ctx context.Context, loaded resources.Runtime, skills *turn
 
 func (t *turn) execute(ctx context.Context, history []model.Message) error {
 	e, run, session := t.live.core, t.live.run, t.session
-	if err := e.refreshRunSource(ctx, session, run, gitworkspace.InspectSource); err != nil {
+	isRepo, err := e.refreshRunSource(ctx, session, run, gitworkspace.InspectSource)
+	if err != nil {
 		if errors.Is(err, gitworkspace.ErrWorktreeChanged) {
 			return err
 		}
@@ -117,10 +113,11 @@ func (t *turn) execute(ctx context.Context, history []model.Message) error {
 	if toolErr != nil {
 		return toolErr
 	}
+	prompt.GitRepository = isRepo
 	auxiliary := t.live
 	auxiliary.trackReply = false
 	_, invokeHook := e.runHookRunner(session, run, append(t.hooks, loaded.Hooks...), hooks.Options{
-		Protocol: t.live.target.provider.Protocol, Model: auxiliary, Tools: tools, Warnings: prompt.Warnings, EnvFile: loaded.EnvFile, Environment: loaded.Environment, OnceState: t.once,
+		Protocol: t.live.target.provider.Protocol, Model: auxiliary, Tools: tools, EnvFile: loaded.EnvFile, Environment: loaded.Environment, OnceState: t.once,
 	})
 	e.mu.Lock()
 	run.Hook = invokeHook
@@ -145,7 +142,7 @@ func (t *turn) execute(ctx context.Context, history []model.Message) error {
 			}
 		}
 	}
-	history, err := e.journal.ExecutionImages(session.StorageRootID, history)
+	history, err = e.journal.ExecutionImages(session.StorageRootID, history)
 	if err != nil {
 		return err
 	}
@@ -216,6 +213,7 @@ func (t *turn) commitInput(input model.Message) error {
 		}
 		return err
 	}
+	t.live.run.SideChat.ReplaceInput(input)
 	return nil
 }
 
