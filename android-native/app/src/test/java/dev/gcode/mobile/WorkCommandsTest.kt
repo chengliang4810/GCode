@@ -96,17 +96,20 @@ class WorkCommandsTest {
         val catalog = JSONObject("""
             {"Preferred":"p/a","Models":[{"ID":"p/a","Title":"甲"},{"ID":"p/b","Title":"乙"}]}
         """)
-        val intent = SendIntent(Any(), "", "project", "", "同文", "steer", "a.txt" to byteArrayOf(1))
+        val intent = SendIntent(Any(), "", "project", "", "同文", "steer", ChatAttachment("a.txt", byteArrayOf(1)).id)
         val command = java.util.UUID.randomUUID()
         val pending = PreparedSend(intent, ModelCatalog(catalog).selection(intent.model), command)
         catalog.put("Preferred", "p/b")
         check(ModelCatalog(catalog).selection(intent.model) == "p/b")
         val retry = checkNotNull(pending.retryFor(intent.copy()))
         check(retry.submission == command && retry.modelID == "p/a")
+        val reselected = intent.copy(attachment = ChatAttachment("a.txt", byteArrayOf(1)).id)
+        check(pending.retryFor(reselected)?.submission == command)
         for (other in listOf(
             intent.copy(composer = Any()), intent.copy(session = "another"), intent.copy(model = "p/b"),
             intent.copy(project = "other"), intent.copy(text = "修改"), intent.copy(delivery = "follow-up"),
-            intent.copy(attachment = "a.txt" to byteArrayOf(2)),
+            intent.copy(attachment = ChatAttachment("a.txt", byteArrayOf(2)).id),
+            intent.copy(attachment = ChatAttachment("b.txt", byteArrayOf(1)).id),
         )) check(pending.retryFor(other) == null)
     }
 
@@ -115,7 +118,7 @@ class WorkCommandsTest {
         val page = ChatDraft<java.util.UUID>()
         page.text.value = "排队"
         page.followUp.value = true
-        page.file.value = "a.txt" to byteArrayOf(3)
+        page.file.value = ChatAttachment("a.txt", byteArrayOf(3))
         val sent = page.intent("session", "", "")
         val command = java.util.UUID.randomUUID()
         page.save("session", drafts)
@@ -168,7 +171,7 @@ class WorkCommandsTest {
 
     @Test fun onlyTopLevelThreadsAreListedAndManagedDetailRemainsReachable() {
         val frame = JSONObject("""
-            {"SessionID":"agent","Sessions":[
+            {"SessionID":"agent","CanControl":true,"Sessions":[
                 {"ID":"parent","TopLevel":true,"CanSend":true},
                 {"ID":"branch","TopLevel":true,"CanSend":true,"Archived":true},
                 {"ID":"side","TopLevel":false,"CanSend":true},
@@ -183,6 +186,10 @@ class WorkCommandsTest {
         check(frame.canCompose("side", sessions[2]))
         frame.getJSONArray("Sessions").getJSONObject(2).put("CanSend", false)
         check(!frame.canCompose("side", sessions[2]) && frame.canCompose("", null))
+        frame.put("CanControl", false)
+        check(!frame.canCompose("", null))
+        check(!frame.canCompose("side", sessions[2].put("CanSend", true)))
+        frame.put("CanControl", true)
         frame.put("SessionID", "parent").put("AnswerTargets", org.json.JSONArray().put(sessions.last()))
         check(frame.answerTargets("parent").single().getString("ID") == "agent")
         check(frame.answerTargets("another").isEmpty() && frame.answerTargets("").isEmpty())

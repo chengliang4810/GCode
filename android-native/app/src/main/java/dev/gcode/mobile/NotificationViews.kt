@@ -20,8 +20,8 @@ import java.text.DateFormat
 import java.util.Date
 
 internal val noticeKinds = mapOf(
-    "completed" to "任务完成", "question" to "等待回答", "approval" to "等待审批",
-    "acceptance" to "等待验收", "review" to "看板待验收", "failed" to "执行失败",
+    "completed" to "任务完成", "question" to "等待回答", "approval" to "待确认计划",
+    "acceptance" to "军团待验收", "review" to "看板待验收", "failed" to "执行失败",
     "interrupted" to "执行中断", "changes" to "需要修改",
 )
 

@@ -21,6 +21,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.k2fsa.sherpa.onnx.*
@@ -133,10 +134,14 @@ internal fun LocalDictation(draft: String, change: (String) -> Unit, onFocus: (B
         start()
     }
 
-    Box(
+    BoxWithConstraints(
         Modifier.fillMaxWidth().heightIn(min = ComposerBarLayout.actionSize),
         contentAlignment = androidx.compose.ui.Alignment.CenterStart,
     ) {
+        val padding = Theme.Spacing.compact
+        val style = IosFont.body.copy(color = Theme.Text.primary)
+        val lineHeight = with(LocalDensity.current) { style.lineHeight.toDp() }
+        val lines = ((maxHeight - padding * 2) / lineHeight).toInt().coerceIn(1, 6)
         var editor by remember { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
         val value = if (editor.text == draft) editor else TextFieldValue(draft, TextRange(draft.length))
         SideEffect { if (editor.text != draft) editor = value }
@@ -148,8 +153,8 @@ internal fun LocalDictation(draft: String, change: (String) -> Unit, onFocus: (B
                 if (it.isFocused && !focused) editor = TextFieldValue(draft, TextRange(draft.length))
                 focused = it.isFocused
                 onFocus(focused)
-            }.padding(horizontal = 8.dp, vertical = 6.dp),
-            maxLines = 6, textStyle = IosFont.body.copy(color = Theme.Text.primary),
+            }.padding(horizontal = Theme.Spacing.inline, vertical = padding),
+            maxLines = lines, textStyle = style,
             cursorBrush = SolidColor(Theme.accent),
             decorationBox = { inner ->
                 Box {
@@ -157,8 +162,8 @@ internal fun LocalDictation(draft: String, change: (String) -> Unit, onFocus: (B
                         holding -> "松开转文字"
                         job != null && stop == null -> "正在转文字…"
                         focused -> "发送消息"
-                        else -> "轻点输入，按住说话"
-                    }, color = Sys.secondaryLabel)
+                        else -> ComposerBarLayout.prompt
+                    }, color = Theme.Text.detail)
                     inner()
                 }
             })

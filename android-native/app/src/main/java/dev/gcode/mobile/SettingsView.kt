@@ -23,8 +23,8 @@ private enum class SettingsPage { Home, Devices, Appearance, Notifications }
 
 @Composable
 fun SettingsView(
-    offline: Boolean, deviceID: String, computers: List<Computer>, switch: (Computer?) -> Unit,
-    desktop: () -> Unit, forget: () -> Unit, openMemory: (() -> Unit)?
+    deviceID: String, computers: List<Computer>, switch: (Computer?) -> Unit,
+    desktop: (() -> Unit)?, forget: () -> Unit, openMemory: (() -> Unit)?
 ) {
     var page by rememberSaveable { mutableStateOf(SettingsPage.Home) }
     BackHandler(page != SettingsPage.Home) { page = SettingsPage.Home }
@@ -32,7 +32,7 @@ fun SettingsView(
     val active = computers.find { it.key == Computers.active }
     Column(Modifier.fillMaxSize().background(Theme.Surface.grouped)) {
         when (page) {
-            SettingsPage.Home -> NavBar(title = { NavTitle("我的") })
+            SettingsPage.Home -> Unit
             SettingsPage.Devices -> WorkHeader("设备管理", { page = SettingsPage.Home })
             SettingsPage.Notifications -> WorkHeader("通知与后台", { page = SettingsPage.Home })
             SettingsPage.Appearance -> WorkHeader("外观与文字", { page = SettingsPage.Home })
@@ -43,22 +43,8 @@ fun SettingsView(
                 when (page) {
                     SettingsPage.Home -> {
                         IosSection {
-                            IosRow(onClick = { page = SettingsPage.Devices }) {
-                                Sym("desktopcomputer", SettingsGrid.iconWidth + SettingsGrid.rowGapX, Theme.accent)
-                                Column(Modifier.weight(1f).padding(horizontal = SettingsGrid.rowGapX),
-                                    verticalArrangement = Arrangement.spacedBy(SettingsGrid.sampleGapY)) {
-                                    T(active?.name ?: "当前电脑", IosFont.title2, maxLines = 2)
-                                    Row(verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(SettingsGrid.plainRowGapX)) {
-                                        Sym(if (offline) "xmark.circle" else "checkmark.circle.fill", IosFont.footnote,
-                                            if (offline) Theme.Status.failed else Theme.Status.done,
-                                            contentDescription = if (offline) "离线" else "已连接")
-                                        T("设备管理", IosFont.footnote, Sys.secondaryLabel)
-                                    }
-                                }
-                                Disclosure()
-                            }
-                            WorkLink("远程桌面", "display", "", separator = false, onClick = desktop)
+                            WorkLink("设备管理", "desktopcomputer", "", separator = desktop != null) { page = SettingsPage.Devices }
+                            if (desktop != null) WorkLink("远程桌面", "display", "", separator = false, onClick = desktop)
                         }
                         IosSection("偏好设置") {
                             WorkLink("通知与后台", "bell", "") { page = SettingsPage.Notifications }

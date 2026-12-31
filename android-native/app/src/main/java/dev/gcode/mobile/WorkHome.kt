@@ -14,16 +14,23 @@ import org.json.JSONObject
 internal class WorkActions(
     private val host: Client,
     private val scope: CoroutineScope,
-    private val online: State<Boolean>,
+    private val current: State<WorkData?>,
     val openSession: (String) -> Unit,
 ) {
     var busy by mutableStateOf(false)
         private set
     var failure by mutableStateOf("")
-    val ready get() = online.value && !busy
+    val ready get() = current.value?.offline == false && !busy
+    val canEdit get() = current.value?.canEdit == true && !busy
 
-    fun board(input: JSONObject, done: () -> Unit = {}) = submit(input, host::editBoard, done)
-    fun legion(input: JSONObject, done: () -> Unit = {}) = submit(input, host::editLegion, done)
+    fun board(input: JSONObject, done: () -> Unit = {}) {
+        if (canEdit) submit(input, host::editBoard, done)
+    }
+
+    fun legion(input: JSONObject, done: () -> Unit = {}) {
+        if (canEdit) submit(input, host::editLegion, done)
+    }
+
     fun memory(input: JSONObject, done: () -> Unit = {}) = submit(input, host::editMemory, done)
 
     private fun submit(input: JSONObject, send: (String) -> Unit, done: () -> Unit) {
@@ -68,10 +75,10 @@ internal fun ColumnScope.WorkHome(
     route: WorkTarget?, routed: () -> Unit, memoryOnly: Boolean, retry: () -> Unit, exit: () -> Unit, openSession: (String) -> Unit,
 ) {
     val data = remember(snapshot, selectedProject) { snapshot?.let { WorkData(it, selectedProject) } }
-    val offline = error.isNotBlank() || snapshot?.optBoolean("Offline") == true
-    val online = rememberUpdatedState(data != null && !offline)
+    val offline = error.isNotEmpty() || data?.offline == true
+    val current = rememberUpdatedState(data.takeIf { error.isEmpty() })
     val tasks = rememberCoroutineScope()
-    val actions = remember(host) { WorkActions(host, tasks, online, openSession) }
+    val actions = remember(host) { WorkActions(host, tasks, current, openSession) }
     val pages = rememberSaveableStateHolder()
     val areaKey = "workArea:${Computers.active}"
     var area by remember(areaKey) { mutableStateOf(WorkArea.restore(mobilePrefs.getString(areaKey, null))) }
@@ -94,7 +101,7 @@ internal fun ColumnScope.WorkHome(
     if (offline) {
         IosRow(onClick = retry, separator = false) {
             Sym("wifi.exclamationmark", 18.dp, Theme.Status.failed)
-            T(error.ifBlank { "与电脑的连接已中断" }, IosFont.footnote, Sys.secondaryLabel,
+            T(error.ifBlank { data?.error.orEmpty() }.ifBlank { "与电脑的连接已中断" }, IosFont.footnote, Sys.secondaryLabel,
                 Modifier.weight(1f).padding(horizontal = SettingsGrid.inlineGapX), maxLines = 2)
             T("重试", IosFont.body.medium, Theme.accent)
         }
@@ -112,9 +119,11 @@ internal fun ColumnScope.WorkHome(
                 SegmentedPicker(WorkArea.entries, area, { it.title }, ::select)
             }
             val target = route.takeIf { destination == area }
-            when (area) {
-                WorkArea.Boards -> BoardsPage(data, actions, picker, target, routed)
-                WorkArea.Legion -> LegionPage(data, actions, picker, target, routed)
+            CompositionLocalProvider(LocalWorkReadOnly provides !data.canControl) {
+                when (area) {
+                    WorkArea.Boards -> BoardsPage(data, actions, picker, target, routed)
+                    WorkArea.Legion -> LegionPage(data, actions, picker, target, routed)
+                }
             }
         }
     }
@@ -128,5 +137,5 @@ internal fun WorkHeader(title: String, back: () -> Unit, trailing: @Composable R
     BackHandler(onBack = back)
     NavBar(title = { NavTitle(title) }, leading = {
         NavCircleButton("chevron.left", "返回", onClick = back)
-    }, trailing = trailing)
+    }, trailing = { if (!LocalWorkReadOnly.current) trailing() })
 }

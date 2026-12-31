@@ -1,0 +1,72 @@
+package dev.gcode.mobile
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.security.MessageDigest
+
+internal class ChatAttachment(val name: String, val bytes: ByteArray) {
+    data class Identity(val name: String, val digest: List<Byte>)
+    val id = Identity(name, MessageDigest.getInstance("SHA-256").digest(bytes).asList())
+}
+
+// A restored session draft must keep the submission that owns its attachment and receipt.
+internal class ChatDraft<T> {
+    val project = mutableStateOf("")
+    val model = mutableStateOf("")
+    val text = mutableStateOf("")
+    val followUp = mutableStateOf(false)
+    val file = mutableStateOf<ChatAttachment?>(null)
+    val readingFile = mutableStateOf(false)
+    val unconfirmed = mutableStateOf<PreparedSend<T>?>(null)
+    var issue by mutableStateOf("")
+    val hasInput get() = text.value.isNotBlank() || file.value != null
+
+    fun selectProject(id: String) {
+        if (project.value == id) return
+        project.value = id
+        model.value = ""
+    }
+
+    fun save(session: String, drafts: MutableMap<String, ChatDraft<T>>) {
+        if (session.isEmpty()) return
+        if (hasInput || readingFile.value) drafts[session] = this else drafts.remove(session)
+    }
+
+    fun intent(session: String, project: String, model: String) = SendIntent(
+        this, session, project, model, text.value, if (followUp.value) "follow-up" else "steer", file.value?.id,
+    )
+}
+
+internal class ProjectDrafts<T> {
+    private val saved = mutableMapOf<String, ChatDraft<T>>()
+    var current by mutableStateOf(ChatDraft<T>())
+        private set
+
+    fun open(project: String) {
+        if (current.project.value == project) return
+        if (current.hasInput || current.readingFile.value) saved[current.project.value] = current
+        current = saved.remove(project) ?: ChatDraft<T>().also { it.selectProject(project) }
+    }
+
+    fun needsConfirmation(project: String) = current.project.value != project &&
+        (current.unconfirmed.value != null || current.readingFile.value || current.hasInput && project in saved)
+
+    fun select(project: String) {
+        if (project in saved || current.readingFile.value || current.unconfirmed.value != null) open(project)
+        else current.selectProject(project)
+    }
+}
+
+internal enum class ComposerAction(val symbol: String, val label: String) {
+    Send("arrow.up.circle.fill", "发送"),
+    Retry("arrow.clockwise.circle", "核对并重试发送"),
+    Resume("play.fill", "继续执行"),
+    Stop("stop.circle.fill", "停止"),
+}
+
+internal fun composerActions(running: Boolean, hasInput: Boolean, retry: Boolean, resumeID: String): List<ComposerAction> {
+    val send = if (retry) ComposerAction.Retry else ComposerAction.Send
+    if (running) return if (hasInput) listOf(send, ComposerAction.Stop) else listOf(ComposerAction.Stop)
+    return if (!hasInput && resumeID.isNotBlank()) listOf(ComposerAction.Resume) else listOf(send)
+}

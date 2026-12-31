@@ -27,6 +27,19 @@ internal fun JSONObject.catalog(project: String): ModelCatalog {
 internal fun List<JSONObject>.mainThreads() = filter { it.optBoolean("TopLevel") }
     .sortedByDescending { it.optBoolean("Pinned") }
 
+internal val JSONObject.threadTitle get() = optString("Title").ifBlank { "新对话" }
+
+internal fun JSONObject.matchesThread(query: String, projects: Map<String, String>): Boolean {
+    val search = query.trim()
+    return search.isEmpty() || threadTitle.contains(search, true) ||
+        projects[optString("Project")].orEmpty().contains(search, true)
+}
+
+internal fun JSONObject.attachmentNames(): List<String> {
+    val names = optJSONArray("AttachmentNames") ?: return emptyList()
+    return List(names.length()) { names.getString(it) }
+}
+
 internal fun List<JSONObject>.swipeTarget(id: String, project: String, left: Boolean): String? {
     if (project.isEmpty()) return null
     val ids = filter { it.optString("Project") == project && !it.optBoolean("Archived") }
@@ -48,7 +61,7 @@ internal fun JSONObject.answerTargets(id: String) =
 
 internal data class SendIntent(
     val composer: Any, val session: String, val project: String, val model: String,
-    val text: String, val delivery: String, val attachment: Pair<String, ByteArray>?,
+    val text: String, val delivery: String, val attachment: ChatAttachment.Identity?,
 )
 
 internal class PreparedSend<T>(val intent: SendIntent, val modelID: String, val submission: T) {
@@ -56,10 +69,14 @@ internal class PreparedSend<T>(val intent: SendIntent, val modelID: String, val 
 }
 
 internal fun JSONObject.canCompose(id: String, session: JSONObject?) =
-    id.isEmpty() || (session != null && optString("SessionID") == id &&
-        session.optString("ID") == id && session.optBoolean("CanSend"))
+    optBoolean("CanControl") && (id.isEmpty() || (session != null && optString("SessionID") == id &&
+        session.optString("ID") == id && session.optBoolean("CanSend")))
 
 internal class WorkData(private val snapshot: JSONObject, selectedProject: String) {
+    val canControl = snapshot.optBoolean("CanControl")
+    val error = snapshot.optString("Error")
+    val offline = snapshot.optBoolean("Offline") || error.isNotEmpty()
+    val canEdit = canControl && !offline
     val boards = snapshot.rows("Boards")
     val squads = snapshot.optJSONObject("Legion")?.rows("squads").orEmpty()
     val operations = snapshot.optJSONObject("Legion")?.rows("operations").orEmpty().asReversed()

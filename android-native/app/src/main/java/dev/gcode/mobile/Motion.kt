@@ -649,16 +649,25 @@ internal fun selectionPosition(index: Int, drag: (() -> Float)? = null): () -> F
 }
 
 @Composable
-internal fun Modifier.selectionTrack(count: Int, position: () -> Float): Modifier {
+internal fun Modifier.selectionTrack(count: Int, position: () -> Float, weights: List<Float>? = null): Modifier {
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
     return graphicsLayer {
         val last = (count - 1).coerceAtLeast(0)
         val slot = position().coerceIn(0f, last.toFloat())
         val fraction = slot - slot.toInt()
         val travel = 4f * fraction * (1f - fraction)
-        translationX = direction * slot * size.width
-        scaleX = 1f + .035f * travel
-        scaleY = 1f / scaleX
+        val stretch = 1f + .035f * travel
+        val index = slot.toInt()
+        var start = slot
+        var width = 1f
+        if (weights != null) {
+            start = fraction * weights[index]
+            for (i in 0 until index) start += weights[i]
+            width = weights[index] + (weights[minOf(index + 1, last)] - weights[index]) * fraction
+        }
+        translationX = direction * (start + (width - 1f) / 2f) * size.width
+        scaleX = width * stretch
+        scaleY = 1f / stretch
     }
 }
 

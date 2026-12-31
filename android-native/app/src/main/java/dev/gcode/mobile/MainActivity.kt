@@ -2,11 +2,9 @@ package dev.gcode.mobile
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.keyframes
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.graphics.graphicsLayer
 import android.os.Build
 import android.os.Bundle
-import androidx.compose.ui.layout.layoutId
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,6 +29,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import hostkit.Client
 import hostkit.Hostkit
@@ -204,8 +203,9 @@ private fun GCode(link: String, pool: ComputerConnections, handled: () -> Unit) 
     val pairing = adding || computers.isEmpty()
     val grouped = current?.screen?.tab?.value == HostTab.Me
     Surface(color = if (grouped) Theme.Surface.grouped else MaterialTheme.colorScheme.background) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = if (pairing) 14.dp else 0.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()
+            .padding(horizontal = if (pairing) Theme.Spacing.gutter else 0.dp),
+            verticalArrangement = Arrangement.spacedBy(Theme.Spacing.compact)) {
             if (pairing) {
                 fun backToScan() {
                     manual = false
@@ -214,17 +214,17 @@ private fun GCode(link: String, pool: ComputerConnections, handled: () -> Unit) 
                 }
                 BackHandler(manual && !busy, onBack = ::backToScan)
                 if(!manual){
-                    Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal=24.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                    Column(Modifier.weight(1f).align(Alignment.CenterHorizontally).widthIn(max = 400.dp).fillMaxWidth()
+                        .verticalScroll(rememberScrollState()).padding(vertical = Theme.Spacing.gutter),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
                         Spacer(Modifier.weight(1f))
                         androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.gcode),null,Modifier.size(88.dp))
-                        Spacer(Modifier.height(28.dp))
-                        Text("GCode",style=IosFont.largeTitle.bold)
-                        Spacer(Modifier.height(8.dp))
-                        Text("连接你的电脑",style=IosFont.body,color=Sys.secondaryLabel)
-                        Spacer(Modifier.weight(1f))
-                        if (computers.isNotEmpty()) {
-                            TextButton(onClick = { adding = false; address = ""; code = ""; password = "" }, enabled = !busy) { Text("取消") }
-                        }
+                        Spacer(Modifier.height(Theme.Spacing.gutter))
+                        T("连接电脑", IosFont.title.bold, Theme.Text.primary)
+                        Spacer(Modifier.height(Theme.Spacing.inline))
+                        T("在电脑端 GCode 的「设置 → 设备」中\n选择「配对新设备」", IosFont.subheadline, Theme.Text.detail,
+                            align = androidx.compose.ui.text.style.TextAlign.Center)
+                        Spacer(Modifier.height(Theme.Spacing.action))
                         Box(Modifier.fillMaxWidth().height(4.dp)) {
                             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                         }
@@ -233,8 +233,13 @@ private fun GCode(link: String, pool: ComputerConnections, handled: () -> Unit) 
                             Spacer(Modifier.width(8.dp))
                             Text(if(busy)"正在连接…" else "扫描二维码",style=IosFont.body.semibold)
                         }
-                        TextButton(enabled=!busy,onClick={manual=true;problem=""}){Text("粘贴配对链接或手动连接")}
-                        Text("电脑端打开「设置 → 设备 → 显示配对二维码」",style=IosFont.footnote,color=Sys.secondaryLabel,textAlign=androidx.compose.ui.text.style.TextAlign.Center,modifier=Modifier.padding(bottom=24.dp))
+                        TextButton(enabled = !busy, onClick = { manual = true; problem = "" }) {
+                            T("粘贴链接或手动连接", IosFont.subheadline.medium, align = androidx.compose.ui.text.style.TextAlign.Center)
+                        }
+                        if (computers.isNotEmpty()) {
+                            TextButton(onClick = { adding = false; address = ""; code = ""; password = "" }, enabled = !busy) { Text("取消") }
+                        }
+                        Spacer(Modifier.weight(1f))
                     }
                 } else {
                     Column(
@@ -282,53 +287,33 @@ private fun GCode(link: String, pool: ComputerConnections, handled: () -> Unit) 
                 }
             } else {
                 val online = pool.connections.values.filter { it.online }.map { it.computer.key }.toSet()
-                ComputerBar(computers, active, online, pool::select, { adding = true }, ::forget)
+                val reconnect = if (current != null && !current.online) current::reconnect else null
+                val menu = ComputerMenu(computers, active, online, pool::select, { adding = true }, ::forget, reconnect)
                 if (current != null) {
                     states.SaveableStateProvider(active) {
                         key(current, current.screen.navigation) {
-                            Conversations(current, computers, { pc ->
-                                if (pc == null) adding = true else pool.select(pc.key)
-                            }) { forget(active) }
+                            BoxWithConstraints(Modifier.fillMaxSize()) {
+                                val availableHeight = maxHeight
+                                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Theme.Spacing.compact)) {
+                                    Conversations(current, menu, availableHeight)
+                                }
+                            }
                         }
                     }
-                } else if (pool.failed[active] == true) {
-                    TextButton(onClick = { computers.find { it.key == active }?.let(pool::restore) }) { Text("连接失败 · 重试") }
-                } else LinearProgressIndicator(Modifier.fillMaxWidth())
+                } else {
+                    ComputerBar(menu)
+                    if (pool.failed[active] == true) {
+                        TextButton(onClick = { computers.find { it.key == active }?.let(pool::restore) }) { Text("重新连接") }
+                    } else LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
             }
         }
     }
 }
 
-// A restored session draft must keep the submission that owns its attachment and receipt.
-internal class ChatDraft<T> {
-    val project = mutableStateOf("")
-    val model = mutableStateOf("")
-    val text = mutableStateOf("")
-    val followUp = mutableStateOf(false)
-    val file = mutableStateOf<Pair<String, ByteArray>?>(null)
-    val readingFile = mutableStateOf(false)
-    val unconfirmed = mutableStateOf<PreparedSend<T>?>(null)
-    val hasInput get() = text.value.isNotBlank() || file.value != null
-
-    fun selectProject(id: String) {
-        if (project.value == id) return
-        project.value = id
-        model.value = ""
-    }
-
-    fun save(session: String, drafts: MutableMap<String, ChatDraft<T>>) {
-        if (session.isEmpty()) return
-        if (hasInput || readingFile.value) drafts[session] = this else drafts.remove(session)
-    }
-
-    fun intent(session: String, project: String, model: String) = SendIntent(
-        this, session, project, model, text.value, if (followUp.value) "follow-up" else "steer", file.value,
-    )
-}
-
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ColumnScope.Conversations(connection: ComputerConnection,
-    computers:List<Computer>,switch:(Computer?)->Unit, forget: () -> Unit) {
+private fun ColumnScope.Conversations(connection: ComputerConnection, menu: ComputerMenu, availableHeight: Dp) {
     val host = connection.host
     val screen = connection.screen
     val desktop = screen.desktop
@@ -344,24 +329,26 @@ private fun ColumnScope.Conversations(connection: ComputerConnection,
     val watchingWork = screen.watchingWork
     val workSnapshot = screen.workSnapshot
     var error by screen::error
-    var attempt by screen::attempt
     var busy by screen::busy
     val tasks = connection.tasks
     val conversation = workSession ?: selected
     val activeSession = answering ?: conversation
     val drafts = screen.drafts
-    val projectDraft = screen.projectDraft
-    val page = remember(conversation) {
-        if (conversation == "") projectDraft else drafts[conversation.orEmpty()] ?: ChatDraft<Submission>()
+    val page = if (conversation == "") screen.projectDrafts.current else remember(conversation) {
+        drafts[conversation.orEmpty()] ?: ChatDraft<Submission>()
     }
-    fun isCurrentPage() = (screen.workSession ?: screen.selected) == conversation
+    val pageScope = key(page) { rememberCoroutineScope() }
+    fun isCurrentPage() = pageScope.isActive && (screen.workSession ?: screen.selected) == conversation &&
+        (conversation != "" || screen.projectDrafts.current === page)
     val id = activeSession.orEmpty()
     val sessions = remember(snapshot) { snapshot.rows("Sessions") }
     val threads = remember(sessions) { sessions.mainThreads() }
     val session = sessions.find { it.optString("ID") == id }
     val runID = session?.optString("RunID").orEmpty()
+    val resumeID = session?.optString("RetryableRunID").orEmpty()
     val running = session?.optString("Status") == "working"
     val offline = !connection.online || snapshot.optBoolean("Offline")
+    val canControl = snapshot.optBoolean("CanControl")
     val draftID = conversation.orEmpty()
     val project by page.project
     var model by page.model
@@ -381,7 +368,8 @@ private fun ColumnScope.Conversations(connection: ComputerConnection,
     val selectedModel = retry?.modelID ?: if (draftID.isEmpty()) catalog.selection(model) else ""
     val resolver = LocalContext.current.contentResolver
     val list = key(id) { rememberLazyListState() }
-    var searching by remember { mutableStateOf(false) }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    val selection = remember(tab, activeSession) { ThreadSelection() }
     var history by remember(id) { mutableStateOf(false) }
     val pages = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     fun closeMemory() {
@@ -395,7 +383,7 @@ private fun ColumnScope.Conversations(connection: ComputerConnection,
             else -> selected = null
         }
     }
-    if (desktop.value == Computers.active) {
+    if (canControl && desktop.value == Computers.active) {
         RemoteDesktop(host) { desktop.value = null }
         return
     }
@@ -406,21 +394,42 @@ private fun ColumnScope.Conversations(connection: ComputerConnection,
             else -> tab = HostTab.Chat
         }
     }
-    val browser = key(host, id) {
+    val browser = key(host, id, canControl) {
         val scope = rememberCoroutineScope()
-        if (session != null && id.isNotBlank() && !watchingWork) remember { RemoteBrowser(host, id, scope) } else null
+        if (canControl && session != null && id.isNotBlank() && !watchingWork) remember { RemoteBrowser(host, id, scope) } else null
     }
     val context = LocalContext.current
     val links = remember(context, browser) { WebLinks(context, browser?.let { b -> { url -> b.open(url) } }) }
     CompositionLocalProvider(LocalBrowser provides browser, androidx.compose.ui.platform.LocalUriHandler provides links) {
     browser?.let { BrowserCover(it) }
     links.Menu()
-    Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = if (tab == HostTab.Me || watchingWork) 0.dp else 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val keyboard = WindowInsets.isImeVisible
+    val viewingChat = (tab == HostTab.Chat || workSession != null) && !(history && session != null)
+    val inputOnly = keyboard && availableHeight < 240.dp && viewingChat && (activeSession != null || searching)
+    if (!inputOnly && viewingChat) {
+        val title = if (activeSession == null) null else session?.optString("Title").orEmpty().ifBlank { "新对话" }
+        val actions = buildList {
+            if (activeSession == null) {
+                add(MenuItem(if (searching) "关闭搜索" else "搜索会话", if (searching) "xmark" else "magnifyingglass") {
+                    selection.close()
+                    searching = !searching
+                })
+                if (canControl) add(MenuItem("新对话", "square.and.pencil") { selected = "" })
+            } else if (session != null) {
+                if (browser != null) add(MenuItem("电脑浏览器", "globe") { browser.show() })
+                add(MenuItem("历史", "clock") { history = true })
+            }
+        }
+        ComputerBar(menu, title, if (title == null) null else ::closeSession, actions)
+    } else if (!inputOnly) ComputerBar(menu)
+    Column(Modifier.fillMaxWidth().weight(1f)
+        .padding(horizontal = if (tab == HostTab.Me || watchingWork) 0.dp else Theme.Spacing.gutter),
+        verticalArrangement = Arrangement.spacedBy(Theme.Spacing.compact)) {
         if (watchingWork) {
             pages.SaveableStateProvider(if (memoryOpen) "memory" else HostTab.Work.name) {
                 WorkHome(host, workSnapshot, error, session?.optString("Project").orEmpty(),
                     route = screen.route, routed = { screen.route = null },
-                    memoryOnly = memoryOpen, retry = { host.wake(); attempt++ }, exit = ::closeMemory,
+                    memoryOnly = memoryOpen, retry = connection::reconnect, exit = ::closeMemory,
                     openSession = { target ->
                         history = false
                         workSession = target
@@ -430,8 +439,9 @@ private fun ColumnScope.Conversations(connection: ComputerConnection,
         }
         if (tab == HostTab.Me && workSession == null) {
             pages.SaveableStateProvider(HostTab.Me.name) {
-                SettingsView(offline, remember(host) { host.deviceID() },
-                    computers, switch, { desktop.value = Computers.active }, forget,
+                SettingsView(remember(host) { host.deviceID() },
+                    menu.computers, { pc -> if (pc == null) menu.add() else menu.select(pc.key) },
+                    if (canControl) ({ desktop.value = menu.active }) else null, { menu.forget(menu.active) },
                     if (canManageMemory) ({ memoryRequested = true }) else null)
             }
             return@Column
@@ -448,32 +458,18 @@ private fun ColumnScope.Conversations(connection: ComputerConnection,
             Workspace(host, snapshot, session, "历史", screen) { history = false }
             return@Column
         }
-        val title = session?.optString("Title")?.ifBlank { "新对话" } ?: if (activeSession == null) "对话" else "新对话"
-        NavBar(title = { NavTitle(title) }, principal = true, leading = {
-            if (activeSession != null) NavCircleButton("chevron.left", "返回", onClick = ::closeSession)
-        }, trailing = {
-            if (activeSession == null) NavButtonGroup {
-                NavGroupIcon("magnifyingglass", contentDescription = "搜索会话") { searching = !searching }
-                NavGroupIcon("square.and.pencil", contentDescription = "新对话") { selected = "" }
-            }
-            else if (session != null) NavButtonGroup {
-                if (browser != null) NavGroupIcon("globe", contentDescription = "电脑浏览器") { browser.show() }
-                NavGroupIcon("clock", contentDescription = "历史") { history = true }
-            }
-        })
-        if (error.isNotBlank() || offline && snapshot.length() > 0) {
-            TextButton(onClick = { host.wake(); attempt++ }) { Text(error.ifBlank { "连接中断" } + " · 重试") }
+        if (error.isNotBlank() && !offline) {
+            IosAlert("操作失败", error, listOf(AlertButton("好") { error = "" }), onDismiss = { error = "" })
         }
         if (activeSession == null) {
             pages.SaveableStateProvider("threads") {
-                ThreadList(host, threads, snapshot.rows("Projects"), { drafts[it]?.hasInput == true },
+                ThreadList(host, threads, snapshot.rows("Projects"), canControl, !offline, selection, { drafts[it]?.hasInput == true },
                     searching, { searching = false }, { selected = it }, { error = it })
             }
             return@Column
         }
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri == null || readingFile) return@rememberLauncherForActivityResult
-            file = null
             readingFile = true
             tasks.launch {
                 try {
@@ -493,25 +489,29 @@ private fun ColumnScope.Conversations(connection: ComputerConnection,
                             buffer.toByteArray()
                         }
                         require(bytes.isNotEmpty()) { "附件为空" }
-                        name to bytes
+                        ChatAttachment(name, bytes)
                     }
-                } catch (e: Exception) { error = e.message.orEmpty() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) { page.issue = e.message ?: "无法读取附件" }
                 finally { readingFile = false }
             }
         }
-        val messages = if (id.isEmpty() || snapshot.optString("SessionID") != id) emptyList() else snapshot.rows("Messages")
-        val queue=messages.filter{it.optString("Role")=="queue"}.map{it.getString("ID").removePrefix("queue:")}
-        val ripple=remember{SendRipple()}
-        LaunchedEffect(messages.size, messages.lastOrNull()?.optString("Text")) {
-            if (messages.isNotEmpty() && (!list.canScrollForward || (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= messages.size - 2)) {
-                list.scrollToItem(messages.lastIndex, 1000000)
-            }
+        if (page.issue.isNotBlank()) {
+            IosAlert("操作失败", page.issue, listOf(AlertButton("好") { page.issue = "" }), onDismiss = { page.issue = "" })
         }
+        val messages = remember(snapshot, id) {
+            if (id.isEmpty() || snapshot.optString("SessionID") != id) emptyList() else snapshot.rows("Messages")
+        }
+        val queue = remember(messages) {
+            messages.filter { it.optString("Role") == "queue" }.map { it.getString("ID").removePrefix("queue:") }
+        }
+        val ripple = remember { SendRipple() }
         val swipe = projectSwipe(id, workSession == null && answering == null && !busy && !readingFile) { left ->
             val scope = session?.optString("Project") ?: project
             val target = threads.swipeTarget(id, scope, left)
-            if (target != null) {
-                if (target.isEmpty()) projectDraft.selectProject(scope)
+            if (target != null && (target.isNotEmpty() || canControl)) {
+                if (target.isEmpty()) screen.projectDrafts.open(scope)
                 selected = target
             }
         }
@@ -525,22 +525,40 @@ private fun ColumnScope.Conversations(connection: ComputerConnection,
                 }
             }
         } else Box(Modifier.weight(1f).fillMaxWidth().then(swipe)) {
-            LazyColumn(Modifier.fillMaxSize().touchRipple().sendRipple(ripple), state = list, verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap)) {
-            items(messages, key = { it.getString("ID") }) { msg ->
-                if(msg.optString("Role")=="queue"){
-                    QueueCard(host,id,runID,session?.optString("QueuePauseID").orEmpty(),msg.getString("ID").removePrefix("queue:"),msg.getString("Text"),queue){error=it}
-                    return@items
-                }
-                val user = msg.optString("Role") == "user"
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (user) Arrangement.End else Arrangement.Start) {
-                    if (user) {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(.85f).wrapContentWidth(Alignment.End),
-                            shape = RoundedCornerShape(Theme.Radius.bubble), color = Theme.Bubble.user,
-                        ) { SelectionContainer { UserMessage(msg.getString("Text")) } }
-                    } else MessageContent(host, msg)
-                }
+            val latest = messages.lastOrNull()?.getString("ID")
+            // 先记录追加前的位置。列表按稳定 key 保留历史阅读位置，底部才跟随新消息。
+            val following = remember(list, latest) { !list.canScrollBackward }
+            LaunchedEffect(list, latest) {
+                if (latest != null && following && !list.isScrollInProgress) list.scrollToItem(0)
             }
+            LazyColumn(
+                Modifier.fillMaxSize().touchRipple().sendRipple(ripple), state = list,
+                reverseLayout = true, verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap, Alignment.Top),
+            ) {
+                items(messages.asReversed(), key = { it.getString("ID") }) { msg ->
+                    if (msg.optString("Role") == "queue") {
+                        QueueCard(host, id, runID, session?.optString("QueuePauseID").orEmpty(), msg, queue,
+                            canControl && session?.optBoolean("CanSend") == true, !offline) { error = it }
+                        return@items
+                    }
+                    val user = msg.optString("Role") == "user"
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (user) Arrangement.End else Arrangement.Start) {
+                        if (user) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(.85f).wrapContentWidth(Alignment.End),
+                                shape = RoundedCornerShape(Theme.Radius.bubble), color = Theme.Bubble.user,
+                            ) {
+                                SelectionContainer {
+                                    Column {
+                                        val text = msg.getString("Text")
+                                        if (text.isNotEmpty()) UserMessage(text)
+                                        MessageAttachments(msg.attachmentNames(), user = true)
+                                    }
+                                }
+                            }
+                        } else MessageContent(host, msg)
+                    }
+                }
             }
             if (browser != null && !offline && session?.optString("Status") == "working") {
                 val active = remember(snapshot, id) { browserActivity(messages) }
@@ -584,84 +602,95 @@ private fun ColumnScope.Conversations(connection: ComputerConnection,
             return@Column
         }
         if (answering != null || !snapshot.canCompose(id, session)) return@Column
-        if (file != null) TextButton(enabled = !readingFile, onClick = { file = null }) { Text("移除 " + file!!.first, maxLines = 1) }
-        if (id.isEmpty()) {
+        val attachment = file
+        val fileName = attachment?.name
+        val compactFile = availableHeight < 320.dp
+        if (fileName != null && !compactFile) {
+            ComposerAttachment(fileName, !readingFile && !busy) { file = null }
+        }
+        if (id.isEmpty() && (!keyboard || availableHeight >= 420.dp)) {
+            var destination by remember(page) { mutableStateOf<String?>(null) }
+            val draftsByProject = screen.projectDrafts
+            destination?.let { target ->
+                IosAlert("切换项目？", "当前草稿会留在原项目。", listOf(
+                    AlertButton("取消") { destination = null },
+                    AlertButton("保留并切换") { destination = null; draftsByProject.open(target) },
+                ), onDismiss = { destination = null })
+            }
             FlowRow(
-                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Theme.Spacing.inline),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 val global = JSONObject().put("ID", "").put("Title", "默认项目")
-                Choice("默认项目", listOf(global) + snapshot.rows("Projects"), project, "folder", page::selectProject)
+                Choice("默认项目", listOf(global) + snapshot.rows("Projects"), project, "folder", !busy && !readingFile) { target ->
+                    if (draftsByProject.needsConfirmation(target)) destination = target
+                    else draftsByProject.select(target)
+                }
                 when {
                     retry != null && selectedModel !in catalog.names -> Text(selectedModel)
                     catalog.failed -> Text("模型加载失败", color = Theme.Status.failed)
                     catalog.rows.isEmpty() -> Text("暂无可用模型")
-                    else -> Choice("选择模型", catalog.rows, selectedModel, "cpu") { model = it }
+                    else -> Choice("选择模型", catalog.rows, selectedModel, "cpu", !busy && !readingFile) { model = it }
                 }
             }
         }
-        val shape = RoundedCornerShape(ComposerBarLayout.cardRadius)
-        var editing by remember(id) { mutableStateOf(false) }
-        ComposerBar(true, Modifier.fillMaxWidth().padding(bottom = 8.dp, top = 6.dp).heightIn(min = 52.dp)
-            .softShadow(shape, if (LocalDark.current) .16f else .065f, 12.dp, 3.dp)
-            .floatingChrome(shape).fieldFocus(editing, shape).padding(8.dp)) {
-            val stop = running && draft.isBlank() && file == null
-            key(id) {
+        var editing by remember(page) { mutableStateOf(false) }
+        val actions = composerActions(running, page.hasInput, retry != null, resumeID)
+        ComposerSurface(draft, editing, running) {
+            key(page) {
                 LocalDictation(draft, { draft = it }, onFocus = { editing = it }) {
-                    IconButton(modifier=Modifier.layoutId(ComposerBarLayout.LEADING).size(ComposerBarLayout.actionSize),enabled = !readingFile, onClick={picker.launch(arrayOf("*/*"))}){
-                        Sym("plus",21.dp,contentDescription="附件")
-                    }
-                    if(session?.optString("Status")=="working"){
-                        TextButton(modifier=Modifier.layoutId(ComposerBarLayout.LEADING),onClick={followUp=!followUp}){Text(if(followUp)"排队" else "插话")}
-                    }
+                    AttachmentButton(fileName.takeIf { compactFile }, readingFile, busy,
+                        pick = { picker.launch(arrayOf("*/*")) }, remove = { file = null })
+                    if (running) DeliveryButton(followUp, !busy) { followUp = !followUp }
                 }
             }
-            val sendPress = remember { MutableInteractionSource() }
-            IconButton(interactionSource = sendPress,
-                colors = IconButtonDefaults.iconButtonColors(contentColor = if (stop) Theme.Text.primary else Theme.accent),
-                modifier=Modifier.size(ComposerBarLayout.actionSize).sendRippleSource(ripple),
-                enabled = !busy && !offline && (id.isNotEmpty() || selectedModel.isNotEmpty()) &&
-                    (if (stop) runID.isNotEmpty() else !readingFile && (draft.isNotBlank() || file != null)), onClick = {
-                if (busy || !stop && readingFile) return@IconButton
-                if(!stop)ripple.fire()
-                busy = true
-                tasks.launch {
-                    var operation = retry
-                    try {
-                        if (stop) {
-                            withContext(Dispatchers.IO) { host.stop(id, runID, "") }
-                        } else {
-                            val send = retry ?: withContext(Dispatchers.IO) {
-                                val attachment = intent.attachment
-                                val submission: Submission = host.prepareSend(intent.session, intent.project, selectedModel, intent.text,
-                                    if (running) intent.delivery else "", runID, attachment?.first.orEmpty(), attachment?.second)
-                                PreparedSend(intent, selectedModel, submission)
-                            }
-                            operation = send
-                            withContext(Dispatchers.IO) { send.submission.submit() }
-                            unconfirmed = null
-                            if (!readingFile && currentIntent() == intent) {
-                                draft = ""
-                                file = null
-                                if (isCurrentPage() && id.isEmpty()) selected = null
-                            }
-                        }
-                        if (isCurrentPage()) error = ""
-                    } catch (e: Exception) {
-                        if (!stop) unconfirmed = operation?.takeIf { it.submission.pending() }
-                        if (isCurrentPage()) error = e.message.orEmpty()
-                    }
-                    finally { busy = false }
+            for (action in actions) key(action) {
+                val sending = action == ComposerAction.Send || action == ComposerAction.Retry
+                val enabled = !busy && !offline && snapshot.optString("SessionID") == id && when (action) {
+                    ComposerAction.Stop -> runID.isNotEmpty()
+                    ComposerAction.Resume -> !readingFile
+                    else -> !readingFile && page.hasInput && (id.isNotEmpty() || selectedModel.isNotEmpty())
                 }
-            }) {
-                val symbol = if (stop) "stop.circle.fill" else if (retry != null) "arrow.clockwise.circle" else "arrow.up.circle.fill"
-                val label = if (stop) "停止" else if (retry != null) "核对并重试发送" else "发送"
-                Sym(symbol, 32.dp, modifier = Modifier.actionPressure(sendPress), contentDescription = label)
+                ComposerButton(action, enabled, if (sending) ripple else null) {
+                    if (busy || !enabled || !isCurrentPage() || (sending && currentIntent() != intent)) return@ComposerButton
+                    if (sending) ripple.fire()
+                    busy = true
+                    tasks.launch {
+                        var operation = retry
+                        try {
+                            when (action) {
+                                ComposerAction.Stop -> withContext(Dispatchers.IO) { host.stop(id, runID, "") }
+                                ComposerAction.Resume -> withContext(Dispatchers.IO) { host.resume(id, resumeID) }
+                                else -> {
+                                    val send = retry ?: withContext(Dispatchers.IO) {
+                                        val submission = host.prepareSend(intent.session, intent.project, selectedModel, intent.text,
+                                            if (running) intent.delivery else "", runID, attachment?.name.orEmpty(), attachment?.bytes)
+                                        PreparedSend(intent, selectedModel, submission)
+                                    }
+                                    operation = send
+                                    withContext(Dispatchers.IO) { send.submission.submit() }
+                                    unconfirmed = null
+                                    if (!readingFile && currentIntent() == intent) {
+                                        draft = ""
+                                        file = null
+                                        if (isCurrentPage() && id.isEmpty()) selected = null
+                                    }
+                                }
+                            }
+                            page.issue = ""
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            if (sending) unconfirmed = operation?.takeIf { it.submission.pending() }
+                            page.issue = e.message ?: "请稍后重试"
+                        } finally { busy = false }
+                    }
+                }
             }
         }
     }
-    if (tab != HostTab.Chat || selected != "") HostTabBar(tab, workPending) { next ->
+    if (!selection.active && (tab != HostTab.Chat || selected != "")) HostTabBar(tab, workPending) { next ->
         answering = null
         workSession = null
         if (next != tab) {
@@ -669,26 +698,6 @@ private fun ColumnScope.Conversations(connection: ComputerConnection,
             tab = next
         }
     }
-    }
-}
-
-@Composable
-internal fun Choice(label: String, rows: List<JSONObject>, selected: String, icon: String? = null, pick: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        val background = if (icon != null) Modifier.background(Theme.Surface.card, RoundedCornerShape(50)) else Modifier
-        Row(
-            Modifier.pressable { open = true }.heightIn(min = 48.dp).then(background)
-                .padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (icon != null) Sym(icon, 16.dp, Theme.Text.secondary, Modifier.padding(end=6.dp))
-            T(rows.find{it.getString("ID")==selected}?.optString("Title")?:label,IosFont.subheadline.medium,modifier=Modifier.weight(1f,false),maxLines=1)
-            Sym("chevron.down",13.dp,modifier=Modifier.padding(start=6.dp))
-        }
-        IosMenu(open,{open=false},rows.map{row->
-            MenuItem(row.getString("Title"),checked=selected==row.getString("ID")){pick(row.getString("ID"))}
-        })
     }
 }
 

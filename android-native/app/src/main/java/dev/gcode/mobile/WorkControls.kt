@@ -30,29 +30,36 @@ internal fun WorkLink(
     }
 }
 
+internal val LocalWorkReadOnly = compositionLocalOf { false }
 private val LocalFormSaving = compositionLocalOf { false }
 
 @Composable
 internal fun WorkForm(
     title: String, actions: WorkActions, valid: Boolean, cancel: () -> Unit, save: () -> Unit,
     submit: String = "保存", content: @Composable ColumnScope.() -> Unit,
+) = EditorSheet(title, actions.busy, actions.ready, valid, cancel, save, submit, content)
+
+@Composable
+internal fun EditorSheet(
+    title: String, busy: Boolean, ready: Boolean, valid: Boolean, cancel: () -> Unit, save: () -> Unit,
+    submit: String, content: @Composable ColumnScope.() -> Unit,
 ) {
     IosSheet(
-        onDismiss = { if (!actions.busy) cancel() },
-        state = rememberSheetState(mayClose = { !actions.busy }),
+        onDismiss = { if (!busy) cancel() },
+        state = rememberSheetState(mayClose = { !busy }),
         background = Theme.Surface.grouped,
     ) {
         NavBar(title = { NavTitle(title) }, inSheet = true, leading = {
-            NavTextButton("取消", enabled = !actions.busy, onClick = cancel)
+            NavTextButton("取消", enabled = !busy, onClick = cancel)
         }, trailing = {
-            if (actions.busy) Spinner()
-            else NavTextButton(submit, prominent = true, enabled = valid && actions.ready, onClick = save)
+            if (busy) Spinner()
+            else NavTextButton(submit, prominent = true, enabled = valid && ready, onClick = save)
         })
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).iosBottomSafeArea().imePadding()
             .padding(horizontal = SettingsGrid.pagePadX, vertical = SettingsGrid.rowPadY),
             verticalArrangement = Arrangement.spacedBy(SettingsGrid.rowGapX)) {
-            if (!actions.ready && !actions.busy) T("连接中断，恢复连接后可提交。", IosFont.footnote, Theme.Status.failed)
-            CompositionLocalProvider(LocalFormSaving provides actions.busy) {
+            if (!ready && !busy) T("连接中断，恢复连接后可提交。", IosFont.footnote, Theme.Status.failed)
+            CompositionLocalProvider(LocalFormSaving provides busy) {
                 content()
             }
         }
@@ -112,8 +119,9 @@ internal fun WorkSwitch(label: String, value: Boolean, enabled: Boolean, separat
 @Composable
 internal fun WorkAction(
     title: String, symbol: String, enabled: Boolean, destructive: Boolean = false,
-    separator: Boolean = false, run: () -> Unit,
+    separator: Boolean = false, requiresControl: Boolean = true, run: () -> Unit,
 ) {
+    if (requiresControl && LocalWorkReadOnly.current) return
     val tint = when {
         !enabled -> Sys.tertiaryLabel
         destructive -> Theme.Palette.destructive
@@ -128,7 +136,7 @@ internal fun WorkAction(
 internal fun WorkSession(data: WorkData, actions: WorkActions, session: String, title: String = "打开对话") {
     if (session.isBlank()) return
     val available = session in data.sessions
-    WorkAction(if (available) title else "对话已不可用", "text.bubble", available && actions.ready) {
+    WorkAction(if (available) title else "对话已不可用", "text.bubble", available && actions.ready, requiresControl = false) {
         actions.openSession(session)
     }
 }

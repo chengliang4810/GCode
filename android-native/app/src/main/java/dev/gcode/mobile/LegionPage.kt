@@ -38,7 +38,7 @@ internal fun ColumnScope.LegionPage(data: WorkData, actions: WorkActions, picker
         operationId = route.operationID
         routed()
     }
-    var creating by remember { mutableStateOf(false) }
+    var creating by remember(data.canControl) { mutableStateOf(false) }
     val list = rememberLazyListState()
     val operation = data.operations.find { it.optString("id") == operationId }
     val squad = data.squads.find { it.optString("id") == squadId }
@@ -50,15 +50,15 @@ internal fun ColumnScope.LegionPage(data: WorkData, actions: WorkActions, picker
         key(squadId) { SquadPage(data, actions, squad, { squadId = "" }, { operationId = it }) }
         return
     }
-    val canCreate = data.projects.isNotEmpty() && actions.ready
+    val canCreate = data.projects.isNotEmpty() && actions.canEdit
     NavBar(title = picker, principal = true, trailing = {
-        NavCircleButton("plus", "新建小队", enabled = canCreate) { creating = true }
+        if (data.canControl) NavCircleButton("plus", "新建小队", enabled = canCreate) { creating = true }
     })
     val (active, past) = remember(data.operations) { data.operations.partition { it.activeOperation() } }
     LazyColumn(Modifier.weight(1f), state = list) {
         operations("当前行动", active, data) { operationId = it }
         if (data.squads.isEmpty()) item {
-            ContentUnavailable("暂无小队", "person.2", if (data.projects.isEmpty()) "请先在电脑上添加项目。" else null) {
+            ContentUnavailable("暂无小队", "person.2", if (data.canControl && data.projects.isEmpty()) "请先在电脑上添加项目。" else null) {
                 if (canCreate) BorderedButton("新建小队") { creating = true }
             }
         }
@@ -106,24 +106,26 @@ private fun ColumnScope.SquadPage(
     val occupied = data.operations.find { it.optString("projectId") == project && it.activeOperation() }
     val inUse = occupied?.optString("squadId") == id
     val canDeploy = occupied == null && project in data.projects
-    var edit by remember(inUse) { mutableStateOf(false) }
-    var delete by remember(inUse) { mutableStateOf(false) }
-    var deploy by remember(canDeploy) { mutableStateOf(false) }
+    var edit by remember(inUse, data.canControl) { mutableStateOf(false) }
+    var delete by remember(inUse, data.canControl) { mutableStateOf(false) }
+    var deploy by remember(canDeploy, data.canControl) { mutableStateOf(false) }
     WorkHeader(name, back) {
-        if (!inUse) NavCircleButton("pencil", "编辑小队", enabled = actions.ready) { edit = true }
+        if (!inUse) NavCircleButton("pencil", "编辑小队", enabled = actions.canEdit) { edit = true }
     }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-        IosSection(squadSummary(data, squad)) {
+        val summary = squadSummary(data, squad)
+        val showOperation = occupied != null || data.canControl
+        if (showOperation) IosSection(summary) {
             if (occupied != null) {
                 WorkLink(if (inUse) "查看当前行动" else "项目已有行动", "flag", occupied.getString("task"), false) {
                     open(occupied.getString("id"))
                 }
             } else {
-                WorkAction(if (canDeploy) "部署任务" else "项目已不可用", "play.fill", canDeploy && actions.ready) { deploy = true }
+                WorkAction(if (canDeploy) "部署任务" else "项目已不可用", "play.fill", canDeploy && actions.canEdit) { deploy = true }
             }
         }
         val members = squad.rows("members")
-        IosSection("小队成员") {
+        IosSection("小队成员", footer = if (showOperation) null else summary) {
             members.forEachIndexed { i, member ->
                 val agent = member.optString("agent")
                 val model = member.optString("modelId")
@@ -142,8 +144,8 @@ private fun ColumnScope.SquadPage(
         }
         WorkReport("常驻指令", squad.optString("orders"))
         WorkReport("验收标准", squad.optString("objectives"))
-        if (!inUse) IosSection {
-            WorkAction("删除小队", "trash", actions.ready, destructive = true) { delete = true }
+        if (data.canControl && !inUse) IosSection {
+            WorkAction("删除小队", "trash", actions.canEdit, destructive = true) { delete = true }
         }
     }
     if (deploy && canDeploy) {

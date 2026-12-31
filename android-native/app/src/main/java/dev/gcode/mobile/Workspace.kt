@@ -30,7 +30,8 @@ internal data class FileDraft(
 internal fun ColumnScope.Workspace(host: Client, snapshot: JSONObject, session: JSONObject?, tab: String,
     screen: ComputerScreen, exit: () -> Unit
 ) {
-    val draft = screen.fileDraft.takeIf { tab == "文件" }
+    val canControl = snapshot.optBoolean("CanControl")
+    val draft = screen.fileDraft.takeIf { tab == "文件" && canControl }
 
     var project by rememberSaveable { mutableStateOf(draft?.project ?: session?.optString("Project").orEmpty()) }
     var path by rememberSaveable { mutableStateOf(draft?.directory.orEmpty()) }
@@ -61,6 +62,13 @@ internal fun ColumnScope.Workspace(host: Client, snapshot: JSONObject, session: 
         error = ""
     }
     BackHandler { back() }
+    if (tab == "终端" && !canControl) {
+        NavBar(title = { NavTitle(tab) })
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            ContentUnavailable("终端不可用", "terminal", "当前设备只有读取权限。")
+        }
+        return
+    }
     val projects = snapshot.rows("Projects")
     val projectTitle = projects.find { it.optString("ID") == project }?.optString("Title").orEmpty()
     val root = if (tab == "文件") projectTitle.ifBlank { tab } else tab
@@ -120,7 +128,7 @@ internal fun ColumnScope.Workspace(host: Client, snapshot: JSONObject, session: 
                 }
             } else {
                 var filter by rememberSaveable { mutableStateOf("") }
-                SearchField(filter, { filter = it }, "搜索项目", height = 40.dp)
+                SearchField(filter, { filter = it }, "搜索项目")
                 val matches = projects.filter { it.optString("Title").contains(filter, true) }
                 LazyColumn(contentPadding=PaddingValues(vertical=6.dp)) {
                     if (matches.isEmpty()) item { ContentUnavailable("没有匹配的项目","magnifyingglass",modifier=Modifier.padding(top=56.dp)) }
@@ -176,7 +184,7 @@ internal fun ColumnScope.Workspace(host: Client, snapshot: JSONObject, session: 
                     finally{saving=false}
                 }
             }
-            if(operation.isNotEmpty()){
+            if(canControl && operation.isNotEmpty()){
                 val editing=operation=="编辑"
                 val deleting=operation=="删除"
                 AlertDialog(onDismissRequest={if(!saving)endEditing()},title={Text(if(deleting)"永久删除 $name？" else operation)},
@@ -210,8 +218,10 @@ internal fun ColumnScope.Workspace(host: Client, snapshot: JSONObject, session: 
                 val entries=data.rows("files")
                 var query by remember { mutableStateOf("") }
                 Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    SearchField(query,{query=it},"筛选当前目录",modifier=Modifier.weight(1f),height=40.dp)
-                    Box {
+                    SearchField(query, { query = it }, "筛选当前目录", modifier = Modifier.weight(1f))
+                    if (!canControl) {
+                        NavCircleButton("arrow.clockwise", "刷新") { revision++ }
+                    } else Box {
                         var show by remember { mutableStateOf(false) }
                         NavCircleButton("ellipsis.circle", "目录操作") { show=true }
                         IosMenu(show,{show=false},listOf(
@@ -231,7 +241,7 @@ internal fun ColumnScope.Workspace(host: Client, snapshot: JSONObject, session: 
                         WorkspaceRow(index,filtered.size,if(folder)"folder.fill" else "doc.text",entry.getString("name"),onClick={
                             if(folder) path=entry.getString("path") else {fileID=ref;file=entry.getString("path")}
                         }) {
-                            if(ref.isNotEmpty()) Box {
+                            if(canControl && ref.isNotEmpty()) Box {
                                 var menu by remember{mutableStateOf(false)}
                                 IconButton(onClick={menu=true}){Sym("ellipsis",tint=Sys.secondaryLabel,contentDescription="文件操作")}
                                 IosMenu(menu,{menu=false},listOf("重命名","删除").map { label ->
@@ -250,7 +260,7 @@ internal fun ColumnScope.Workspace(host: Client, snapshot: JSONObject, session: 
                 var preview by remember(target) { mutableStateOf(false) }
                 Row {
                     if (html) TextButton(onClick = { preview = !preview }) { Text(if (preview) "查看源码" else "静态预览") }
-                    if (fileID.isNotEmpty()) TextButton(enabled = !saving, onClick = {
+                    if (canControl && fileID.isNotEmpty()) TextButton(enabled = !saving, onClick = {
                         val ref = fileID
                         saving = true
                         editorScope.launch {

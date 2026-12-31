@@ -122,13 +122,15 @@ func TestDesktopBrowserAndroid(t *testing.T) {
 		t.Fatal("paired device row does not identify the Android model")
 	}
 	phone.tap("我的")
+	phone.tap("设备管理")
 	phone.wait("本机配对编号 " + device)
+	phone.tap("返回")
 	if runtime.GOOS == "windows" {
 		app.waitChecked("screen-grant-"+device, false)
 		phone.tap("远程桌面")
 		phone.wait("请在电脑「远程访问」中找到 "+device+"，打开「远程桌面」开关。", "HTTP ", "remote host", "gcode1.")
 		phone.tap("返回")
-		phone.wait("本机配对编号 " + device)
+		phone.wait("设备管理")
 	}
 	phone.tap("对话")
 	grant := func(want bool) {

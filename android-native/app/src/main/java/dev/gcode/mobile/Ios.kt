@@ -1224,12 +1224,10 @@ internal fun contextMenuHeightCap(room: Int, gap: Int, minPreview: Int): Int =
 
 @Composable
 private fun MenuRow(item: MenuItem, color: Color, bold: Boolean = false, leading: Boolean = true, checksOnly: Boolean = false, trailing: String? = null, onClick: () -> Unit) {
-    // Measured on iOS 26 (composer "+"): 42pt rows, the symbol centred 35pt
-    // in from the panel's edge in the app's tint, the title at 60pt.
     // iOS 26 keeps the tint on a destructive item's glyph: only its title turns red.
     val iconColor = if (item.enabled && !item.checked && (color == Sys.label || item.destructive)) (LocalMenuTint.current ?: Theme.accent) else color
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 42.dp)
+        Modifier.fillMaxWidth().heightIn(min = Theme.Spacing.action)
             .pressableRow(item.enabled) { onClick() }
             .padding(start = if (leading) 0.dp else 20.dp, end = 18.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically,

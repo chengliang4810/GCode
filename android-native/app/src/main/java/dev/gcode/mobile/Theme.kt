@@ -98,6 +98,7 @@ object Theme {
 
     object Text {
         val primary: Color @Composable @ReadOnlyComposable get() = Palette.foreground
+        val detail: Color @Composable @ReadOnlyComposable get() = P.ctlFg.value
         val secondary: Color @Composable @ReadOnlyComposable get() = Palette.mutedForeground
         val tertiary: Color @Composable @ReadOnlyComposable get() = Palette.mutedForeground.copy(alpha = 0.7f)
         val destructive: Color @Composable @ReadOnlyComposable get() = Palette.destructive
@@ -160,6 +161,10 @@ object Theme {
     object Spacing {
         val gutter = 16.dp
         val messageGap = 18.dp
+        val action = 48.dp
+        val compact = 6.dp
+        val inline = 8.dp
+        val group = 12.dp
     }
 
     /**

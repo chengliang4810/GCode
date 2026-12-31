@@ -73,6 +73,11 @@ internal class ComputerConnection(val computer: Computer, val host: Client, visi
         }
     }
 
+    fun reconnect() {
+        host.wake()
+        screen.attempt++
+    }
+
     fun close() {
         tasks.cancel()
         host.close()
@@ -94,7 +99,7 @@ internal class ComputerScreen {
     var attempt by mutableIntStateOf(0)
     var busy by mutableStateOf(false)
     val drafts = mutableStateMapOf<String, ChatDraft<Submission>>()
-    val projectDraft = ChatDraft<Submission>()
+    val projectDrafts = ProjectDrafts<Submission>()
     var fileDraft: FileDraft? = null
     val memoryOpen get() = tab.value == HostTab.Me && memoryRequested
     val watchingWork get() = tab.value.watchesWork(memoryOpen, workSession)

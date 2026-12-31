@@ -27,10 +27,10 @@ internal fun ColumnScope.LegionOperationPage(
     val winner = op.optString("winnerId")
     val jobs = op.rows("jobs").asReversed()
     val assignments = op.rows("assignments")
-    val commands = op.operationActions()
+    val commands = if (data.canControl) op.operationActions() else emptyList()
     var expanded by rememberSaveable { mutableStateOf("") }
-    var stopping by remember(stage) { mutableStateOf(false) }
-    var rework by remember(stage) { mutableStateOf(false) }
+    var stopping by remember(stage, data.canControl) { mutableStateOf(false) }
+    var rework by remember(stage, data.canControl) { mutableStateOf(false) }
     WorkHeader(op.getString("squadName"), back)
     LazyColumn(Modifier.weight(1f)) {
         item("overview") {
@@ -46,18 +46,18 @@ internal fun ColumnScope.LegionOperationPage(
                 commands.forEachIndexed { i, action ->
                     val line = i < commands.lastIndex
                     when (action) {
-                        "confirm" -> WorkAction("确认计划", "checklist", actions.ready, separator = line) {
+                        "confirm" -> WorkAction("确认计划", "checklist", actions.canEdit, separator = line) {
                             actions.legion(LegionEdit.operation(action, id))
                         }
-                        "accept" -> WorkAction("验收通过", "checkmark.circle", actions.ready, separator = line) {
+                        "accept" -> WorkAction("验收通过", "checkmark.circle", actions.canEdit, separator = line) {
                             actions.legion(LegionEdit.operation(action, id))
                         }
-                        "retry" -> WorkAction("重试失败任务", "arrow.clockwise", actions.ready, separator = line) {
+                        "retry" -> WorkAction("重试失败任务", "arrow.clockwise", actions.canEdit, separator = line) {
                             actions.legion(LegionEdit.operation(action, id))
                         }
                         "rework" -> WorkAction(if (stage == "awaiting_plan") "打回计划" else "打回修改",
-                            "arrow.counterclockwise", actions.ready, separator = line) { rework = true }
-                        "stop" -> WorkAction("停止行动", "stop.circle", actions.ready, destructive = true) { stopping = true }
+                            "arrow.counterclockwise", actions.canEdit, separator = line) { rework = true }
+                        "stop" -> WorkAction("停止行动", "stop.circle", actions.canEdit, destructive = true) { stopping = true }
                     }
                 }
             }

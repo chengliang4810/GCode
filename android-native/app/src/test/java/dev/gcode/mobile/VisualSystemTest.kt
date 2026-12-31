@@ -50,7 +50,10 @@ class VisualSystemTest {
                     check(foreground, surface)
                     check(fg2, surface)
                     check(primary, surface)
+                    check(ctlFg, surface)
                 }
+                check(ctlFg, surfaceCard)
+                check(ctlFg, surfaceCardPicked)
                 check(chatUserForeground, chatUser)
                 check(primaryForeground, primary)
                 check(primary, selection)

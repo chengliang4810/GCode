@@ -24,6 +24,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
@@ -33,6 +35,31 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import org.json.JSONObject
+
+@Composable
+internal fun Choice(label: String, rows: List<JSONObject>, selected: String, icon: String? = null,
+    enabled: Boolean = true, pick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        val background = if (icon != null) Modifier.background(Theme.Surface.card, CircleShape) else Modifier
+        Row(
+            Modifier.semantics { role = Role.Button }.pressable(enabled = enabled) { open = true }
+                .heightIn(min = Theme.Spacing.action).then(background)
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) Sym(icon, 16.dp, Theme.Text.detail, Modifier.padding(end = 6.dp))
+            val name = rows.find { it.getString("ID") == selected }?.optString("Title") ?: label
+            T(name, IosFont.subheadline.medium, modifier = Modifier.weight(1f, false), maxLines = 1)
+            Sym("chevron.down", 13.dp, modifier = Modifier.padding(start = 6.dp))
+        }
+        if (open && enabled) IosMenu(true, { open = false }, rows.map { row ->
+            val id = row.getString("ID")
+            MenuItem(row.getString("Title"), checked = selected == id) { pick(id) }
+        })
+    }
+}
 
 /** `Picker(...).pickerStyle(.segmented)` on iOS 26: a capsule track, the selection a raised pill. */
 @Composable
@@ -100,29 +127,34 @@ internal fun Modifier.fieldFocus(focused: Boolean, shape: Shape): Modifier {
 /** `.searchable(placement: .navigationBarDrawer(displayMode: .always))`. */
 @Composable
 fun SearchField(
-    query: String, onChange: (String) -> Unit, prompt: String, modifier: Modifier = Modifier, height: Dp = 44.dp,
+    query: String, onChange: (String) -> Unit, prompt: String, modifier: Modifier = Modifier,
     /** Floating at the bottom: the button beside it only lets go of the
      *  keyboard (the query stays), and Esc does too. */
     hidesKeyboard: Boolean = false,
     onFocus: (Boolean) -> Unit = {},
     /** To focus the field from elsewhere (Ctrl+F). */
     focusRequester: androidx.compose.ui.focus.FocusRequester? = null,
+    label: String = prompt,
 ) {
     var focused by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     // The search bar is navigation-bar chrome: the bar's lighter glass.
+    val height = Theme.Spacing.action
     CompositionLocalProvider(LocalToolbarGlass provides true) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(
-            Modifier.weight(1f).heightIn(min = height).floatingChrome(CircleShape).fieldFocus(focused, CircleShape).padding(horizontal = 14.dp),
+            Modifier.weight(1f).heightIn(min = height).floatingChrome(CircleShape).fieldFocus(focused, CircleShape)
+                .padding(start = 14.dp, end = if (query.isEmpty()) 14.dp else 0.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Sym("magnifyingglass", 15.dp, if (LocalDark.current) Color(0xFFF4F5F5) else Sys.label)
+            Sym("magnifyingglass", 15.dp, Theme.Text.detail)
             Box(Modifier.weight(1f)) {
-                if (query.isEmpty()) T(prompt, IosFont.body, if (LocalDark.current) Color(0xFFAAACB0) else Color(0xFF727272), maxLines = 1)
+                if (query.isEmpty()) T(prompt, IosFont.body, Theme.Text.detail,
+                    modifier = Modifier.clearAndSetSemantics { }, maxLines = 1)
                 BasicTextField(
                     query, onChange, Modifier.fillMaxWidth()
+                        .semantics { contentDescription = label }
                         .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                         .onFocusChanged { focused = it.isFocused; onFocus(it.isFocused) }
                         .onPreviewKeyEvent { e ->
@@ -135,8 +167,8 @@ fun SearchField(
                 )
             }
             if (query.isNotEmpty()) {
-                Box(Modifier.sizeIn(minWidth = 32.dp, minHeight = 40.dp).pressable { onChange("") }, contentAlignment = Alignment.Center) {
-                    Sym("xmark.circle.fill", 16.dp, Sys.tertiaryLabel, contentDescription = "清空搜索")
+                Box(Modifier.size(height).pressable { onChange("") }, contentAlignment = Alignment.Center) {
+                    Sym("xmark.circle.fill", 16.dp, Theme.Text.detail, contentDescription = "清空搜索")
                 }
             }
         }

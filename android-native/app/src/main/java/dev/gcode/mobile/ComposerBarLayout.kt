@@ -1,119 +1,193 @@
-// The composer's bar (iOS ComposerBarLayout.swift). As a pill (Alma's own
-// chat, at every length of the draft): the leading button (+) on the left,
-// then the field, then the other buttons on the right, bottoms aligned
-// (Discord: Alex), so a longer draft only makes the field taller. As a card
-// (a conversation, always): the field across the whole width, and under it
-// the leading buttons on the left, the rest on the right. The same views
-// either way, so the field keeps its focus and the change animates as a move.
-
 package dev.gcode.mobile
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
-object ComposerBarLayout {
-    /** Marks the button that sits on the left of the card's lower row. */
+internal object ComposerBarLayout {
     const val LEADING = "composerBar.leading"
-
-    /** A leading button that, as a card, takes the room the row has left:
-     *  the model, whose name wraps to a second line or ends in an ellipsis
-     *  rather than leave the row. A line of its own between the field and
-     *  the row read as a stray (iOS Flexible; X: @iamforu_, then the owner). */
-    const val FLEXIBLE = "composerBar.flexible"
-
-    /** A leading button that gives up its words first when the FLEXIBLE one
-     *  has too little room: reasoning effort, down to its glyph (it is
-     *  measured a pixel narrower than it asks, see `FitsOrGlyph`). */
-    const val YIELDS = "composerBar.yields"
-
-    /** The pill's corner and the card's. */
-    val pillRadius = 26.dp
+    const val prompt = "轻点输入，按住说话"
+    val actionSize = Theme.Spacing.action
+    val gap = 2.dp
     val cardRadius = Theme.Radius.composer
-    val actionSize = 48.dp
+    fun <T> spec(reduce: Boolean) = tween<T>(if (reduce) 0 else 200, easing = Motion.enter)
+}
 
-    fun <T> spec(reduceMotion: Boolean): TweenSpec<T> =
-        tween(if (reduceMotion) 0 else 200, easing = Motion.enter)
+@Composable
+internal fun ComposerSurface(draft: String, editing: Boolean, running: Boolean, content: @Composable () -> Unit) {
+    val measure = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val style = IosFont.body
+    val shape = RoundedCornerShape(ComposerBarLayout.cardRadius)
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().padding(bottom = Theme.Spacing.inline, top = Theme.Spacing.compact)
+            .softShadow(shape, if (LocalDark.current) .16f else .065f, 12.dp, 3.dp)
+            .floatingChrome(shape).fieldFocus(editing, shape).padding(Theme.Spacing.inline),
+    ) {
+        val inline = maxWidth - (ComposerBarLayout.actionSize + ComposerBarLayout.gap) * 3 - Theme.Spacing.inline * 2
+        val card = running || draft.length > 40 || '\n' in draft || with(density) {
+            val text = draft.ifEmpty { ComposerBarLayout.prompt }
+            measure.measure(text, style, softWrap = false).size.width + 2.dp.roundToPx() > inline.roundToPx()
+        }
+        ComposerBar(card, maxHeight < ComposerBarLayout.actionSize * 2 + Theme.Spacing.group, content)
+    }
+}
 
+@Composable
+internal fun MessageAttachments(names: List<String>, user: Boolean) {
+    if (names.isEmpty()) return
+    val color = if (user) Theme.Palette.chatUserForeground else Theme.Text.primary
+    Column(
+        Modifier.padding(horizontal = 12.dp, vertical = Theme.Spacing.compact),
+        verticalArrangement = Arrangement.spacedBy(Theme.Spacing.compact),
+    ) {
+        for (name in names) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Sym("paperclip", 17.dp, color, contentDescription = "附件")
+                T(name, IosFont.subheadline.medium, color,
+                    Modifier.padding(start = Theme.Spacing.inline).weight(1f, fill = false), maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ComposerAttachment(name: String, enabled: Boolean, remove: () -> Unit) {
+    Row(
+        Modifier.background(Theme.Surface.card, RoundedCornerShape(Theme.Radius.composer))
+            .padding(start = Theme.Spacing.gutter),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Sym("paperclip", 17.dp, Theme.Text.detail)
+        T(name, IosFont.subheadline.medium, Theme.Text.primary,
+            Modifier.weight(1f, fill = false).padding(start = Theme.Spacing.inline), maxLines = 1)
+        IconButton(onClick = remove, enabled = enabled, modifier = Modifier.size(ComposerBarLayout.actionSize)) {
+            Sym("xmark.circle.fill", 19.dp, Theme.Text.detail, contentDescription = "移除 $name")
+        }
+    }
+}
+
+@Composable
+internal fun AttachmentButton(compactName: String?, reading: Boolean, busy: Boolean, pick: () -> Unit, remove: () -> Unit) {
+    var managing by remember { mutableStateOf<String?>(null) }
+    IconButton(
+        modifier = Modifier.layoutId(ComposerBarLayout.LEADING).size(ComposerBarLayout.actionSize),
+        enabled = !reading && !busy, onClick = { if (compactName == null) pick() else managing = compactName },
+    ) {
+        when {
+            reading -> CircularProgressIndicator(Modifier.size(18.dp))
+            compactName != null -> Sym("paperclip", 21.dp, Theme.accent, contentDescription = "管理附件 $compactName")
+            else -> Sym("plus", 21.dp, contentDescription = "附件")
+        }
+    }
+    managing?.let { name ->
+        IosAlert(name, buttons = listOf(
+            AlertButton("替换附件") { managing = null; pick() },
+            AlertButton("移除附件", AlertButton.Role.Destructive) { managing = null; remove() },
+            AlertButton("取消", AlertButton.Role.Cancel) { managing = null },
+        ), onDismiss = { managing = null })
+    }
+}
+
+@Composable
+internal fun DeliveryButton(followUp: Boolean, enabled: Boolean, change: () -> Unit) {
+    Box(
+        Modifier.layoutId(ComposerBarLayout.LEADING).sizeIn(
+            minWidth = ComposerBarLayout.actionSize, minHeight = ComposerBarLayout.actionSize
+        ).semantics { role = Role.Button }.pressable(enabled = enabled, onClick = change),
+        contentAlignment = Alignment.Center,
+    ) {
+        T(if (followUp) "排队" else "插话", IosFont.subheadline.semibold, Theme.accent, maxLines = 1)
+    }
+}
+
+@Composable
+internal fun ComposerButton(action: ComposerAction, enabled: Boolean, ripple: SendRipple?, onClick: () -> Unit) {
+    val press = remember { MutableInteractionSource() }
+    IconButton(
+        interactionSource = press, enabled = enabled, onClick = onClick,
+        colors = IconButtonDefaults.iconButtonColors(
+            contentColor = if (action == ComposerAction.Stop) Theme.Text.primary else Theme.accent,
+        ),
+        modifier = Modifier.size(ComposerBarLayout.actionSize)
+            .then(if (ripple == null) Modifier else Modifier.sendRippleSource(ripple)),
+    ) {
+        Sym(action.symbol, 32.dp, modifier = Modifier.actionPressure(press), contentDescription = action.label)
+    }
 }
 
 private fun lerp(a: Int, b: Int, t: Float) = (a + (b - a) * t).roundToInt()
 
-/** The bar's children: the field first, then the buttons in order; those
- *  marked `Modifier.layoutId(ComposerBarLayout.LEADING)` go on the left,
- *  bottom-left as a card. */
+// 单行和多行共用同一个输入框，切换布局时保留输入法的组合文本和光标。
 @Composable
-fun ComposerBar(
-    card: Boolean,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
+private fun ComposerBar(card: Boolean, compact: Boolean, content: @Composable () -> Unit) {
     val reduce = LocalReduceMotion.current
-    val p = remember { Animatable(if (card) 1f else 0f) }
-    LaunchedEffect(card, reduce) { p.animateTo(if (card) 1f else 0f, ComposerBarLayout.spec(reduce)) }
-    Layout(content, modifier) { measurables, constraints ->
-        val t = p.value
-        val spacing = 2.dp.roundToPx()
-        val rowGap = 2.dp.roundToPx()
-        val field = measurables.firstOrNull() ?: return@Layout layout(constraints.minWidth, constraints.minHeight) {}
-        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else 320.dp.roundToPx()
-        // The right side's at their own size; then the leading ones left to
-        // right (+, then a conversation's tools), each given what room is
-        // left, so a long label ends in an ellipsis instead of running under
-        // send. As a card, when the model (FLEXIBLE) has less room than it
-        // asks for, effort (YIELDS) gives up its label first, and the model
-        // takes what is left last, wrapping in the row.
-        val rest = measurables.drop(1)
-        fun leads(m: Measurable) = m.layoutId == ComposerBarLayout.LEADING || m.layoutId == ComposerBarLayout.FLEXIBLE ||
-            m.layoutId == ComposerBarLayout.YIELDS
-        val trailing = rest.filter { !leads(it) }.associateWith { it.measure(Constraints()) }
-        var room = (width - trailing.values.sumOf { it.width + spacing }).coerceAtLeast(0)
-        val flex = if (card) rest.firstOrNull { it.layoutId == ComposerBarLayout.FLEXIBLE } else null
-        val leads = rest.filter { leads(it) }
-        val tight = flex != null && leads.sumOf { it.maxIntrinsicWidth(Constraints.Infinity) + spacing } > room
-        val leading = leads.filter { it !== flex }.associateWith { m ->
-            val ideal = m.maxIntrinsicWidth(Constraints.Infinity)
-            val max = if (tight && m.layoutId == ComposerBarLayout.YIELDS) (ideal - 1).coerceAtLeast(0) else room
-            m.measure(Constraints(maxWidth = minOf(max, room))).also { room = (room - it.width - spacing).coerceAtLeast(0) }
-        }.toMutableMap()
-        if (flex != null) leading[flex] = flex.measure(Constraints(maxWidth = room))
-        val buttons = rest.map { it to (trailing[it] ?: leading.getValue(it)) }
-        val row = buttons
-        val buttonsHeight = row.maxOfOrNull { it.second.height } ?: 0
-        val taken = row.sumOf { it.second.width + spacing }
-        // The field's width moves with the rest, from the pill's to the card's.
-        val fieldWidth = lerp((width - taken).coerceAtLeast(0), width, t)
-        val f = field.measure(Constraints.fixedWidth(fieldWidth))
-        val pillHeight = maxOf(f.height, buttonsHeight)
-        val cardHeight = f.height + (if (row.isEmpty()) 0 else rowGap + buttonsHeight)
-        val height = lerp(pillHeight, cardHeight, t).coerceIn(constraints.minHeight, constraints.maxHeight)
-        val lead = row.filter { leads(it.first) }.sumOf { it.second.width + spacing }
-        layout(width, height) {
-            val fieldY = lerp(pillHeight - f.height, 0, t)
-            f.place(lerp(lead, 0, t), fieldY)
-            // The leading ones from the left either way; the rest right to left.
-            var left = 0
-            for ((m, b) in row) {
-                if (!leads(m)) continue
-                b.place(left, height - (buttonsHeight + b.height) / 2)
-                left += b.width + spacing
+    val expansion = remember { Animatable(if (card) 1f else 0f) }
+    LaunchedEffect(card, reduce) {
+        expansion.animateTo(if (card) 1f else 0f, ComposerBarLayout.spec(reduce))
+    }
+    Layout(content) { children, constraints ->
+        val width = constraints.maxWidth
+        val gap = ComposerBarLayout.gap.roundToPx()
+        val (start, end) = children.drop(1).partition { it.layoutId == ComposerBarLayout.LEADING }
+        val trailing = end.map { it.measure(Constraints()) }
+        var room = (width - trailing.sumOf { it.width + gap }).coerceAtLeast(0)
+        val leading = start.map {
+            it.measure(Constraints(maxWidth = room)).also { button ->
+                room = (room - button.width - gap).coerceAtLeast(0)
             }
-            var x = width
-            for ((m, b) in row.reversed()) {
-                if (leads(m)) continue
-                x -= b.width
-                b.place(x, height - (buttonsHeight + b.height) / 2)
-                x -= spacing
+        }
+        val buttonHeight = (leading + trailing).maxOf { it.height }
+        val t = when {
+            compact && room >= ComposerBarLayout.actionSize.roundToPx() -> 0f
+            card && room < ComposerBarLayout.actionSize.roundToPx() -> 1f
+            else -> expansion.value
+        }
+        val fieldWidth = lerp(room, width, t)
+        val reserve = lerp(0, gap + buttonHeight, t)
+        val field = children.first().measure(Constraints(
+            minWidth = fieldWidth, maxWidth = fieldWidth,
+            maxHeight = (constraints.maxHeight - reserve).coerceAtLeast(0),
+        ))
+        val height = (field.height + reserve).coerceAtLeast(buttonHeight)
+            .coerceIn(constraints.minHeight, constraints.maxHeight)
+        val lead = leading.sumOf { it.width + gap }
+        layout(width, height) {
+            field.placeRelative(lerp(lead, 0, t), 0)
+            var left = 0
+            for (button in leading) {
+                button.placeRelative(left, height - (buttonHeight + button.height) / 2)
+                left += button.width + gap
+            }
+            var right = width
+            for (button in trailing.asReversed()) {
+                right -= button.width
+                button.placeRelative(right, height - (buttonHeight + button.height) / 2)
+                right -= gap
             }
         }
     }

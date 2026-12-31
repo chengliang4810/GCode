@@ -4,6 +4,13 @@ import org.json.JSONObject
 import org.junit.Test
 
 class NoticeDeliveryTest {
+    @Test fun outstandingActionsAcrossHostsComeFirstInNewestFirstOrder() {
+        val question = MobileNotice("A", "工作电脑", "1", "question", "提问", "s", "", "", "", 1, true, true)
+        val result = question.copy(id = "2", pending = false, read = false, at = 9)
+        val approval = question.copy(key = "B", id = "3", kind = "approval", at = 5)
+        check(listOf(result, question, approval).sortedWith(noticeOrder) == listOf(approval, question, result))
+    }
+
     @Test fun foregroundSuppressesOnlyTheVisibleConversation() {
         val notice = MobileNotice("A", "电脑", "1", "question", "问题", "s", "", "", "", 1, true, false)
         check(notice.delivery(true, "A", "s", true, true) == Delivery.Silent)

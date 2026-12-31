@@ -30,6 +30,8 @@ private data class Receipt(val token: String, val item: MobileNotice) {
         .put("Pending", item.pending).put("read", item.read)
 }
 
+internal val noticeOrder = compareByDescending<MobileNotice> { it.pending }.thenByDescending { it.at }
+
 internal enum class Delivery { Silent, Banner, System }
 
 internal fun MobileNotice.delivery(
@@ -206,7 +208,7 @@ internal object MobileNotifications {
             receipts.remove(key to receipt.item.id)
             changed = true
         }
-        items = (items.filterNot { it.key == key } + incoming.values).sortedByDescending { it.at }
+        items = (items.filterNot { it.key == key } + incoming.values).sortedWith(noticeOrder)
         if (changed) persist()
         if (initial) noticePrefs.edit().putBoolean("initialized:$key", true).apply()
     }

@@ -23,21 +23,21 @@ internal fun ColumnScope.BoardsPage(data: WorkData, actions: WorkActions, picker
         cardID = route.cardID
         routed()
     }
-    var creating by remember { mutableStateOf(false) }
+    var creating by remember(data.canControl) { mutableStateOf(false) }
     val list = rememberLazyListState()
     val board = data.boards.find { it.optString("id") == selected }
     if (board != null) {
         key(selected) { BoardPage(data, actions, board, cardID, { cardID = it }) { selected = "" } }
         return
     }
-    val canCreate = data.projects.isNotEmpty() && actions.ready
+    val canCreate = data.projects.isNotEmpty() && actions.canEdit
     NavBar(title = picker, principal = true, trailing = {
-        NavCircleButton("plus", "新建看板", enabled = canCreate) { creating = true }
+        if (data.canControl) NavCircleButton("plus", "新建看板", enabled = canCreate) { creating = true }
     })
     LazyColumn(Modifier.weight(1f), state = list) {
         if (data.boards.isEmpty()) item {
             ContentUnavailable("暂无看板", "checklist",
-                if (data.projects.isEmpty()) "请先在电脑上添加项目。" else null) {
+                if (data.canControl && data.projects.isEmpty()) "请先在电脑上添加项目。" else null) {
                 if (canCreate) BorderedButton("新建看板") { creating = true }
             }
         }
@@ -63,16 +63,16 @@ private fun ColumnScope.BoardPage(data: WorkData, actions: WorkActions, board: J
     val cards = remember(board) { board.rows("cards") }
     val groups = remember(cards) { cards.groupBy { it.getString("column") } }
     var lane by rememberSaveable { mutableStateOf(listOf("review", "todo", "doing", "done").firstOrNull { it in groups } ?: "todo") }
-    var menu by remember { mutableStateOf(false) }
-    var edit by remember { mutableStateOf(false) }
-    var delete by remember { mutableStateOf(false) }
-    var add by remember { mutableStateOf(false) }
+    var menu by remember(data.canControl) { mutableStateOf(false) }
+    var edit by remember(data.canControl) { mutableStateOf(false) }
+    var delete by remember(data.canControl) { mutableStateOf(false) }
+    var add by remember(data.canControl) { mutableStateOf(false) }
     val card = cards.find { it.optString("id") == selected }
     val list = key(lane) { rememberLazyListState() }
     if (card != null) {
         val current = card.getString("column")
         if (lane != current) LaunchedEffect(current) { lane = current }
-        key(selected) {
+        key(selected, data.canControl) {
             BoardCardPage(data, actions, boardId, card, groups[current].orEmpty()) { selectCard("") }
         }
         return
@@ -80,9 +80,9 @@ private fun ColumnScope.BoardPage(data: WorkData, actions: WorkActions, board: J
     val name = board.getString("name")
     WorkHeader(name, back) {
         NavButtonGroup {
-            NavGroupIcon("plus", actions.ready, "新建卡片") { add = true }
+            NavGroupIcon("plus", actions.canEdit, "新建卡片") { add = true }
             Box {
-                NavGroupIcon("ellipsis", actions.ready, "看板设置") { menu = true }
+                NavGroupIcon("ellipsis", actions.canEdit, "看板设置") { menu = true }
                 IosMenu(menu, { menu = false }, listOf(
                     MenuItem("编辑看板", "pencil") { edit = true },
                     MenuItem("删除看板", "trash", destructive = true, enabled = groups["doing"].isNullOrEmpty()) { delete = true },
@@ -107,7 +107,7 @@ private fun ColumnScope.BoardPage(data: WorkData, actions: WorkActions, board: J
     LazyColumn(Modifier.weight(1f), state = list) {
         if (visible.isEmpty()) item {
             ContentUnavailable("暂无${boardLanes[lane]}卡片", "checklist") {
-                if (actions.ready) BorderedButton("新建卡片") { add = true }
+                if (actions.canEdit) BorderedButton("新建卡片") { add = true }
             }
         }
         items(visible, key = { it.getString("id") }) { row ->
