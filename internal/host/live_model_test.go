@@ -181,7 +181,7 @@ func TestLiveModelChangeSuppliesNewProviderToInheritedSubagent(t *testing.T) {
 	for _, command := range []contracts.Operation{
 		contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}},
 		contracts.UpdateSession{ID: sid, ModelID: &target, ReasoningLevel: &effort},
-		contracts.SendMessage{SessionID: sid, Text: "Delegate with the new model", Delivery: "follow-up"},
+		contracts.SendMessage{SessionID: sid, RunID: contracts.ActiveRunID(state, sid), Text: "Delegate with the new model", Delivery: contracts.DeliveryFollowUp},
 	} {
 		if err := command.Apply(t.Context(), core); err != nil {
 			t.Fatal(err)

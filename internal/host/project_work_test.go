@@ -391,8 +391,9 @@ func TestLegionWaitsForFollowUpAndCancelsActiveWork(t *testing.T) {
 	wait(planning)
 	state, _ = core.Snapshot(t.Context())
 	op := state.Legion.Operations[0]
+	sessionID := op.Jobs[0].SessionID
 	if err := core.SendMessage(t.Context(), contracts.SendMessage{
-		SessionID: op.Jobs[0].SessionID, Text: "include logging", Delivery: "follow-up",
+		SessionID: sessionID, RunID: contracts.ActiveRunID(state, sessionID), Text: "include logging", Delivery: contracts.DeliveryFollowUp,
 	}); err != nil {
 		t.Fatal(err)
 	}
