@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -197,7 +198,11 @@ func workPending(boards []contracts.Board, operations []contracts.LegionOperatio
 func project(s contracts.Snapshot, id string, scope hostauth.Scope, offline, work bool) (string, bool) {
 	control := hostauth.Allows(scope, hostauth.Control)
 	var stopRunID string
-	v := view{SessionID: id, Offline: offline, Sessions: []sessionRow{}, Projects: []projectRow{}, Messages: []item{}}
+	v := view{
+		SessionID: id, Offline: offline, Messages: []item{},
+		Sessions: make([]sessionRow, 0, len(s.Sessions)),
+		Projects: make([]projectRow, 0, len(s.Projects)),
+	}
 	v.Alerts = remote.Alerts(s)
 	v.CanControl = control
 	v.WorkPending = workPending(s.Boards, s.Legion.Operations)
@@ -264,8 +269,11 @@ func project(s contracts.Snapshot, id string, scope hostauth.Scope, offline, wor
 			v.Messages = append(v.Messages, entry)
 		}
 	}
-	b, _ := json.Marshal(v)
-	return string(b), liveDuration
+	var frame strings.Builder
+	if err := json.NewEncoder(&frame).Encode(&v); err != nil {
+		return "", false
+	}
+	return strings.TrimSuffix(frame.String(), "\n"), liveDuration
 }
 
 // Watch supersedes the prior view. The stream supplies a scoped initial
@@ -414,6 +422,12 @@ func (c *Client) Answer(id, questionID, answers string) error {
 }
 
 func (v *view) appendMessages(messages []contracts.Message, compact, autoExpand bool) bool {
+	// 一条回复的多个工具通常合并为一组，按工具数预留会放大长历史的内存占用。
+	slots := 0
+	for i := range messages {
+		slots += min(2, len(messages[i].Blocks))
+	}
+	v.Messages = slices.Grow(v.Messages, slots)
 	liveDuration := false
 	for _, m := range transcript.Entries(messages) {
 		rows := transcript.LayoutRows(m, compact && m.Role == "assistant")
@@ -456,15 +470,8 @@ func (v *view) appendMessages(messages []contracts.Message, compact, autoExpand 
 				out.Role = "activity"
 				out.Text = transcript.SummaryLabel("zh", row.Summary)
 				out.Expanded = autoExpand && !row.Compact && row.LiveTail
+				out.Activity = make([]item, 0, len(row.Activity))
 				for j, block := range row.Activity {
-					if block.Subagent != nil {
-						if len(out.Activity) > 0 {
-							v.Messages = append(v.Messages, out)
-						}
-						v.Messages = append(v.Messages, item{ID: id + ":" + block.ID, Role: "agent", Text: block.Subagent.Name + " " + block.Subagent.Status, Detail: block.Subagent.Task})
-						out = item{ID: id, Role: "activity", Text: transcript.SummaryLabel("zh", row.Summary), Expanded: autoExpand && !row.Compact && row.LiveTail}
-						continue
-					}
 					r, ok := transcript.RowOf(block, row.LiveTail && j == len(row.Activity)-1, i18n.Chinese)
 					if !ok {
 						continue

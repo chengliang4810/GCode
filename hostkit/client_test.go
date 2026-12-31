@@ -561,6 +561,34 @@ func (testScreen) HandleScreen(_ context.Context, d remote.Device, a remote.Scre
 	return nil, fmt.Errorf("unexpected action")
 }
 
+func TestMobileProjectionPreservesWireEncodingAndAllRows(t *testing.T) {
+	const body = "报告 <a> & \"b\"\n第二行"
+	state := contracts.Snapshot{Messages: map[string][]contracts.Message{"s": {
+		{ID: "m", SessionID: "s", Role: "user", Blocks: []contracts.Block{
+			{ID: "a", Kind: "text", Text: body},
+			{ID: "b", Kind: "text", Text: "第二段"},
+			{ID: "c", Kind: "text", Text: "第三段"},
+		}},
+	}}}
+	for _, id := range []string{"", "s"} {
+		raw, tick := project(state, id, hostauth.Read, false, false)
+		var got view
+		if err := json.Unmarshal([]byte(raw), &got); err != nil {
+			t.Fatal(err)
+		}
+		if tick || got.Sessions == nil || got.Projects == nil || got.Messages == nil {
+			t.Fatalf("invalid empty collections or live timer for %q", id)
+		}
+		if id == "s" && (len(got.Messages) != 3 || got.Messages[0].Text != body || got.Messages[2].Text != "第三段") {
+			t.Fatalf("lost message blocks: %+v", got.Messages)
+		}
+		canonical, err := json.Marshal(got)
+		if err != nil || raw != string(canonical) {
+			t.Fatalf("projection JSON changed for %q: %v", id, err)
+		}
+	}
+}
+
 func TestQueueProjectionSeparatesAttachmentNamesFromEditableText(t *testing.T) {
 	state := contracts.Snapshot{
 		Sessions: []contracts.Session{{ID: "chat", Status: contracts.Working}},
