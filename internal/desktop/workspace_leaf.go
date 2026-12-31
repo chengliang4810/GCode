@@ -637,8 +637,9 @@ func (a *App) terminalPaneLeaf(leaf worklayout.Leaf, rects, dropRects func() map
 			} else if title == "" {
 				title = tr("Terminal")
 			}
-			a.terminalPaneHeader(leaf, title, state.status, state.present, dropRects)
-			a.paneCard(id).Children(func() {
+			a.paneCard(id, rects, func() {
+				a.terminalPaneHeader(leaf, title, state.status, state.present, dropRects)
+			}, func() {
 				if !state.present {
 					a.terminalPaneGone(leaf, title)
 					return
@@ -654,7 +655,7 @@ func (a *App) terminalPaneLeaf(leaf worklayout.Leaf, rects, dropRects func() map
 // terminalPaneHeader draws a terminal leaf's header (section 5): its activity
 // glyph, the terminal's name, its close control and its drag grip.
 func (a *App) terminalPaneHeader(leaf worklayout.Leaf, title string, status contracts.SessionStatus, present bool, rects paneRects) {
-	a.paneHeader(leaf, title, present, rects, func() {
+	a.paneHeader(leaf, title, present, rects, nil, func() {
 		a.sidebarStatusGlyph(contracts.Session{ID: string(leaf.ID), Title: title, Status: status})
 	})
 }
@@ -665,8 +666,9 @@ func (a *App) workspacePaneLeaf(leaf worklayout.Leaf, rects, dropRects func() ma
 	id := leaf.ID
 	content := a.paneLeafBox("pane-leaf:", leaf, rects, dropRects, true)
 	content.Children(func() {
-		a.workspacePaneHeader(leaf, dropRects)
-		a.paneCard(id).Children(func() {
+		a.paneCard(id, rects, func() {
+			a.workspacePaneHeader(leaf, dropRects)
+		}, func() {
 			if state := a.leafWorkspaces[id]; state != nil {
 				state.View()
 			}
@@ -688,31 +690,13 @@ func (a *App) workspacePaneHeader(leaf worklayout.Leaf, rects paneRects) {
 		state.ActiveTabSignal().Get()
 		return state.ActiveTitle()
 	}, func(title string) {
-		a.paneHeader(leaf, title, true, rects, nil)
+		a.paneHeader(leaf, title, true, rects, nil, nil)
 	})
 }
 
 func (a *App) paneIsActive(id worklayout.PaneID) bool {
 	a.paneRevision().Get()
 	return a.paneRegion().active == id
-}
-
-func (a *App) paneTitleText(leaf worklayout.Leaf, title string) {
-	ui.Text(title).Style(
-		s.MinWidth(0), s.Shrink(1), s.SingleLine(true), s.FontSize(design.TextSize(design.TextBase)), s.FontWeight(500),
-		s.When(func() bool { return a.paneIsActive(leaf.ID) }, s.FontWeight(600)),
-	).TooltipTruncated()
-}
-
-func (a *App) paneActiveMark(leaf worklayout.Leaf) {
-	ui.Show(func() bool { return a.paneIsActive(leaf.ID) }, func() {
-		ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Justify(s.Start)).Children(func() {
-			ui.Box().Key("pane-active:"+string(leaf.ID)).Label(tr("Active pane")).Style(
-				s.Width(design.WorkspacePaneMarkWidth), s.Height(design.WorkspacePaneMarkHeight),
-				s.Radius(design.WorkspacePaneMarkHeight/2), s.Background(a.palette.Accent),
-			)
-		})
-	})
 }
 
 // terminalPaneGone draws a terminal leaf whose terminal the host no longer

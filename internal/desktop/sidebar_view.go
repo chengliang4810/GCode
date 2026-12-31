@@ -74,7 +74,13 @@ func (a *App) sidebarView() {
 							native.Element().OnDragMissed(func(at ui.Point) { a.sidebarConversationAt(row.Session, at, true) })
 						}
 					} else if row.Session.ID != "" {
-						native.Element().DragFrom(func() any { return a.sidebarConversationDrag(row.Session) })
+						native.Element().DragFrom(func() any { return a.sidebarConversationDrag(row.Session) }).OnDragging(func(held bool) {
+							if held {
+								a.sidebarUI.conversationDrag().Set(row.Session.ID)
+							} else {
+								a.endSidebarDrag()
+							}
+						})
 					}
 					i := native.Index()
 					if row.Inset {

@@ -239,7 +239,7 @@ func TestTitlebarSlotsKeepVisibleControlsReachable(t *testing.T) {
 							if err := tt.Click("New surface"); err != nil {
 								t.Fatal(err)
 							}
-							if !reflect.DeepEqual(tt.Menu(), []string{"Side chat", "Files", "Browser", "Terminal"}) {
+							if !reflect.DeepEqual(tt.Menu(), []string{"Side chat", "Files", "Browser", "Terminal", "Requests"}) {
 								t.Fatalf("New surface center was not reachable: %v", tt.Menu())
 							}
 							tt.CloseMenu()

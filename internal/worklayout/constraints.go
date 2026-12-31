@@ -29,6 +29,7 @@ const (
 
 // Constraints bound every split decision. Sizes are logical points.
 type Constraints struct {
+	Visible Tree // Optional projection for hit testing edits on a partially collapsed tree.
 	// Area is the rect the tree currently fills. SplitAt measures the target leaf
 	// in it, because the minimum sizes only apply to real extents.
 	Area Rect

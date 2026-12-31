@@ -151,6 +151,27 @@ func TestDesktopLocalSplitConversationReference(t *testing.T) {
 	first, second := ids["Conversation A"], ids["Conversation B"]
 	args := []string{"--local", "--route", "chat/" + first, "--language", "zh-CN", "--width", "1600", "--height", "880"}
 	app := startAppReady(t, binary, artifacts, "split", data, "sidebar-session:"+second, append(args, "--appearance", "light")...)
+	pointer := func(kind string, x, y float64) {
+		t.Helper()
+		if err := app.client.call("input", map[string]any{"events": []map[string]any{{"type": kind, "x": x, "y": y}}}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clickTitle := func(key string) {
+		t.Helper()
+		button := app.waitKey(key).Bounds
+		x, y := button.X+button.Width*.75, button.Y+button.Height/2
+		pointer("pointerMove", x, y)
+		pointer("pointerDown", x, y)
+		pointer("pointerUp", x, y)
+	}
+	clickTitle("conversation-title-button")
+	editor := "conversation-rename:" + first
+	if got := app.waitKey(editor).Value; got != "Conversation A" {
+		t.Fatalf("wrong single title %q", got)
+	}
+	app.act("input", "focus", "")
+	app.waitKey("conversation-title")
 	app.act("input", "setValue", "保留原稿")
 	drag := func(id, target string, fraction float64) {
 		t.Helper()
@@ -213,12 +234,6 @@ func TestDesktopLocalSplitConversationReference(t *testing.T) {
 	a, b := app.waitKey(titleA).Bounds, app.waitKey(titleB).Bounds
 	if a.X <= b.X || a.Y+a.Height > app.waitKey("pane:"+first+":chat-transcript-list").Bounds.Y {
 		t.Fatalf("bad split title geometry: A=%v B=%v", a, b)
-	}
-	pointer := func(kind string, x, y float64) {
-		t.Helper()
-		if err := app.client.call("input", map[string]any{"events": []map[string]any{{"type": kind, "x": x, "y": y}}}, nil); err != nil {
-			t.Fatal(err)
-		}
 	}
 	x, y := b.X+b.Width/2, b.Y+b.Height/2
 	target := a.X + a.Width/2
@@ -339,6 +354,30 @@ func TestDesktopLocalSplitConversationReference(t *testing.T) {
 	}
 	app.captureAfterIdle("restored-reference")
 	checkOrder()
+	clickTitle(titleA)
+	app.waitKey(editor)
+	app.act(editor, "setValue", "已更新的会话标题")
+	app.captureAfterIdle("split-rename")
+	app.act("input", "focus", "")
+	app.await("renamed conversation persisted without moving the cards", func() error {
+		snapshot, err := readCommittedSnapshot(data)
+		if err != nil {
+			return err
+		}
+		for _, session := range snapshot.Sessions {
+			if session.ID == first && session.Title == "已更新的会话标题" {
+				return nil
+			}
+		}
+		return fmt.Errorf("updated title missing from saved sessions")
+	})
+	checkOrder()
+	if got := app.waitKey("input").Value; got != "保留原稿" {
+		t.Fatalf("rename changed draft %q", got)
+	}
 	app.act("sidebar-new-conversation", "press", "")
 	checkStandalone("standalone-dark")
+	if got := app.waitKey("input").Value; !strings.Contains(got, "新建页草稿") || !strings.Contains(got, "\ufffc") {
+		t.Fatalf("canvas draft lost after restart: %q", got)
+	}
 }

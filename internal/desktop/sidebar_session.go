@@ -257,7 +257,14 @@ func (a *App) sidebarSessionGrip(session contracts.Session, hovered *ui.Signal[b
 	grip.DragLook(designsystem.DragLift()).DragFrom(func() any {
 		return a.sidebarConversationDrag(session)
 	})
-	grip.OnDragging(a.paneDragHeld)
+	grip.OnDragging(func(held bool) {
+		if held {
+			a.sidebarUI.conversationDrag().Set(session.ID)
+		} else {
+			a.endSidebarDrag()
+		}
+		a.paneDragHeld(held)
+	})
 	grip.OnDragMissed(func(ui.Point) { a.clearPaneDrop() })
 	grip.Children(func() { icon("drag-handle", design.WorkspacePaneGripSize) })
 }

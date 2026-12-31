@@ -319,7 +319,8 @@ func (a *App) resolvePaneDrop(drag paneDrag, leaf worklayout.Leaf, zone worklayo
 			drop.Disabled = !a.paneSplitFits(leaf.ID, intent.Side, worklayout.PaneKindSession)
 		}
 	case worklayout.IntentReorder, worklayout.IntentMove:
-		tree, constraints := a.paneRegion().tree, a.paneConstraints()
+		tree := a.paneRegion().tree
+		constraints := a.paneEditConstraints(tree)
 		var ok bool
 		if intent.Kind == worklayout.IntentReorder {
 			drop.Layout, ok = worklayout.Reorder(tree, intent.Source, leaf.ID, constraints)
@@ -487,13 +488,19 @@ func (a *App) bindPaneDrop(box ui.Element, leaf worklayout.Leaf, rects func() ma
 
 func (a *App) bindConversationDrop(box ui.Element, leaf worklayout.Leaf, zone func(ui.Point) worklayout.Zone) {
 	c := ui.Current()
-	box.OnDragMove(func(drag paneDrag, point ui.Point) { a.paneDropMoved(c, drag, leaf, zone(point)) })
+	targetZone := func(point ui.Point) worklayout.Zone {
+		if leaf.Kind == worklayout.PaneKindSession && composerHit(a.paneComposerBounds(leaf.ID), point) {
+			return worklayout.ZoneCenter
+		}
+		return zone(point)
+	}
+	box.OnDragMove(func(drag paneDrag, point ui.Point) { a.paneDropMoved(c, drag, leaf, targetZone(point)) })
 	box.OnDragOver(func(_ paneDrag, over bool) {
 		if !over {
 			a.paneDragLeft(leaf.ID)
 		}
 	})
-	box.OnDrop(func(drag paneDrag, point ui.Point) { a.applyPaneDrop(c, drag, leaf, zone(point)) })
+	box.OnDrop(func(drag paneDrag, point ui.Point) { a.applyPaneDrop(c, drag, leaf, targetZone(point)) })
 }
 
 func (a *App) sidebarConversationDrag(session contracts.Session) paneDrag {
@@ -542,7 +549,7 @@ func (a *App) sidebarConversationAt(session contracts.Session, at ui.Point, rele
 	zone := a.paneConstraints().Zone(rect, point)
 	if leaf.Kind == worklayout.PaneKindSession {
 		bounds := a.paneComposerBounds(leaf.ID)
-		if bounds.Contains(at) {
+		if composerHit(bounds, at) {
 			zone = worklayout.ZoneCenter
 		}
 	}
@@ -741,7 +748,7 @@ func (a *App) paintPaneDrop(p *ui.Painter, rects map[worklayout.PaneID]worklayou
 	}
 	if drop.Intent.Kind == worklayout.IntentMove && !drop.Disabled {
 		// Moving a sibling frees space before the target is divided.
-		rects = a.paneDropRects(worklayout.Close(a.paneRegion().tree, drop.Intent.Source))
+		rects = a.paneDropRects(worklayout.Close(a.visiblePanes(), drop.Intent.Source))
 	}
 	rect, ok := rects[drop.Target]
 	if !ok {
@@ -776,6 +783,11 @@ func (a *App) dropBandGeometry(leaf ui.Rect, side worklayout.Side, width float32
 		}
 	default:
 		return ui.Rect{}, ui.Rect{}
+	}
+	// The lower card includes its title, while the first row shares the window bar.
+	if block.Y > float32(a.liveFrame().Rects[columnChat].Y) {
+		block.Y -= a.shellBand
+		block.H += a.shellBand
 	}
 	return block, line
 }

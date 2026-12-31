@@ -8,7 +8,7 @@ import (
 
 // WorkspaceCard clips the content without changing its measured size. The
 // outline is painted last so a terminal or editor cannot cover it.
-func WorkspaceCard(key string, tokens design.Tokens, surface string) ui.Element {
+func WorkspaceCard(key string, tokens design.Tokens, surface string, active func() bool) ui.Element {
 	vibrancy := ui.Current().Vibrancy()
 	return ui.Box().Key(key).Style(
 		s.MinWidth(0), s.MinHeight(0), s.Overflow(s.Clip), s.Radius(design.WorkspaceShellRadius),
@@ -23,7 +23,11 @@ func WorkspaceCard(key string, tokens design.Tokens, surface string) ui.Element 
 			return color
 		}),
 	).DrawOver(func(p *ui.Painter, r ui.Rect) {
-		p.Border(r, tokens.Border, design.WorkspaceShellBorder, design.WorkspaceShellRadius)
+		line := tokens.Border
+		if active != nil && active() {
+			line = tokens.BorderStrong
+		}
+		p.Border(r, line, design.WorkspaceShellBorder, design.WorkspaceShellRadius)
 	})
 }
 

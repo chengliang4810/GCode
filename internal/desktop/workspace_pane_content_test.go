@@ -182,7 +182,7 @@ func TestSplitLeavesRenderTheirOwnContent(t *testing.T) {
 	// the appearance setting, and centered in the leaf.
 	width := float32(a.state.Settings.Appearance.TranscriptWidth)
 	if width <= 0 {
-		width = 736
+		width = 800
 	}
 	want := min(float32(activeBox.W), width+32) - 32
 	if math.Abs(float64(a.composerSurface.W-want)) > 1 {

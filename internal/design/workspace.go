@@ -23,8 +23,6 @@ const (
 // the session name, its activity, its close control and its drag grip.
 const (
 	WorkspacePaneHeaderHeight float32 = 44
-	WorkspacePaneMarkWidth    float32 = 24
-	WorkspacePaneMarkHeight   float32 = 2
 	// WorkspacePaneHeaderPadding is the header's horizontal padding.
 	WorkspacePaneHeaderPadding float32 = 8
 	// WorkspacePaneGripSize is the grip glyph's square and

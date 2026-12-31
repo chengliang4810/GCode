@@ -59,10 +59,11 @@ func (a *App) trackCardMetadata(id worklayout.PaneID) {
 	}
 }
 
-func (a *App) bindCardDrag(button ui.Element, leaf worklayout.Leaf, title string, activate func()) {
+func (a *App) bindCardDrag(button ui.Element, leaf worklayout.Leaf, title string, activate func(x float32)) {
 	state := a.cardGestureSignal()
 	var start ui.Point
 	var pressed, dragged bool
+	pressX := float32(-1)
 	var g *cardGesture
 	button.KeepFocus().OnPointer(func(ev ui.PointerEvent) {
 		switch ev.Kind {
@@ -71,6 +72,7 @@ func (a *App) bindCardDrag(button ui.Element, leaf worklayout.Leaf, title string
 				return
 			}
 			start, pressed, dragged, g = ev.Window, true, false, nil
+			pressX = ev.X
 			// A second press catches the settling card exactly where the user grabbed it.
 			if current := state.Peek(); current != nil && !current.held && a.splitPanesVisible() {
 				g = a.liftCard(leaf, title, start)
@@ -107,12 +109,12 @@ func (a *App) bindCardDrag(button ui.Element, leaf worklayout.Leaf, title string
 		}
 	}).OnKey(func(ev ui.KeyEvent) bool {
 		if ev.Key == ui.KeyEnter || ev.Key == ui.KeySpace {
-			dragged = false
+			dragged, pressX = false, -1
 		}
 		return false
 	}).OnClick(func() {
 		if !dragged {
-			activate()
+			activate(pressX)
 		}
 		dragged = false
 	})
@@ -129,7 +131,7 @@ func (a *App) liftCard(leaf worklayout.Leaf, title string, at ui.Point) *cardGes
 	g := &cardGesture{
 		drag:   paneDrag{kind: worklayout.PayloadPaneHeader, pane: leaf.ID, session: a.paneSession(leaf.ID), label: title},
 		origin: tree, area: area, start: at, held: true,
-		slots:  a.paneDropRects(tree),
+		slots:  a.paneDropRects(a.visiblePanes()),
 		inputs: make(map[worklayout.PaneID]ui.Rect),
 		shown:  make(map[worklayout.PaneID]*ui.Signal[cardPosition]),
 	}
@@ -192,11 +194,11 @@ func (a *App) trackCard(g *cardGesture, at ui.Point) {
 		if p.Y < slot.Y && slot.Y == g.slots[g.drag.pane].Y {
 			id = g.nearestHeader(p.X)
 		}
-		if id == g.drag.pane {
+		ref = g.drag.session != "" && composerHit(g.inputs[id], at)
+		if id == g.drag.pane && !ref {
 			break
 		}
 		target = id
-		ref = g.drag.session != "" && g.inputs[id].Contains(at)
 		if p.Y >= slot.Y && !ref {
 			zone = worklayout.DropZone(slot, p)
 		}
@@ -283,7 +285,10 @@ func (a *App) slideCards(g *cardGesture, tree worklayout.Tree, duration time.Dur
 		from, to cardPosition
 	}
 	var moves []slide
-	for id, box := range a.paneDropRects(tree) {
+	for id, box := range a.paneDropRects(a.paneShownTree(tree)) {
+		if g.shown[id] == nil {
+			continue
+		}
 		if g.held && id == g.drag.pane {
 			continue
 		}

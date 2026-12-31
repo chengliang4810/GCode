@@ -13,7 +13,7 @@ package worklayout
 // split. The caller also owns pane IDs, because only it knows what the new pane
 // shows; the returned leaf is the inserted one.
 func SplitAt(t Tree, target PaneID, side Side, leaf Leaf, c Constraints) (Tree, Leaf, bool) {
-	if leaf.ID == "" || c.Area.W <= 0 || c.Area.H <= 0 {
+	if len(Leaves(t)) >= MaxPanes || leaf.ID == "" || c.Area.W <= 0 || c.Area.H <= 0 {
 		return t, Leaf{}, false
 	}
 	// A pane ID appears in at most one leaf (section 1), so a duplicate is a
@@ -25,7 +25,11 @@ func SplitAt(t Tree, target PaneID, side Side, leaf Leaf, c Constraints) (Tree, 
 	if !found {
 		return t, Leaf{}, false
 	}
-	rect, found := Layout(t, c.Area)[target]
+	display := t
+	if c.Visible != nil {
+		display = c.Visible
+	}
+	rect, found := Layout(display, c.Area)[target]
 	if !found {
 		return t, Leaf{}, false
 	}

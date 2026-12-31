@@ -960,8 +960,11 @@ func TestConversationRegionTAndCrossDropPreviews(t *testing.T) {
 			} else {
 				wantH = (wantH - a.shellBand - design.WorkspaceGap) / 2
 			}
+			if tc.bandSide == worklayout.SideBottom || leafBox.Y > float32(a.liveFrame().Rects[columnChat].Y) {
+				wantH += a.shellBand
+			}
 			if block.W != wantW || block.H != wantH {
-				t.Fatalf("preview includes gutter or header: %v in %v", block, leafBox)
+				t.Fatalf("preview does not match card: %v in %v", block, leafBox)
 			}
 			if !insideLeaf(block, leafBounds) || !insideLeaf(line, leafBounds) {
 				t.Fatalf("the band preview block %+v and line %+v left the leaf %+v", block, line, leafBox)
@@ -1124,8 +1127,11 @@ func TestSplitWorkspacePreviewMatchesDroppedPane(t *testing.T) {
 		}
 		actual := dropPreviewLeafBox(a, l.ID)
 		t.Logf("target=%v preview=%v dropped=%v", leaf, block, actual)
-		if block != actual {
-			t.Errorf("preview %v != pane %v", block, actual)
+		card := actual
+		card.Y -= a.shellBand
+		card.H += a.shellBand
+		if block != card {
+			t.Errorf("preview %v != card %v", block, card)
 		}
 		tt.MoveTo(ui.Point{X: actual.Center().X, Y: actual.Y + 12})
 		tt.Frame()

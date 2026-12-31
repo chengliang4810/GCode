@@ -154,7 +154,7 @@ func (a *App) workspaceCards(revision *ui.Signal[uint64], panes []shellPane) {
 	}
 	// The file dock and the active tool share a card, including when either
 	// of them collapses. Only their inner divider stays inside the clip.
-	card := designsystem.WorkspaceCard("workspace-tools", a.palette, a.state.Settings.Appearance.Surface)
+	card := designsystem.WorkspaceCard("workspace-tools", a.palette, a.state.Settings.Appearance.Surface, nil)
 	// Keep the panel at full height until its width tween finishes. Once
 	// the two borders meet there is no visible content left to paint.
 	card.Style(style.Position(style.Absolute), style.Right(design.WorkspaceInset),
@@ -552,7 +552,7 @@ func (a *App) seamPayloadActive() bool {
 	// from a reactive attribute follows either drag starting and ending: a pane
 	// payload, a workbench file row or a workbench tab chip.
 	pane, file, tab := a.paneDragActive(), a.fileDragActive(), a.tabDragActive()
-	return pane || file || tab
+	return pane || file || tab || a.sidebarUI.conversationDrag().Get() != ""
 }
 
 // seamHover keeps the seam the pointer rests on, so the handle can point at it.

@@ -241,7 +241,7 @@ func TestSidebarDragReflowsConversationWhileHeld(t *testing.T) {
 				a.openSessionBeside(a.state.Sessions[1].ID)
 				tt.Frame()
 				tt.Resize(width, 880)
-				if !a.paneTooNarrow(a.paneRegion().tree) {
+				if a.splitPanesVisible() {
 					t.Fatal("expected only the active leaf at narrow width")
 				}
 			}
@@ -530,7 +530,7 @@ func TestForeignTabDropInANarrowColumnTargetsTheShownLeaf(t *testing.T) {
 	tt.Frame()
 	tt.Resize(1080, 900)
 	tt.Frame()
-	if !a.paneTooNarrow(a.paneRegion().tree) {
+	if a.splitPanesVisible() {
 		t.Fatalf("fixture column %g is not narrow", a.conversationArea().W)
 	}
 	if a.paneRegion().active != shownLeaf {

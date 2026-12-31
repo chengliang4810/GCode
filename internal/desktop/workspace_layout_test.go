@@ -599,7 +599,7 @@ func TestRightSeamReflowsBothConversationsWhileHeld(t *testing.T) {
 			a.workspace.OpenSession(child.ID)
 			a.state.Settings.Appearance.Mode = mode
 			a.state.Settings.Appearance.ThemeID = "gcode-" + mode
-			a.state.Settings.Appearance.TranscriptWidth = 736
+			a.state.Settings.Appearance.TranscriptWidth = 800
 			a.workspace.Update(a.state)
 			a.state.Messages[a.sessionID] = append(a.state.Messages[a.sessionID], contracts.Message{
 				ID: "table", SessionID: a.sessionID, Role: "assistant", TurnID: "table",
@@ -623,9 +623,9 @@ func TestRightSeamReflowsBothConversationsWhileHeld(t *testing.T) {
 				writeTranscriptTableEvidence(t, tt, "seam-"+mode+"-"+phase)
 				if !found || !shown || chat.X != design.WorkspaceInset || chat.X+chat.W != wantX-design.WorkspaceGap/2 || a.conversationViewport.W != chat.W ||
 					workspace.X != wantX+design.WorkspaceGap/2 || workspace.W != 1400-design.WorkspaceInset-wantX-design.WorkspaceGap/2 ||
-					main.Center().X != chat.Center().X || main.W != min(chat.W-32, 736) ||
-					table.Center().X != chat.Center().X || table.W != min(chat.W, 736)-48 ||
-					tools.Center().X != workspace.Center().X || tools.W != min(workspace.W-32, 736) {
+					main.Center().X != chat.Center().X || main.W != min(chat.W-32, 800) ||
+					table.Center().X != chat.Center().X || table.W != min(chat.W, 800)-48 ||
+					tools.Center().X != workspace.Center().X || tools.W != min(workspace.W-32, 800) {
 					t.Errorf("%s: content did not follow divider at %g", phase, wantX)
 				}
 			}

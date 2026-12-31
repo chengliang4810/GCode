@@ -182,11 +182,30 @@ func (a *App) titlebar() {
 					a.shellRevisionSignal().Get()
 					return !a.splitPanesVisible()
 				}, func() {
-					title := ui.Text(func() string {
-						a.transcriptUpdates().Get()
-						return a.currentSession().Title
-					}).Key("conversation-title").Style(s.FontWeight(600), s.SingleLine(true), s.MinWidth(0))
-					title.TooltipTruncated()
+					ui.DynamicOn(a.activeSessionSignal().Get, func(id string) {
+						edit := newConversationTitleEdit()
+						a.editableConversationTitle(id, edit, func(restore bool) {
+							text := func() string {
+								a.transcriptUpdates().Get()
+								return a.currentSession().Title
+							}
+							ui.Row().Style(s.MinWidth(0), s.Shrink(1)).Children(func() {
+								ui.Text(text).Key("conversation-title").Style(conversationTitleStyle()).TooltipTruncated()
+								title := ui.Box().Key("conversation-title-button").Role(ui.RoleButton).Focusable().
+									Label(func() string { return tr("Rename session") + " " + text() }).
+									Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.Cursor(s.CursorPointer))
+								if restore {
+									title.AutoFocus()
+								}
+								x := float32(-1)
+								title.OnPointer(func(ev ui.PointerEvent) {
+									if ev.Kind == ui.PointerPress {
+										x = ev.X
+									}
+								}).OnClick(func() { edit.start(x) })
+							})
+						})
+					})
 					ui.Text("~ @ "+a.deviceLabel()).Key("conversation-device").Style(s.TextColor(a.palette.Muted), s.SingleLine(true), s.MaxWidth(s.Percent(36)), s.NoShrink(true), s.MinWidth(0)).TruncateMiddle().TooltipTruncated()
 				})
 			})

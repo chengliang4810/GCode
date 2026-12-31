@@ -88,7 +88,8 @@ func TestSidebarVirtualizesStressRowsAndPreservesGroups(t *testing.T) {
 }
 
 func TestSidebarConversationHeadingNewEntry(t *testing.T) {
-	a := sidebarLayoutApp(t)
+	a := testApp(t)
+	a.draft = "canvas edit"
 	a.selectSession(a.state.Sessions[0].ID)
 	a.draft = "old draft"
 	tt := ui.NewTester(func() {
@@ -97,7 +98,7 @@ func TestSidebarConversationHeadingNewEntry(t *testing.T) {
 	if err := tt.Click("New conversation"); err != nil {
 		t.Fatal(err)
 	}
-	if a.sessionID != "" || a.draft != "" {
-		t.Fatal("new conversation entry did not open a blank draft")
+	if a.sessionID != "" || a.draft != "canvas edit" {
+		t.Fatalf("new conversation opened session %q draft %q", a.sessionID, a.draft)
 	}
 }

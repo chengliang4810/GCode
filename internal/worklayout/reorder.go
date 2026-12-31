@@ -6,13 +6,17 @@ import "slices"
 // slots keep their ratios even in a nested tree. A large terminal cannot
 // displace a smaller pane unless the destination can accommodate it.
 func Reorder(tree Tree, source, target PaneID, c Constraints) (Tree, bool) {
-	order := Leaves(tree)
+	display := tree
+	if c.Visible != nil {
+		display = c.Visible
+	}
+	order := Leaves(display)
 	from := slices.IndexFunc(order, func(l Leaf) bool { return l.ID == source })
 	to := slices.IndexFunc(order, func(l Leaf) bool { return l.ID == target })
 	if from < 0 || to < 0 || from == to {
 		return tree, false
 	}
-	slots := Layout(tree, c.Area)
+	slots := Layout(display, c.Area)
 	moved := order[from]
 	order = slices.Delete(order, from, from+1)
 	order = slices.Insert(order, to, moved)
@@ -21,6 +25,9 @@ func Reorder(tree Tree, source, target PaneID, c Constraints) (Tree, bool) {
 	place = func(node Tree) Tree {
 		switch n := node.(type) {
 		case *Leaf:
+			if _, shown := slots[n.ID]; !shown {
+				return n
+			}
 			leaf := order[index]
 			index++
 			if n.ID == leaf.ID {
@@ -63,6 +70,9 @@ func Move(tree Tree, source, target PaneID, side Side, c Constraints) (Tree, boo
 			return tree, true
 		}
 		return Reorder(tree, source, target, c)
+	}
+	if c.Visible != nil {
+		c.Visible = Close(c.Visible, source)
 	}
 	next, _, ok := SplitAt(Close(tree, source), target, side, leaf, c)
 	if !ok {

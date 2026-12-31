@@ -379,6 +379,9 @@ func TestCardDragCancelAndComposer(t *testing.T) {
 		}
 		tt.Release(end)
 		tt.Advance(time.Second)
+		if tt.Focused("Rename session") {
+			t.Fatal("cancelled drag opened rename")
+		}
 		if a.paneRegion().tree != old || len(a.paneUndo) != undo || a.paneDrop().Active || a.cardGestureSignal().Peek() != nil || a.draft != "" {
 			t.Fatalf("%s did not cancel: %v, draft=%q", cancel, a.paneDrop(), a.draft)
 		}
@@ -387,7 +390,32 @@ func TestCardDragCancelAndComposer(t *testing.T) {
 	if input.W == 0 {
 		t.Fatal("missing composer")
 	}
-	tcPaneDrag(tt, paneGrip(t, tt, title), input.Center())
+	own := a.paneComposerBounds(first).Center()
+	at := input.Center()
+	at.Y = input.Y - 5
+	tt.Press(paneGrip(t, tt, title), 0)
+	tt.MoveTo(at)
+	tt.Frame()
+	if !tt.HasText("Drop to reference this conversation") {
+		t.Fatalf("missing reference hint: %v", tt.Texts())
+	}
+	captureTitlebarImage(t, "drop-hint", tt)
+	tt.Release(at)
+	tt.Advance(time.Second)
+	tt.Press(paneGrip(t, tt, title), 0)
+	tt.MoveTo(input.Center())
+	tt.Frame()
+	if !tt.HasText("This reference is already in the draft") {
+		t.Fatalf("missing duplicate hint: %v", tt.Texts())
+	}
+	tt.MoveTo(own)
+	tt.Frame()
+	if !tt.HasText("Cannot reference this conversation from itself") {
+		t.Fatalf("missing self-reference hint: %v", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Release(at)
+	tt.Advance(time.Second)
 	if !promptHasReference(a.draft, contracts.PromptReference{Kind: "session", ID: a.paneSession(first)}) || a.paneRegion().tree != old {
 		t.Fatalf("composer drop %q tree=%v", a.draft, a.paneRegion().tree)
 	}

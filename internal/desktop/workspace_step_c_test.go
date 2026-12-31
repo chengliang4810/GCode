@@ -1,10 +1,10 @@
 package desktop
 
 import (
+	"image/color"
 	"math"
 	"testing"
 
-	"gcode/internal/design"
 	"gcode/internal/workbench"
 	"gcode/internal/worklayout"
 	"github.com/egoist/mygo/ui"
@@ -478,49 +478,37 @@ func TestForeignTabDroppedOnAChipReachesTheLeaf(t *testing.T) {
 	}
 }
 
-// Every leaf header marks the active leaf with one shared shape, conversation
-// leaves included (section 5).
+// Focus changes both the accessible state and the outline, never the title bounds.
 func TestEveryLeafHeaderMarksTheActiveLeaf(t *testing.T) {
 	a, tt, leaves := splitTestApp(t)
+	defer tt.Close()
+	first := leaves[0].ID
+	bounds := dropPreviewLeafBox(a, first)
+	name := "Open conversation " + a.sessionOfLeaf(first).Title
+	initial, _ := tt.Find(name)
+	var previous color.RGBA
 	for _, leaf := range leaves {
 		title := a.paneTitle(a.sessionOfLeaf(leaf.ID), true)
 		if _, ok := tt.Find(paneCloseName(title)); !ok {
 			t.Fatalf("conversation leaf %q has no header", leaf.ID)
 		}
 	}
-	activeMark := func() ui.Rect {
-		t.Helper()
-		box, ok := tt.AccessNamed("Active pane")
-		if !ok {
-			t.Fatalf("no active mark among %v", tt.Texts())
-		}
-		mark := box.Bounds
-		leaf := paneHeaderBox(a, a.paneRegion().active)
-		grip, ok := tt.Find(paneGripName(a.sessionOfLeaf(a.paneRegion().active).Title))
-		if !ok || mark.W != design.WorkspacePaneMarkWidth || mark.H != design.WorkspacePaneMarkHeight ||
-			math.Abs(float64(mark.Center().X-grip.Center().X)) > 1 ||
-			math.Abs(float64(mark.Y+mark.H-design.WorkspacePaneHeaderHeight)-leaf.Y) > 1 {
-			t.Fatalf("active line %+v is not centered under the status icon in %+v", mark, leaf)
-		}
-		return mark
-	}
-	active := a.paneRegion().active
-	mark := activeMark()
-	if !insideLeaf(mark, paneHeaderBox(a, active)) {
-		t.Fatalf("active mark %+v is outside the active leaf %+v", mark, paneHeaderBox(a, active))
-	}
 	for _, leaf := range leaves {
-		if leaf.ID != active && insideLeaf(mark, paneHeaderBox(a, leaf.ID)) {
-			t.Fatalf("active mark %+v sits inside inactive leaf %q", mark, leaf.ID)
+		a.activatePane(leaf.ID)
+		tt.Frame()
+		if got, ok := tt.Find(name); !ok || got != initial {
+			t.Fatalf("focus moved title %v to %v", initial, got)
 		}
-	}
-	other := leaves[0].ID
-	if other == active {
-		other = leaves[1].ID
-	}
-	a.activatePane(other)
-	tt.Frame()
-	if mark = activeMark(); !insideLeaf(mark, paneHeaderBox(a, other)) {
-		t.Fatalf("active mark %+v did not follow the focus to leaf %q %+v", mark, other, paneHeaderBox(a, other))
+		edge := tt.Image().RGBAAt(int(bounds.X), int(bounds.Center().Y))
+		if edge == previous {
+			t.Fatalf("focus did not change border at %v", bounds)
+		}
+		previous = edge
+		for _, item := range leaves {
+			title := a.sessionOfLeaf(item.ID).Title
+			if tt.Checked("Open conversation "+title) != (leaf.ID == item.ID) {
+				t.Fatalf("wrong focus for %s", title)
+			}
+		}
 	}
 }

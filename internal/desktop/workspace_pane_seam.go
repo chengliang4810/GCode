@@ -27,10 +27,10 @@ type paneSeamGesture struct {
 	// the split gave its first side then, span the split's extent on that axis,
 	// and tree the tree the gesture began on: every preview ratio derives from
 	// these, so a long drag never accumulates rounding drift.
-	start float64
-	ratio float64
-	span  float64
-	tree  worklayout.Tree
+	start       float64
+	ratio       float64
+	span        float64
+	tree, shown worklayout.Tree
 }
 
 // paneSeamKeyStep is how far an arrow key moves a focused conversation seam, in
@@ -64,7 +64,7 @@ func (a *App) paneSeamHover() *ui.Signal[string] {
 // moves the divider every frame, so a handle placed from the seam it was built
 // with would trail behind the pointer.
 func (a *App) livePaneSeam(path worklayout.Path, area worklayout.Rect) (worklayout.Seam, bool) {
-	for _, seam := range worklayout.Seams(a.paneRegion().tree, area) {
+	for _, seam := range worklayout.Seams(a.visiblePanes(), area) {
 		if samePath(seam.Path, path) {
 			return seam, true
 		}
@@ -81,7 +81,7 @@ func paneSeamAxis(seam worklayout.Seam) (vertical bool) {
 // percentage assistive technology reads.
 func (a *App) paneSeamShare(path worklayout.Path) float64 {
 	a.paneRevision().Get()
-	ratio, ok := worklayout.SplitRatio(a.paneRegion().tree, path)
+	ratio, ok := worklayout.SplitRatio(a.visiblePanes(), path)
 	if !ok {
 		return 50
 	}
@@ -187,18 +187,19 @@ func (a *App) bindPaneSeamPointer(grip ui.Element, path worklayout.Path, area fu
 				return
 			}
 			region := a.paneRegion()
-			ratio, ok := worklayout.SplitRatio(region.tree, path)
+			shown := a.visiblePanes()
+			ratio, ok := worklayout.SplitRatio(shown, path)
 			if !ok {
 				return
 			}
-			axis, found := worklayout.SplitAxis(region.tree, path)
-			rect, laid := worklayout.SplitRect(region.tree, area(), path)
+			axis, found := worklayout.SplitAxis(shown, path)
+			rect, laid := worklayout.SplitRect(shown, area(), path)
 			if !found || !laid || rect.Along(axis) <= 0 {
 				return
 			}
 			a.paneSeam = paneSeamGesture{
 				active: true, path: path, start: along(ev),
-				ratio: ratio, span: rect.Along(axis), tree: region.tree,
+				ratio: ratio, span: rect.Along(axis), tree: region.tree, shown: shown,
 			}
 		case ui.PointerMove:
 			if !a.paneSeam.active || !samePath(a.paneSeam.path, path) {
@@ -217,7 +218,7 @@ func (a *App) bindPaneSeamPointer(grip ui.Element, path worklayout.Path, area fu
 				}
 				a.rememberPaneLayout(origin)
 			}
-			axis, _ := worklayout.SplitAxis(gesture.tree, path)
+			axis, _ := worklayout.SplitAxis(gesture.shown, path)
 			a.previewPaneSeam(gesture, along(ev), axis, area())
 		case ui.PointerRelease, ui.PointerCancel:
 			if !a.paneSeam.active || !samePath(a.paneSeam.path, path) {
@@ -243,11 +244,11 @@ func (a *App) bindPaneSeamPointer(grip ui.Element, path worklayout.Path, area fu
 // result and no rounding step is applied twice.
 func (a *App) previewPaneSeam(gesture paneSeamGesture, at float64, axis worklayout.Axis, area worklayout.Rect) {
 	ratio := gesture.ratio + (at-gesture.start)/gesture.span
-	low, high, ok := worklayout.RatioLimits(gesture.tree, area, gesture.path, a.paneConstraints())
+	low, high, ok := worklayout.RatioLimits(gesture.shown, area, gesture.path, a.paneConstraints())
 	if ok {
 		ratio = min(max(ratio, low), high)
 	}
-	a.paneRegion().tree = worklayout.SetRatio(gesture.tree, gesture.path, ratio)
+	a.paneRegion().tree = worklayout.SetVisibleRatio(gesture.tree, gesture.shown, gesture.path, ratio)
 	a.markPaneLayout()
 }
 
@@ -256,12 +257,13 @@ func (a *App) previewPaneSeam(gesture paneSeamGesture, at float64, axis worklayo
 // the same undo stack, and Escape never restores a step already taken.
 func (a *App) nudgePaneSeam(path worklayout.Path, delta float64, area worklayout.Rect) {
 	region := a.paneRegion()
-	ratio, ok := worklayout.SplitRatio(region.tree, path)
-	rect, laid := worklayout.SplitRect(region.tree, area, path)
+	shown := a.visiblePanes()
+	ratio, ok := worklayout.SplitRatio(shown, path)
+	rect, laid := worklayout.SplitRect(shown, area, path)
 	if !ok || !laid || rect.W <= 0 || rect.H <= 0 {
 		return
 	}
-	axis, found := worklayout.SplitAxis(region.tree, path)
+	axis, found := worklayout.SplitAxis(shown, path)
 	if !found {
 		return
 	}
@@ -270,7 +272,7 @@ func (a *App) nudgePaneSeam(path worklayout.Path, delta float64, area worklayout
 		return
 	}
 	next := ratio + delta/span
-	if low, high, fits := worklayout.RatioLimits(region.tree, area, path, a.paneConstraints()); fits {
+	if low, high, fits := worklayout.RatioLimits(shown, area, path, a.paneConstraints()); fits {
 		next = min(max(next, low), high)
 	} else {
 		next = min(max(next, 0), 1)
@@ -279,7 +281,7 @@ func (a *App) nudgePaneSeam(path worklayout.Path, delta float64, area worklayout
 		return
 	}
 	a.rememberPaneLayout(region.tree)
-	region.tree = worklayout.SetRatio(region.tree, path, next)
+	region.tree = worklayout.SetVisibleRatio(region.tree, shown, path, next)
 	a.markPaneLayout()
 	a.commitPaneLayout()
 }
@@ -288,15 +290,16 @@ func (a *App) nudgePaneSeam(path worklayout.Path, delta float64, area worklayout
 // what both sides can still take.
 func (a *App) resetPaneSeam(path worklayout.Path) {
 	region := a.paneRegion()
-	if _, ok := worklayout.SplitRatio(region.tree, path); !ok {
+	shown := a.visiblePanes()
+	if _, ok := worklayout.SplitRatio(shown, path); !ok {
 		return
 	}
 	ratio := .5
-	if low, high, ok := worklayout.RatioLimits(region.tree, a.conversationArea(), path, a.paneConstraints()); ok {
+	if low, high, ok := worklayout.RatioLimits(shown, a.conversationArea(), path, a.paneConstraints()); ok {
 		ratio = min(max(ratio, low), high)
 	}
 	a.rememberPaneLayout(region.tree)
-	region.tree = worklayout.SetRatio(region.tree, path, ratio)
+	region.tree = worklayout.SetVisibleRatio(region.tree, shown, path, ratio)
 	a.markPaneLayout()
 	a.commitPaneLayout()
 }
