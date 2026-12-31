@@ -3,6 +3,7 @@ package wire
 import (
 	"errors"
 	"maps"
+	"slices"
 
 	"gcode/internal/contracts"
 	"gcode/internal/projection"
@@ -127,4 +128,18 @@ func (p *PatchSet) Replaces(domain contracts.Domain) bool {
 		}
 	}
 	return false
+}
+
+// AffectedDomains 包括按条目更新的域，不能只返回整体替换的部分。
+func (p *PatchSet) AffectedDomains() []contracts.Domain {
+	domains := make([]contracts.Domain, 0, len(p.Domains))
+	for _, section := range p.Domains {
+		domains = append(domains, section.Domain)
+	}
+	for _, op := range p.Ops {
+		if !slices.Contains(domains, op.Domain) {
+			domains = append(domains, op.Domain)
+		}
+	}
+	return domains
 }

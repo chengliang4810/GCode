@@ -12,6 +12,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/projection"
 )
 
 func TestWatchShowsReplyBeforeCompletionAndAfterResubscribe(t *testing.T) {
@@ -91,20 +92,21 @@ func TestLiveReplyTracksItsOwnRevisionAndRetry(t *testing.T) {
 	const id = "chat"
 	assistant := contracts.Message{SessionID: id, TurnID: "run", Role: "assistant", ID: "m", Streaming: true, Blocks: []contracts.Block{{Kind: "text", Text: "首段"}}}
 	initial := contracts.Snapshot{Revision: 8, Messages: map[string][]contracts.Message{id: {assistant}}, Runs: []contracts.Run{{ID: "run", SessionID: id, Status: contracts.RunStatusRunning}}}
-	// 传输层可能已经折叠了下一帧的设置更新，但没有折叠当前正文增量。
-	mirror := func() contracts.Snapshot {
-		state := contracts.CloneSnapshot(initial)
-		state.Revision = 10
-		return state
+	var watch watchProjection
+	apply := func(e contracts.Event) {
+		t.Helper()
+		if _, err := watch.apply(id, e); err != nil {
+			t.Fatal(err)
+		}
 	}
-	var reply liveReply
-	apply := func(e contracts.Event) { reply.apply(id, e, mirror) }
 	apply(contracts.Event{Snapshot: &initial, Revision: 8})
+	settings := projection.SelectSections(contracts.Snapshot{Revision: 10}, []contracts.Domain{contracts.DomainSettings}, []string{id})
+	apply(contracts.Event{Update: settings, Revision: 10})
 	part := contracts.Event{Kind: contracts.EventMessageDelta, SessionID: id, RunID: "run", MessageID: "m", Revision: 9, BlockKind: "text", Text: "续"}
 	apply(part)
 	assertText := func(want string) {
 		t.Helper()
-		got := reply.merge(mirror()).Messages[id]
+		got := watch.snapshot().Messages[id]
 		if len(got) != 1 || contracts.MessageText(got[0]) != want {
 			t.Fatalf("projected %v, want %q", got, want)
 		}
@@ -139,13 +141,99 @@ func TestLiveReplyTracksItsOwnRevisionAndRetry(t *testing.T) {
 	part.Revision, part.BlockKind, part.Text, part.DeltaAt = 14, "text", "替换", time.Unix(22, 0)
 	apply(part)
 	assertText("替换")
-	if len(reply.message.Blocks) != 2 || reply.message.Blocks[0].Text != "隐藏" || reply.message.Blocks[0].FinishedAt != part.DeltaAt || len(reset.Blocks) != 0 {
+	if len(watch.reply.message.Blocks) != 2 || watch.reply.message.Blocks[0].Text != "隐藏" || watch.reply.message.Blocks[0].FinishedAt != part.DeltaAt || len(reset.Blocks) != 0 {
 		t.Fatal("reasoning or retry alias")
 	}
-	apply(contracts.Event{Kind: contracts.EventConnectionDisconnected})
-	apply(contracts.Event{Kind: contracts.EventConnectionConnected})
-	apply(part)
-	assertText("替换")
-	apply(contracts.Event{Snapshot: &contracts.Snapshot{Revision: 15}, Revision: 15})
-	assertText("首段")
+}
+
+func TestWatchWaitsForRecoverySnapshotBeforeReplayingText(t *testing.T) {
+	const id = "chat"
+	start := contracts.Snapshot{
+		Revision: 8,
+		Messages: map[string][]contracts.Message{id: {{SessionID: id, TurnID: "old", ID: "old-text", Role: "assistant", Streaming: true, Blocks: []contracts.Block{{Kind: "text", Text: "前"}}}}},
+		Runs:     []contracts.Run{{ID: "old", SessionID: id, Status: contracts.RunStatusRunning}},
+	}
+	var watch watchProjection
+	accept := func(e contracts.Event, wantRefresh bool) {
+		t.Helper()
+		if changed, err := watch.apply(id, e); err != nil || changed != wantRefresh {
+			t.Fatalf("event %v: refresh=%v, want %v, error=%v", e.Kind, changed, wantRefresh, err)
+		}
+	}
+	accept(contracts.Event{Snapshot: &start, Revision: 8}, true)
+	accept(contracts.Event{Kind: contracts.EventConnectionDisconnected}, true)
+	accept(contracts.Event{Kind: contracts.EventConnectionConnected}, false)
+	accept(contracts.Event{Kind: contracts.EventMessageChanged, SessionID: id, RunID: "old", Revision: 9}, false)
+	part := contracts.Event{Kind: contracts.EventMessageDelta, SessionID: id, RunID: "old", MessageID: "old-text", Revision: 10, BlockKind: "text", Text: "前"}
+	accept(part, false)
+	if !watch.offline || contracts.MessageText(watch.snapshot().Messages[id][0]) != "前" {
+		t.Fatal("incomplete replay duplicated a delta or enabled controls for the old run")
+	}
+	recovered := contracts.CloneSnapshot(start)
+	recovered.Revision = 14
+	recovered.Runs[0].ID = "new"
+	msg := &recovered.Messages[id][0]
+	msg.TurnID, msg.ID, msg.Blocks[0].Text = "new", "new-text", "新"
+	accept(contracts.Event{Snapshot: &recovered, Revision: 14}, true)
+	accept(part, false)
+	if watch.offline || contracts.ActiveRunID(watch.snapshot(), id) != "new" || contracts.MessageText(watch.snapshot().Messages[id][0]) != "新" {
+		t.Fatal("recovery did not expose exactly the new run's body and controls")
+	}
+}
+
+func TestWatchSkipsUnrelatedMessageFrames(t *testing.T) {
+	const id = "chat"
+	var watch watchProjection
+	message := contracts.Message{SessionID: "other", TurnID: "run", ID: "m", Role: "assistant", Streaming: true}
+	changed := contracts.Event{Kind: contracts.EventMessageChanged, SessionID: "other", RunID: "run", Message: &message, Revision: 9}
+	part := contracts.Event{Kind: contracts.EventMessageDelta, SessionID: "other", RunID: "run", MessageID: "m", Revision: 10, BlockKind: "text", Text: "乙"}
+	for _, scope := range []string{id, ""} {
+		for _, e := range []contracts.Event{changed, part} {
+			if refresh, err := watch.apply(scope, e); err != nil || refresh {
+				t.Errorf("scope %q, event %v: refresh=%v, error=%v", scope, e.Kind, refresh, err)
+			}
+		}
+	}
+	message.SessionID, changed.SessionID, part.SessionID = id, id, id
+	for _, e := range []contracts.Event{changed, part} {
+		if refresh, err := watch.apply(id, e); err != nil || !refresh {
+			t.Fatalf("selected message %v did not request refresh: %v", e.Kind, err)
+		}
+	}
+	if refresh, err := watch.apply(id, part); err != nil || refresh {
+		t.Fatal("duplicate delta refreshed the transcript")
+	}
+}
+
+func TestWatchTracksMessageDomainAcrossSessions(t *testing.T) {
+	const id = "chat"
+	base := contracts.Snapshot{
+		Revision: 15,
+		Messages: map[string][]contracts.Message{id: {{SessionID: id, TurnID: "run", ID: "m", Role: "assistant", Streaming: true, Blocks: []contracts.Block{{Kind: "text", Text: "首段"}}}}},
+		Runs:     []contracts.Run{{ID: "run", SessionID: id, Status: contracts.RunStatusRunning}},
+	}
+	watch := watchProjection{base: base}
+	apply := func(e contracts.Event, want string) {
+		t.Helper()
+		if _, err := watch.apply(id, e); err != nil {
+			t.Fatal(err)
+		}
+		if got := contracts.MessageText(watch.snapshot().Messages[id][0]); got != want {
+			t.Fatalf("after r%d got %q, want %q", e.Revision, got, want)
+		}
+	}
+	part := contracts.Event{Kind: contracts.EventMessageDelta, SessionID: id, RunID: "run", MessageID: "m", Revision: 17, BlockKind: "text", Text: "续"}
+	apply(part, "首段续")
+	// B 的队列消息也能替换 A 的消息域。该域已经含有 A 的增量，只追加尚未覆盖的部分。
+	next := contracts.CloneSnapshot(base)
+	next.Revision = 18
+	next.Messages[id][0].Blocks[0].Text = "首段续"
+	update := projection.SelectSections(next, []contracts.Domain{contracts.DomainMessages}, []string{id})
+	apply(contracts.Event{Update: update, SessionID: "other", Revision: 18}, "首段续")
+	apply(part, "首段续")
+	part.Revision, part.Text = 19, "尾"
+	apply(part, "首段续尾")
+	if contracts.MessageText(update.State.Messages[id][0]) != "首段续" || contracts.MessageText(base.Messages[id][0]) != "首段" {
+		t.Fatal("rendering modified a borrowed snapshot")
+	}
 }

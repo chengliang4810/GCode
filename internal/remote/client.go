@@ -470,7 +470,8 @@ func (c *Client) storeSnapshot(snapshot contracts.Snapshot, start string, revisi
 // normal: a reconnect replays frames the mirror already holds, and the patch
 // contract is idempotent. Any other failure is returned so the caller can report
 // it instead of passing a frame that left the mirror wrong.
-func (c *Client) adoptFrame(ctx context.Context, stream *clientEventStream, event contracts.Event) error {
+func (c *Client) adoptFrame(ctx context.Context, stream *clientEventStream, frame *contracts.Event, viewIDs []string) error {
+	event := *frame
 	// Subscribers own the delivered event. Copy only incoming collections;
 	// FoldEvent can still retain unchanged sections without copying them.
 	if event.Snapshot != nil {
@@ -491,9 +492,14 @@ func (c *Client) adoptFrame(ctx context.Context, stream *clientEventStream, even
 		// Never inherit collections or a patch baseline from a prior listener.
 		base = contracts.Snapshot{}
 	}
-	next, _, err := projection.FoldEvent(base, event)
+	next, applied, err := projection.FoldEvent(base, event)
 	if err != nil {
 		return err
+	}
+	if applied && len(viewIDs) != 0 && event.Update != nil && event.Replaces(contracts.DomainMessages) {
+		if patch, ok := event.Update.(interface{ AffectedDomains() []contracts.Domain }); ok {
+			frame.Update = projection.SelectSections(next, patch.AffectedDomains(), viewIDs)
+		}
 	}
 	stream.start, c.epoch, c.local = stream.epoch, stream.epoch, next
 	if event.Snapshot != nil || event.Update != nil {
@@ -652,9 +658,22 @@ func (c *Client) streamContext(ctx context.Context) (context.Context, context.Ca
 }
 
 func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan contracts.Event, error) {
+	return c.subscribe(ctx, false, sessionIDs)
+}
+
+// SubscribeViews 将包含会话正文的整域补丁交付为独立的已解码投影，避免再次解析长历史。
+func (c *Client) SubscribeViews(ctx context.Context, sessionIDs ...string) (<-chan contracts.Event, error) {
+	return c.subscribe(ctx, true, sessionIDs)
+}
+
+func (c *Client) subscribe(ctx context.Context, asView bool, sessionIDs []string) (<-chan contracts.Event, error) {
 	path, err := scopedPath("/v1/events", sessionIDs...)
 	if err != nil {
 		return nil, err
+	}
+	var viewIDs []string
+	if asView {
+		viewIDs = slices.Clone(sessionIDs)
 	}
 	streamCtx, cancel := c.streamContext(ctx)
 	body, err := c.openEventStream(streamCtx, path, eventCursor{}, eventReadTimeout)
@@ -700,7 +719,7 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 					snapshot := contracts.CloneSnapshot(held)
 					c.localMu.Unlock()
 					event.Snapshot = &snapshot
-				} else if err := c.adoptFrame(streamCtx, body, event); errors.Is(err, errSupersededHost) {
+				} else if err := c.adoptFrame(streamCtx, body, &event, viewIDs); errors.Is(err, errSupersededHost) {
 					last = eventCursor{}
 					break
 				} else if err != nil {

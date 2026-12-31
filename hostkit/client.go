@@ -325,15 +325,26 @@ func (c *Client) watchState(id string, work, alerts bool) int64 {
 		if id != "" {
 			scope = []string{id}
 		}
-		events, err := c.client.Subscribe(ctx, scope...)
+		fail := func(err error) {
+			data, _ := json.Marshal(view{Error: err.Error()})
+			publish(string(data))
+		}
+		events, err := c.client.SubscribeViews(ctx, scope...)
 		if err != nil {
-			b, _ := json.Marshal(view{Error: err.Error()})
-			publish(string(b))
+			fail(err)
 			return
 		}
-		offline := false
+		var state watchProjection
+		accept := func(e contracts.Event) (bool, error) {
+			if e.Kind == contracts.EventCommandApplied {
+				c.observeReceipt(e)
+			}
+			if e.Kind == contracts.EventError && e.Error != "" {
+				return false, errors.New(e.Error)
+			}
+			return state.apply(id, e)
+		}
 		var batch, tick <-chan time.Time
-		var reply liveReply
 		for {
 			select {
 			case <-ctx.Done():
@@ -342,25 +353,12 @@ func (c *Client) watchState(id string, work, alerts bool) int64 {
 				if !ok {
 					return
 				}
-				if e.Kind == contracts.EventCommandApplied {
-					c.observeReceipt(e)
-					if e.OK == nil || *e.OK {
-						continue
-					}
-				}
-				if e.Kind == contracts.EventError && e.Error != "" {
-					data, _ := json.Marshal(view{Error: e.Error})
-					publish(string(data))
+				changed, err := accept(e)
+				if err != nil {
+					fail(err)
 					return
 				}
-				if e.Kind == contracts.EventConnectionDisconnected {
-					offline = true
-				}
-				if e.Kind == contracts.EventConnectionConnected {
-					offline = false
-				}
-				reply.apply(id, e, c.client.LocalSnapshot)
-				if batch == nil {
+				if changed && batch == nil {
 					batch = time.After(33 * time.Millisecond)
 				}
 				continue
@@ -369,7 +367,18 @@ func (c *Client) watchState(id string, work, alerts bool) int64 {
 				tick = nil
 			}
 			batch = nil
-			value, liveDuration := project(reply.merge(c.client.LocalSnapshot()), id, c.client.DeviceScope(), offline, work)
+			// 只处理刷新时已到达的事件，避免连续输出延迟下一帧。
+			for range len(events) {
+				if ctx.Err() != nil {
+					return
+				}
+				if _, err := accept(<-events); err != nil {
+					fail(err)
+					return
+				}
+			}
+
+			value, liveDuration := project(state.snapshot(), id, c.client.DeviceScope(), state.offline, work)
 			publish(value)
 			if !liveDuration {
 				tick = nil

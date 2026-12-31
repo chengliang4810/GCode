@@ -1,35 +1,57 @@
 package hostkit
 
 import (
+	"slices"
+
 	"gcode/internal/contracts"
+	"gcode/internal/projection"
 	"gcode/internal/streamtext"
 )
 
-// 远程镜像只折叠快照和补丁。当前订阅在两次消息域更新之间还会收到助手消息和增量。
+// 远程镜像可能已经收到后续帧。只在当前订阅的消费位置上叠加正文，避免把增量追加两次。
+type watchProjection struct {
+	base    contracts.Snapshot
+	reply   liveReply
+	offline bool
+}
+
+func (p *watchProjection) apply(id string, e contracts.Event) (bool, error) {
+	if e.Kind == contracts.EventConnectionDisconnected {
+		p.offline = true
+		return true, nil
+	}
+	// 重放缺少消息替换与域补丁。回执由调用方处理，续接快照到达后再开放操作。
+	if p.offline && e.Snapshot == nil {
+		return false, nil
+	}
+	if e.Snapshot != nil || e.Update != nil {
+		next, changed, err := projection.FoldEvent(p.base, e)
+		if err != nil || !changed {
+			return false, err
+		}
+		p.base = next
+		p.offline = false
+		if e.Replaces(contracts.DomainMessages) && !e.MessagesUnchanged {
+			p.reply = liveReply{revision: next.Revision}
+		}
+		return true, nil
+	}
+	if id == "" {
+		return false, nil
+	}
+	previous := p.reply.revision
+	p.reply.apply(id, e, &p.base)
+	return p.reply.revision != previous, nil
+}
+
 type liveReply struct {
 	revision        uint64
 	message         contracts.Message
 	text, reasoning streamtext.Buffer
 }
 
-func (r *liveReply) apply(id string, e contracts.Event, snapshot func() contracts.Snapshot) {
-	if id == "" {
-		return
-	}
-	if e.Snapshot != nil && !e.MessagesUnchanged {
-		*r = liveReply{revision: e.Snapshot.Revision}
-		// 中途订阅时以随事件到达的首段为准，镜像可能已经折叠了后续的其他域。
-		r.load(id, *e.Snapshot)
-		return
-	}
-	if e.Revision <= r.revision {
-		return
-	}
-	if e.Update != nil && e.Replaces(contracts.DomainMessages) {
-		*r = liveReply{revision: e.Revision}
-		return
-	}
-	if e.SessionID != id || e.RunID == "" {
+func (r *liveReply) apply(id string, e contracts.Event, base *contracts.Snapshot) {
+	if e.Revision <= r.revision || e.SessionID != id || e.RunID == "" {
 		return
 	}
 	switch e.Kind {
@@ -43,7 +65,7 @@ func (r *liveReply) apply(id string, e contracts.Event, snapshot func() contract
 			return
 		}
 		if r.message.ID == "" {
-			r.load(id, snapshot())
+			r.load(id, *base)
 		}
 		if r.message.ID != e.MessageID || r.message.TurnID != e.RunID || !r.message.Streaming {
 			return
@@ -73,8 +95,9 @@ func (r *liveReply) load(id string, s contracts.Snapshot) {
 	}
 }
 
-func (r *liveReply) merge(s contracts.Snapshot) contracts.Snapshot {
-	m := r.message
+func (p *watchProjection) snapshot() contracts.Snapshot {
+	s := p.base
+	m := p.reply.message
 	if m.ID == "" {
 		return s
 	}
@@ -83,6 +106,8 @@ func (r *liveReply) merge(s contracts.Snapshot) contracts.Snapshot {
 	if !ok || contracts.ActiveRunID(s, id) != m.TurnID {
 		return s
 	}
+	messages = slices.Clone(messages)
+	s.Messages = map[string][]contracts.Message{id: messages}
 	for i := len(messages) - 1; i >= 0; i-- {
 		if messages[i].ID == m.ID {
 			messages[i] = m
