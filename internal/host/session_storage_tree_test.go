@@ -146,6 +146,8 @@ func TestSessionTreeForkSelectsExactAssistantWithToolAfterRestart(t *testing.T) 
 				case 2:
 					goalResponse(w, model.Chat, tc.final, nil, true)
 				case 3:
+					goalResponse(w, model.Chat, first+tc.final, nil, true)
+				case 4:
 					next <- body.Messages
 					goalResponse(w, model.Chat, "continued", nil, true)
 				default:
@@ -169,6 +171,10 @@ func TestSessionTreeForkSelectsExactAssistantWithToolAfterRestart(t *testing.T) 
 				t.Fatal(err)
 			}
 			parent := waitIdle(t, core).Sessions[0]
+			if err := core.SendMessage(ctx, contracts.SendMessage{SessionID: parent.ID, Text: "later turn"}); err != nil {
+				t.Fatal(err)
+			}
+			waitIdle(t, core, parent.ID)
 			if err := core.ForkSession(ctx, contracts.ForkSession{Action: contracts.ForkBranch, SessionID: parent.ID, RequestID: "whole-branch"}); err != nil {
 				t.Fatal(err)
 			}
@@ -182,22 +188,24 @@ func TestSessionTreeForkSelectsExactAssistantWithToolAfterRestart(t *testing.T) 
 			}
 			core = openStorageTestCore(t, home)
 			view, err := core.SessionTree(ctx, child.ID)
-			if err != nil || len(view.Nodes) != 3 || view.Nodes[1].Text != first || view.Nodes[2].Text != tc.final {
+			if err != nil || len(view.Nodes) != 4 || view.Nodes[1].Text != first+tc.final ||
+				view.Nodes[2].Text != "later turn" || view.Nodes[3].Text != view.Nodes[1].Text || view.Nodes[3].ID == view.Nodes[1].ID {
 				t.Fatalf("unexpected fork nodes: %+v, %v", view.Nodes, err)
 			}
 			selected := view.Nodes[1].ID
 			if err := core.SwitchSessionNode(ctx, child.ID, selected); err != nil {
 				t.Fatal(err)
 			}
-			requireHistoryNode(t, core, child.ID, selected, 3)
+			requireHistoryNode(t, core, child.ID, selected, 4)
 			disk, err := core.journal.Read(child, core.journal.Records[child.ID])
 			if err != nil || len(disk.Messages) != 2 || disk.Messages[1].ID != selected {
 				t.Fatalf("wrong display path: %v", err)
 			}
 			for name, rows := range map[string][]model.Message{"history": disk.History, "context": disk.Context} {
-				if len(rows) != 3 || rows[1].ReplyID != selected || rows[1].Text != first || len(rows[1].Calls) != 1 || rows[1].Calls[0].ID != "inspect" ||
-					rows[2].CallID != "inspect" || !strings.Contains(rows[2].Text, "tool-evidence") {
-					t.Errorf("%s should end at the selected tool result, got %d entries", name, len(rows))
+				if len(rows) != 4 || rows[1].ReplyID != selected || rows[1].Text != first || len(rows[1].Calls) != 1 || rows[1].Calls[0].ID != "inspect" ||
+					rows[2].CallID != "inspect" || !strings.Contains(rows[2].Text, "tool-evidence") ||
+					rows[3].ReplyID != selected || rows[3].Text != tc.final {
+					t.Errorf("%s should end at the selected reply's final model round, got %d entries", name, len(rows))
 				}
 			}
 			if err := core.SendMessage(ctx, contracts.SendMessage{SessionID: child.ID, Text: "continue from here"}); err != nil {
@@ -207,21 +215,26 @@ func TestSessionTreeForkSelectsExactAssistantWithToolAfterRestart(t *testing.T) 
 			select {
 			case rows := <-next:
 				var assistants, tools int
+				want := []string{first, tc.final}
 				for _, m := range rows {
 					switch m.Role {
+					case "user":
+						if bytes.Contains(m.Content, []byte("later turn")) {
+							t.Error("continued past the selected node")
+						}
 					case "assistant":
-						assistants++
-						if !bytes.Contains(m.Content, []byte(first)) {
+						if assistants >= len(want) || !bytes.Contains(m.Content, []byte(want[assistants])) {
 							t.Errorf("unexpected assistant content: %s", m.Content)
 						}
+						assistants++
 					case "tool":
 						tools++
-						if m.CallID != "inspect" || !bytes.Contains(m.Content, []byte("tool-evidence")) {
+						if assistants != 1 || m.CallID != "inspect" || !bytes.Contains(m.Content, []byte("tool-evidence")) {
 							t.Error("tool result lost its call or contents")
 						}
 					}
 				}
-				if assistants != 1 || tools != 1 {
+				if assistants != len(want) || tools != 1 {
 					t.Fatalf("next request got %d assistants and %d tools", assistants, tools)
 				}
 			default:

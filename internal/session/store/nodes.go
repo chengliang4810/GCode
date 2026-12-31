@@ -64,8 +64,8 @@ func (e *Repository) SelectNode(session contracts.Session, record, nodeID string
 	return disk, revision, nil
 }
 
-// A fork can publish several replies in one commit. Only a reply and its
-// own tool results form a single selectable execution boundary.
+// A fork can publish several replies at once, and one displayed reply can
+// span multiple consecutive model rounds with their own tool results.
 func historyBoundary(history []model.Message, node contracts.Message) int {
 	for i, m := range history {
 		if node.Role == "user" && m.UserInput && slices.Contains(m.InputIDs, node.ID) {
@@ -74,12 +74,16 @@ func historyBoundary(history []model.Message, node contracts.Message) int {
 		if node.Role != "assistant" || m.Role != "assistant" || m.ReplyID != node.ID {
 			continue
 		}
-		end := i + 1
-		for end < len(history) && history[end].Role == "tool" {
-			if !slices.ContainsFunc(m.Calls, func(call model.Call) bool { return call.ID == history[end].CallID }) {
-				break
-			}
+		end := i
+		for end < len(history) && history[end].Role == "assistant" && history[end].ReplyID == node.ID {
+			calls := history[end].Calls
 			end++
+			for end < len(history) && history[end].Role == "tool" {
+				if !slices.ContainsFunc(calls, func(call model.Call) bool { return call.ID == history[end].CallID }) {
+					return end
+				}
+				end++
+			}
 		}
 		return end
 	}
