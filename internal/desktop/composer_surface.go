@@ -85,7 +85,6 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 	radius := func() float32 { return design.ComposerRadius(hero()) }
 	composer := ui.Column().Key("native-composer").Style(s.Width(s.Fill), s.NoShrink(true), s.Radius(radius))
 	preedit := ui.NewSignal(prompt.preedit)
-	controlSize := ui.NewSignal(ui.Size{})
 	// Element.Size reports the previous frame. A pane knows its width before
 	// layout, so it can wrap the draft in the same drag frame.
 	surfaceWidth := p.width
@@ -121,28 +120,24 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 		}
 	})
 	type measurementInput struct {
-		tick, version       uint64
-		composition         string
-		width, controlWidth float32
-		hero                bool
-		handoff             composerHandoff
+		tick, version uint64
+		composition   string
+		width         float32
+		hero          bool
+		handoff       composerHandoff
 	}
 	ui.Watch(func() measurementInput {
 		return measurementInput{
 			tick: clock.Get(), version: prompt.doc.Version(), composition: preedit.Get(),
-			width: surfaceWidth(), controlWidth: controlSize.Get().Width,
-			hero: hero(), handoff: handoff(),
+			width: surfaceWidth(),
+			hero:  hero(), handoff: handoff(),
 		}
 	}, func(input, _ measurementInput) {
 		width := input.width
 		if width <= 0 {
 			width = contracts.DefaultTranscriptWidth
 		}
-		controlWidth := input.controlWidth
-		if controlWidth <= 0 && !p.editing {
-			controlWidth = min(width*.45, 300)
-		}
-		controlWidth = min(controlWidth, width*.45)
+		controlWidth := composerControlReserveWidth(width, p.editing)
 		display := prompt.displayText()
 		spans := promptMeasureSpans(prompt, display)
 		textWidth := c.ShapeRichText(spans, shaping, 0).Width
@@ -357,21 +352,12 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			controls := ui.Row().Key("controls").Style(s.Position(s.Absolute),
 				s.Right(func() float32 { return metrics.Get().inset + 28 + 8 }),
 				s.Bottom(func() float32 { return metrics.Get().actionBottom }),
-				s.Width(func() float32 { return min(composerControlRailWidth(), metrics.Get().width*.45) }),
-				s.Height(controlHeight), s.MinWidth(0), s.Gap(4), s.Align(s.Center), s.Justify(s.End))
-			ui.Watch(controls.Size().Get, func(sz, _ ui.Size) { controlSize.Set(sz) })
+				s.Height(controlHeight), s.MinWidth(0), s.MaxWidth(func() float32 { return metrics.Get().width * .45 }), s.Gap(4), s.Align(s.Center))
 			controls.Children(func() {
 				if !p.editing {
-					tokens := design.ComposerTrigger()
-					ui.Box().Style(s.Width(tokens.ModelSlotWidth), s.MinWidth(0), s.Shrink(1)).Children(func() {
-						p.controls.modelTrigger().Style(s.Width(s.Fill), s.MaxWidth(s.Fill))
-					})
-					ui.Box().Style(s.Width(tokens.ReasoningSlotWidth), s.MinWidth(0), s.Shrink(1)).Children(func() {
-						p.controls.reasoningTrigger()
-					})
-					ui.Box().Style(s.Width(tokens.DictationSlotWidth), s.MinWidth(0), s.Shrink(1)).Children(func() {
-						a.dictationButton(p, prompt)
-					})
+					p.controls.modelTrigger()
+					p.controls.reasoningTrigger()
+					a.dictationButton(p, prompt)
 				}
 			})
 			type actionState struct {

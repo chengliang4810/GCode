@@ -125,13 +125,15 @@ func composerControlHeight() float32 {
 	return designsystem.ComposerTriggerHeight()
 }
 
-// composerControlRailWidth reserves every compact action slot, including
-// controls that are temporarily unavailable in the active session. The rail
-// must stay measured at one width because that width also determines the
-// editor's single-line capacity.
-func composerControlRailWidth() float32 {
-	tokens := design.ComposerTrigger()
-	return tokens.ModelSlotWidth + tokens.ReasoningSlotWidth + tokens.DictationSlotWidth + 8
+// composerControlReserveWidth is used only by the editor's wrap calculation.
+// The visible action row keeps its content width and right anchor. Its reserve
+// must remain independent from the selected model label so session changes do
+// not feed a new width back into the editor.
+func composerControlReserveWidth(width float32, editing bool) float32 {
+	if editing || width <= 0 {
+		return 0
+	}
+	return min(width*.45, 300)
 }
 
 func (a *composerController) normalizeReasoning() {

@@ -138,7 +138,6 @@ type ComposerTriggerTokens struct {
 	ModelMaxWidth, ReasoningMaxWidth, ModelGap, ReasoningGap float32
 	ModelShrink, ReasoningShrink                             float32
 	ModelFontWeight                                          int
-	ModelSlotWidth, ReasoningSlotWidth, DictationSlotWidth   float32
 }
 
 func ComposerTrigger() ComposerTriggerTokens {
@@ -147,9 +146,6 @@ func ComposerTrigger() ComposerTriggerTokens {
 		ModelMaxWidth: 248, ReasoningMaxWidth: 100,
 		ModelGap: 6, ReasoningGap: 4, ModelShrink: 1, ReasoningShrink: 0,
 		ModelFontWeight: 500,
-		// These slots keep the compact action rail stable when a session changes
-		// its model, reasoning availability, or Windows dictation state.
-		ModelSlotWidth: 248, ReasoningSlotWidth: 100, DictationSlotWidth: 28,
 	}
 }
 
