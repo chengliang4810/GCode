@@ -19,6 +19,7 @@ import (
 
 func TestBackgroundShellNotificationLinksReadableOutput(t *testing.T) {
 	const tail = "FULL-RESULT-END"
+	report := strings.Repeat("a", 3000) + tail
 	var calls atomic.Int32
 	gate := make(chan struct{})
 	release := sync.OnceFunc(func() { close(gate) })
@@ -26,7 +27,7 @@ func TestBackgroundShellNotificationLinksReadableOutput(t *testing.T) {
 	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-gate:
-			_, _ = w.Write([]byte(strings.Repeat("a", 3000) + tail))
+			_, _ = w.Write([]byte(report))
 		case <-r.Context().Done():
 		}
 	}))
@@ -36,8 +37,12 @@ func TestBackgroundShellNotificationLinksReadableOutput(t *testing.T) {
 		history := fmt.Sprint(body["messages"])
 		switch calls.Add(1) {
 		case 1:
-			subagentWireCall(w, model.Chat, "shell", fmt.Sprintf(`{"command":"curl -fsS %s","run_in_background":true}`, service.URL))
+			args := fmt.Sprintf(`{"command":"curl -fsS %s","description":"Fetch the full report","run_in_background":true}`, service.URL)
+			subagentWireCall(w, model.Chat, "shell", args)
 		case 2:
+			if !strings.Contains(history, "Running in background: task_") {
+				t.Error("shell did not return a background task ID")
+			}
 			subagentText(w, model.Chat, "Started")
 		case 3:
 			_, rest, found := strings.Cut(history, "Full output saved. Use read only if needed: ")
@@ -48,13 +53,16 @@ func TestBackgroundShellNotificationLinksReadableOutput(t *testing.T) {
 				subagentText(w, model.Chat, "No output")
 				return
 			}
-			if data, err := os.ReadFile(path); err != nil || !strings.HasSuffix(string(data), tail) {
-				t.Errorf("incomplete stored result: %v", err)
+			if !strings.Contains(history, report[:2048]) || strings.Contains(history, report[:2049]) {
+				t.Error("expected a 2048-character output preview")
+			}
+			if data, err := os.ReadFile(path); err != nil || string(data) != report {
+				t.Errorf("saved report differs: got %d bytes, want %d, err=%v", len(data), len(report), err)
 			}
 			raw, _ := json.Marshal(map[string]string{"path": path})
 			subagentWireCall(w, model.Chat, "read", string(raw))
 		case 4:
-			if !strings.Contains(history, tail) {
+			if !strings.Contains(history, report) {
 				t.Error("read could not access the full command output")
 			}
 			subagentText(w, model.Chat, "Done")
@@ -65,10 +73,22 @@ func TestBackgroundShellNotificationLinksReadableOutput(t *testing.T) {
 	}))
 	sendGoal(t, core, "Run report")
 	initial := waitSubagentState(t, core, runsFinished)
+	sid := initial.Runs[0].SessionID
+	started, err := core.Snapshot(t.Context(), sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(started.BackgroundTasks) != 1 || started.BackgroundTasks[0].Status != "running" {
+		t.Fatalf("expected one running background command, got %d tasks", len(started.BackgroundTasks))
+	}
 	release()
 	state := waitSubagentState(t, core, func(s contracts.Snapshot) bool {
 		return len(s.Runs) == 2 && runsFinished(s)
-	}, initial.Runs[0].SessionID)
+	}, sid)
+	if len(state.BackgroundTasks) != 1 || state.BackgroundTasks[0].ID != started.BackgroundTasks[0].ID ||
+		state.BackgroundTasks[0].Status != "completed" || state.BackgroundTasks[0].ExitCode != 0 {
+		t.Fatal("the original background command did not complete successfully")
+	}
 	if len(state.Queue) != 0 || calls.Load() != 4 {
 		t.Fatalf("unexpected notification delivery: %d calls and %d queued", calls.Load(), len(state.Queue))
 	}

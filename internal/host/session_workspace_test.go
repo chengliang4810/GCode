@@ -63,12 +63,16 @@ func TestRemovedWorktreeReturnsOnNextTask(t *testing.T) {
 			}
 			verify.Store(false)
 			verifyShell.Store(true)
-			subagentWireCall(w, model.Chat, "write", `{"path":"returned.txt","content":"main workspace"}`)
+			goalResponse(w, model.Chat, "", &model.Call{
+				ID: "write-returned", Name: "write", Arguments: `{"path":"returned.txt","content":"main workspace"}`,
+			}, false)
 			return
 		}
 		if verifyShell.Swap(false) {
-			command := `{"command":"cp returned.txt shell-workspace.txt"}`
-			subagentWireCall(w, model.Chat, "shell", command)
+			goalResponse(w, model.Chat, "", &model.Call{
+				ID: "copy-returned", Name: "shell",
+				Arguments: `{"command":"cp returned.txt shell-workspace.txt","description":"Copy the restored workspace file"}`,
+			}, false)
 			return
 		}
 		goalResponse(w, model.Chat, "Done", nil, true)
@@ -183,8 +187,21 @@ func TestRemovedWorktreeReturnsOnNextTask(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(original.CWD, ".git")); !os.IsNotExist(err) {
 		t.Fatal("removed Git metadata was recreated")
 	}
-	if len(after.Messages[original.ID]) < 4 {
+	messages := after.Messages[original.ID]
+	if len(messages) < 4 {
 		t.Fatal("historical conversation was lost")
+	}
+	var tools []string
+	for _, block := range messages[len(messages)-1].Blocks {
+		if tool := block.Tool; tool != nil {
+			if tool.IsError || tool.Status != "completed" {
+				t.Errorf("%s did not complete: %s", tool.Name, tool.Status)
+			}
+			tools = append(tools, tool.Name)
+		}
+	}
+	if len(tools) != 2 || tools[0] != "write" || tools[1] != "shell" {
+		t.Fatalf("restored workspace tools = %v, want [write shell]", tools)
 	}
 }
 

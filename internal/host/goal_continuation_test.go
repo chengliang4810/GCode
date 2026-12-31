@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
 )
@@ -50,7 +51,10 @@ func TestGoalShellStartupFailureDiffersFromCommandExit(t *testing.T) {
 				n := calls.Add(1)
 				switch n {
 				case 1, 3, 5:
-					goalResponse(w, model.Chat, "", &model.Call{ID: fmt.Sprintf("cmd-%d", n), Name: "shell", Arguments: `{"command":"exit 7"}`}, true)
+					goalResponse(w, model.Chat, "", &model.Call{
+						ID: fmt.Sprintf("cmd-%d", n), Name: "shell",
+						Arguments: `{"command":"exit 7","description":"Check exit code 7"}`,
+					}, true)
 				case 2, 4, 6:
 					goalResponse(w, model.Chat, "Reported the result.", nil, true)
 				case 7:
@@ -62,9 +66,13 @@ func TestGoalShellStartupFailureDiffersFromCommandExit(t *testing.T) {
 				}
 			}))
 			if unavailable {
-				t.Setenv("PATH", t.TempDir())
+				empty := t.TempDir()
+				t.Setenv("PATH", empty)
 				if runtime.GOOS == "windows" {
-					t.Setenv("LOCALAPPDATA", "")
+					t.Setenv("GCODE_GIT_BASH_PATH", "")
+					for _, key := range []string{"ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA", "SystemRoot"} {
+						t.Setenv(key, empty)
+					}
 				}
 			}
 			sendGoal(t, core, "/goal Collect three exit codes")
@@ -73,8 +81,26 @@ func TestGoalShellStartupFailureDiffersFromCommandExit(t *testing.T) {
 			state = waitSubagentState(t, core, runsFinished, id)
 			goal := state.Sessions[0].Goal
 			expected, count := contracts.GoalComplete, int32(8)
+			wantError := "exit status 7"
 			if unavailable {
 				expected, count = contracts.GoalBlocked, 6
+				wantError = agent.ErrShellUnavailable.Error() + ": " + core.shellRuntime().Name
+			}
+			attempts := 0
+			for _, message := range state.Messages[id] {
+				for _, block := range message.Blocks {
+					tool := block.Tool
+					if tool == nil || tool.Name != "shell" {
+						continue
+					}
+					attempts++
+					if !tool.IsError || tool.Status != "failed" || tool.Output != wantError {
+						t.Errorf("shell attempt %d: status=%s output=%q, want %q", attempts, tool.Status, tool.Output, wantError)
+					}
+				}
+			}
+			if attempts != 3 {
+				t.Errorf("got %d shell attempts, want 3", attempts)
 			}
 			if calls.Load() != count || goal.Status != expected {
 				t.Fatalf("after %d requests: %+v", calls.Load(), goal)
