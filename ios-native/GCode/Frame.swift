@@ -278,7 +278,13 @@ struct WorkAgent: Decodable, Identifiable {
     func supports(role: String?) -> Bool { role != "engineer" || !ReadOnly }
 }
 
+struct MessagePicture: Decodable {
+    let Ref: String
+    let Width, Height: Int
+}
+
 struct Message: Decodable, Identifiable {
+    let Picture: MessagePicture?
     let AttachmentNames: [String]?
     let VisualRef: String?
     let VisualHeight: Int?
@@ -290,6 +296,12 @@ struct Message: Decodable, Identifiable {
     let ID, Role, Text: String
     let Detail: String?
     var id: String { self.ID }
+
+    var imagePreview: MessagePicture? {
+        guard Role == "attachment", let Picture, !Picture.Ref.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              Picture.Width > 0, Picture.Height > 0 else { return nil }
+        return Picture
+    }
 
     func canSaveQueuedText(_ draft: String) -> Bool {
         AttachmentNames?.isEmpty == false || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

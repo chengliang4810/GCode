@@ -2,6 +2,26 @@ import Foundation
 import XCTest
 
 final class ChatTests: XCTestCase {
+    func testOnlyAttachmentPicturesOfferPreview() throws {
+        let raw = #"""
+        {"SessionID":"s","Offline":false,"Error":"","CanControl":false,
+         "Messages":[
+          {"ID":"a","Role":"attachment","Text":"截图.png","Picture":{"Ref":"resource://managed/home/image","Width":784,"Height":1696}},
+          {"ID":"b","Role":"attachment","Text":"文件.png"},
+          {"ID":"c","Role":"attachment","Text":"未知","Picture":{"Ref":"missing-size","Width":1,"Height":0}},
+          {"ID":"d","Role":"attachment","Text":"空","Picture":{"Ref":"","Width":1,"Height":1}},
+          {"ID":"e","Role":"html-render","Text":"页面","Picture":{"Ref":"page","Width":10,"Height":10}}]}
+        """#
+        let frame = try JSONDecoder().decode(Frame.self, from: Data(raw.utf8))
+        let messages = try XCTUnwrap(frame.Messages)
+        let pictures = messages.compactMap(\.imagePreview)
+        XCTAssertEqual(pictures.count, 1)
+        XCTAssertEqual(pictures.first?.Ref, "resource://managed/home/image")
+        XCTAssertEqual(pictures.first?.Width, 784)
+        XCTAssertEqual(pictures.first?.Height, 1696)
+        XCTAssertEqual(messages[1].Text, "文件.png")
+    }
+
     func testReadingPositionBelongsToOneSessionOnOneComputer() throws {
         let raw = #"""
         {"SessionID":"same","CanControl":true,"Offline":false,"Error":"",

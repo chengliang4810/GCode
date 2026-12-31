@@ -532,6 +532,7 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
         } else Box(Modifier.weight(1f).fillMaxWidth().then(swipe)) {
             if (messages.isEmpty()) return@Box
             val list = rememberTranscriptState(screen, id, messages)
+            val preview = rememberPicturePreview(host, id, messages)
             LazyColumn(
                 Modifier.fillMaxSize().touchRipple().sendRipple(ripple), state = list,
                 reverseLayout = true, verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap, Alignment.Top),
@@ -559,7 +560,7 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
                             }
                         } else {
                             val anchor = screen.reading[id]?.takeIf { it.rowID == msg.getString("ID") }
-                            MessageContent(host, msg, anchor?.height ?: 0)
+                            MessageContent(host, msg, preview, anchor?.height ?: 0)
                         }
                     }
                 }

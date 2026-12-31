@@ -270,7 +270,7 @@ internal fun ColumnScope.Workspace(host: Client, snapshot: JSONObject, session: 
                     }
                 }
             }
-            picture?.let{ImageViewer(it,::back)}
+            picture?.let { ImageViewer(it, target.substringAfterLast('/'), ::back) }
             content?.let { text ->
                 val html = target.substringAfterLast('.').lowercase() in setOf("html", "htm")
                 var preview by remember(target) { mutableStateOf(false) }
@@ -324,8 +324,9 @@ private fun History(host:Client,id:String){
             next=page.optString("Next")
         }catch(e:Exception){error=e.message.orEmpty()}finally{loading=false}
     }
+    val preview = rememberPicturePreview(host, id, rows)
     LazyColumn(verticalArrangement=Arrangement.spacedBy(12.dp)){
-        items(rows){ MessageContent(host, it) }
+        items(rows){ MessageContent(host, it, preview, 0) }
         item {
             when {
                 loading -> CircularProgressIndicator()

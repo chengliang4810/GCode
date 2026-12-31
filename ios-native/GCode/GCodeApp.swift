@@ -605,6 +605,7 @@ struct Chat: View {
     @State private var switchingProject: String?
     @State private var reviewing: PreparedSend<HostkitSubmission>?
     @State private var editingQueue: Message?
+    @State private var picture: PictureSelection?
     private var answering: AnswerPath.Page? { host.answers.sheet(in: tab, for: id) }
     private var projection: Frame? { answering?.parent ?? host.frame }
 
@@ -652,7 +653,7 @@ struct Chat: View {
                                 }
                                 .frame(maxWidth: .infinity, alignment: .trailing)
                         } else {
-                            MessageContent(client: client, item: item).textSelection(.enabled)
+                            MessageContent(client: client, item: item, preview: { picture = $0 }).textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
@@ -661,6 +662,7 @@ struct Chat: View {
                 .padding(Theme.Spacing.gutter).readableColumn()
             }
             .defaultScrollAnchor(.bottom)
+            .picturePreview($picture, client: client, session: id, rows: rows)
             .scrollPosition(id: Binding<String?>(
                 get: { input.readingTarget(in: rows) },
                 set: { row in

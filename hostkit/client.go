@@ -144,11 +144,10 @@ type item struct {
 	Glyph, Status, Caption, Duration string `json:",omitempty"`
 	Expanded, File                   bool   `json:",omitempty"`
 
-	ID, Role, Text                    string
-	Detail                            string   `json:",omitempty"`
-	AttachmentNames                   []string `json:",omitempty"`
-	AttachmentRef, AttachmentMIME     string   `json:",omitempty"`
-	AttachmentWidth, AttachmentHeight int      `json:",omitempty"`
+	ID, Role, Text  string
+	Detail          string             `json:",omitempty"`
+	AttachmentNames []string           `json:",omitempty"`
+	Picture         *attachmentPicture `json:",omitempty"`
 }
 type questionPrompt struct {
 	*contracts.Question
@@ -467,10 +466,7 @@ func (v *view) appendMessages(messages []contracts.Message, compact, autoExpand 
 				case b.Attachment != nil:
 					out.Role = "attachment"
 					out.Text = b.Attachment.Name
-					out.AttachmentRef = b.Attachment.AssetRef
-					out.AttachmentMIME = b.Attachment.MIME
-					out.AttachmentWidth = b.Attachment.Width
-					out.AttachmentHeight = b.Attachment.Height
+					out.Picture = pictureOf(b.Attachment)
 				case b.Subagent != nil:
 					out.Role = "agent"
 					out.Text = b.Subagent.Name + " " + b.Subagent.Status

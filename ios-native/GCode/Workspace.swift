@@ -199,17 +199,22 @@ struct MessageHistory: View {
     let client: HostkitClient
     let session: String
     @State private var rows = [Message]()
+    @State private var picture: PictureSelection?
     @State private var cursor = ""
     @State private var next = ""
     @State private var failure = ""
     @State private var loading = true
     var body: some View {
         List {
-            ForEach(rows) { message in MessageContent(client: client, item: message).textSelection(.enabled) }
+            ForEach(rows) { message in
+                MessageContent(client: client, item: message, preview: { picture = $0 }).textSelection(.enabled)
+            }
             if loading { ProgressView() }
             else if !failure.isEmpty { Text(failure) }
             else if !next.isEmpty { Button("下一页") { cursor = next } }
-        }.navigationTitle("历史消息").task(id: cursor) {
+        }
+        .picturePreview($picture, client: client, session: session, rows: rows)
+        .navigationTitle("历史消息").task(id: cursor) {
             loading = true
             defer { loading = false }
             let c = client, id = session, after = cursor
@@ -528,6 +533,7 @@ struct QueueEditor: View {
 struct MessageContent: View {
     let client: HostkitClient
     let item: Message
+    let preview: (PictureSelection) -> Void
     @Environment(\.computerBrowser) private var browser
     var body: some View {
         switch item.Role {
@@ -537,11 +543,12 @@ struct MessageContent: View {
             }
         case "activity":
             ActivityDisclosure(automaticallyExpanded: item.Expanded == true) {
-                ForEach(item.Activity ?? []) { step in MessageContent(client: client, item: step) }
+                ForEach(item.Activity ?? []) { step in MessageContent(client: client, item: step, preview: preview) }
             } label: { Text(verbatim: item.Text) }
         case "user": LinkedText(item.Text)
         case "reasoning": Label(item.Text, systemImage: "brain").foregroundStyle(.secondary)
-        case "attachment": Label(item.Text, systemImage: "paperclip")
+        case "attachment":
+            MessageAttachment(item: item, preview: preview)
         case "tool", "tool-error", "agent":
             let title = Label([item.Text, item.Caption ?? ""].filter { !$0.isEmpty }.joined(separator: " "), systemImage: item.toolSymbol)
                 .font(.subheadline).foregroundStyle(item.Role == "tool-error" ? Color.red : .secondary)
