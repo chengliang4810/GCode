@@ -367,7 +367,8 @@ struct QueueCard: View {
     let item: Message
     let queue: [Message]
     let canManage, live: Bool
-    private struct EditFailure {
+    private struct EditFailure: Identifiable {
+        let id = UUID()
         let reason: String
         let latest: String?
     }
@@ -389,7 +390,7 @@ struct QueueCard: View {
             catch {
                 if editing {
                     let current = host.frame?.Messages?.first { $0.Role == "queue" && $0.id == item.id }?.Text
-                    let latest = current.flatMap { $0.utf8.elementsEqual(expectedText.utf8) ? nil : $0 }
+                    let latest: String? = current.flatMap { $0.utf8.elementsEqual(expectedText.utf8) ? nil : $0 }
                     editFailure = EditFailure(reason: error.localizedDescription, latest: latest)
                 } else { host.problem = error.localizedDescription }
             }
@@ -443,6 +444,10 @@ struct QueueCard: View {
         .confirmationDialog("移除排队消息？", isPresented: $removing) {
             Button("移除", role: .destructive) { run { try client.removeQueued(session, id_: key) } }
         }
+        .onChange(of: editing && !item.Text.utf8.elementsEqual(expectedText.utf8)) { _, changed in
+            guard changed, let failure = editFailure, failure.latest == nil else { return }
+            editFailure = EditFailure(reason: failure.reason, latest: item.Text)
+        }
         .sheet(isPresented: $editing) {
             NavigationStack {
                 VStack(alignment: .leading) {
@@ -463,21 +468,15 @@ struct QueueCard: View {
                     }
                 }
             }.disabled(pending).interactiveDismissDisabled(pending)
-            .alert("未能保存排队消息", isPresented: Binding(
-                get: { editFailure != nil }, set: { if !$0 { editFailure = nil } }
-            ), presenting: editFailure) { failure in
-                if let shown = failure.latest {
-                    Button("取消", role: .cancel) {}
-                    Button("基于此版本继续") { expectedText = shown }
-                } else {
-                    Button("好", role: .cancel) {}
+            .alert(item: $editFailure) { failure in
+                let title = Text("未能保存排队消息")
+                guard let shown = failure.latest else {
+                    return Alert(title: title, message: Text(verbatim: failure.reason), dismissButton: .cancel(Text("好")))
                 }
-            } message: { failure in
-                if let shown = failure.latest {
-                    Text(verbatim: failure.reason + "\n\n当前正文\n" + (shown.isEmpty ? "（空）" : shown))
-                } else {
-                    Text(verbatim: failure.reason)
-                }
+                let message = failure.reason + "\n\n当前正文\n" + (shown.isEmpty ? "（空）" : shown)
+                return Alert(title: title, message: Text(verbatim: message),
+                             primaryButton: .default(Text("基于此版本继续")) { expectedText = shown },
+                             secondaryButton: .cancel(Text("取消")))
             }
         }
     }

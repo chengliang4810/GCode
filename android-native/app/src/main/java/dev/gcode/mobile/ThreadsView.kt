@@ -241,6 +241,11 @@ internal class QueueEdit(original: String) {
         notice = Notice(reason, current.takeIf { it != expected })
     }
 
+    fun onProjection(current: String) {
+        val pending = notice ?: return
+        if (pending.latest == null && current != expected) notice = Notice(pending.message, current)
+    }
+
     fun dismiss() {
         notice = null
     }
@@ -323,6 +328,7 @@ internal fun QueueCard(
         MessageAttachments(files, user = false)
     }
     editing?.let { edit ->
+        LaunchedEffect(edit, text) { edit.onProjection(text) }
         EditorSheet("编辑排队消息", busy, ready, edit.draft.isNotBlank() || files.isNotEmpty(),
             cancel = { editing = null }, save = {
                 val expected = edit.expected
