@@ -26,3 +26,14 @@ func WorkspaceCard(key string, tokens design.Tokens, surface string) ui.Element 
 		p.Border(r, tokens.Border, design.WorkspaceShellBorder, design.WorkspaceShellRadius)
 	})
 }
+
+// WidthGrip uses the same geometry and hover feedback as a vertical workspace divider.
+func WidthGrip(key, label string, tokens design.Tokens) ui.Element {
+	return ui.Box().Key(key).Label(label).Role(ui.RoleSplitter).Focusable().Style(
+		s.Width(design.WorkspaceHandleHit), s.Height(design.WorkspaceHandleLength), s.Cursor(s.CursorResizeEW),
+		s.Align(s.Center), s.Justify(s.Center),
+		s.Opacity(0), s.Hover(s.Opacity(1)), s.Focused(s.Opacity(1)), s.Pressed(s.Opacity(1)),
+	).Children(func() {
+		ui.Box().PassThrough(true).Style(s.Width(design.WorkspaceHandleWidth), s.Height(s.Fill), s.Radius(design.WorkspaceHandleWidth/2), s.Background(tokens.Accent))
+	})
+}
