@@ -19,7 +19,9 @@ func TestAutoCompactPreservesLatestInputAndRetriesOverflowOnce(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/%s", protocol, mode), func(t *testing.T) {
 				var attempts, summaries atomic.Int32
 				var first atomic.Value
+				checkHeader := sessionHeaderCheck(t, protocol)
 				core, _ := goalTestCore(t, protocol, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					checkHeader(r)
 					body := subagentRequest(t, r)
 					data, _ := json.Marshal(body)
 					raw := string(data)

@@ -10,6 +10,28 @@ import (
 	"testing"
 )
 
+const cacheMessagesCompletion = "data: " + `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}` + "\n\ndata: " + `{"type":"message_delta","delta":{"stop_reason":"end_turn"}}` + "\n\ndata: " + `{"type":"message_stop"}` + "\n\n"
+
+func TestCacheSessionHeaderOmittedWithoutSharedPrefix(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Session-Id") != "" {
+			t.Error("unrelated request used conversation routing")
+		}
+		fmt.Fprint(w, cacheMessagesCompletion)
+	}))
+	defer server.Close()
+	p := Provider{ID: "p", Name: "p", Protocol: Messages, BaseURL: server.URL, Models: []Model{{ID: "m"}}}
+	gw, err := newTestClient().Bind(p, p.Models[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, req := range []Request{{System: "title"}, {System: "excerpt", CacheRoot: "private", BoundedSummary: true}} {
+		if _, err := gw.Stream(t.Context(), req, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestCacheHintRejectionIsLearnedOnlyForTheBoundTarget(t *testing.T) {
 	for _, tc := range []struct {
 		protocol                    Protocol
@@ -17,19 +39,21 @@ func TestCacheHintRejectionIsLearnedOnlyForTheBoundTarget(t *testing.T) {
 	}{
 		{Messages, "cache_control",
 			`{"error":{"type":"invalid_request_error","message":"messages.1.content.0.cache_control: Extra inputs are not permitted"}}`,
-			"data: " + `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}` + "\n\ndata: " + `{"type":"message_delta","delta":{"stop_reason":"end_turn"}}` + "\n\ndata: " + `{"type":"message_stop"}` + "\n\n"},
+			cacheMessagesCompletion},
 		{Responses, "prompt_cache_key",
 			`{"type":"response.failed","response":{"error":{"code":"unsupported_parameter","param":"prompt_cache_key"}}}`,
 			"data: " + `{"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}]}}` + "\n\n"},
 	} {
 		t.Run(string(tc.protocol), func(t *testing.T) {
 			bodies := make(chan string, 20)
+			headers := make(chan string, 20)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				raw, err := io.ReadAll(r.Body)
 				if err != nil {
 					t.Error(err)
 					return
 				}
+				headers <- r.Header.Get("X-Session-Id")
 				bodies <- string(raw)
 				if len(bodies) == 1 {
 					if tc.protocol == Messages {
@@ -75,8 +99,16 @@ func TestCacheHintRejectionIsLearnedOnlyForTheBoundTarget(t *testing.T) {
 			}
 			var firstPlain string
 			var firstKey string
+			var sessionID string
 			for i, expectHint := range []bool{true, false, false, true, true} {
 				raw := <-bodies
+				id := <-headers
+				if i == 0 {
+					sessionID = id
+				}
+				if tc.protocol == Messages && (len(id) != 36 || strings.Contains(id, input.CacheRoot) || (id == sessionID) != (i < 3)) {
+					t.Errorf("attempt %d did not preserve session routing across retries or isolate targets", i)
+				}
 				if !strings.Contains(raw, "business-data") || !strings.Contains(raw, "9007199254740993") || !strings.Contains(raw, `"temperature":0.25`) || strings.Contains(raw, input.CacheRoot) {
 					t.Fatalf("request %d changed business data or exposed the session key", i)
 				}

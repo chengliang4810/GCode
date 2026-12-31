@@ -1,6 +1,7 @@
 package model
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,14 @@ import (
 )
 
 type messagesAdapter struct{}
+
+// A target-scoped UUIDv8 keeps routing stable without exposing the local root.
+func messagesSessionID(scope, root string) string {
+	id := sha256.Sum256([]byte("gcode/messages-session\x00" + scope + "\x00" + root))
+	id[6] = id[6]&0x0f | 0x80
+	id[8] = id[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:16])
+}
 
 func (messagesAdapter) path() string { return "/messages" }
 func (messagesAdapter) headers(header http.Header, key string) {

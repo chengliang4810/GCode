@@ -323,7 +323,7 @@ type Usage struct {
 }
 
 type Request struct {
-	// CacheRoot is host-only. Responses derives an opaque, target-specific routing key.
+	// Responses and Messages derive opaque, target-specific routing IDs from this local root.
 	CacheRoot string `json:"-"`
 	System    string
 	Sections  []SystemSection

@@ -35,12 +35,37 @@ func checkCompactionPrefix(t *testing.T, protocol model.Protocol, before, after 
 	}
 }
 
+func sessionHeaderCheck(t *testing.T, protocol model.Protocol) func(*http.Request) {
+	var mu sync.Mutex
+	var first string
+	return func(r *http.Request) {
+		t.Helper()
+		id := r.Header.Get("X-Session-Id")
+		if protocol != model.Messages {
+			if id != "" {
+				t.Error("unexpected Messages session header")
+			}
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if first == "" {
+			first = id
+		}
+		if len(id) != 36 || id != first {
+			t.Error("missing or changed Messages session header")
+		}
+	}
+}
+
 func TestCacheStableToolOutputAndManualSummaryAcrossProtocols(t *testing.T) {
 	for _, protocol := range []model.Protocol{model.Chat, model.Responses, model.Messages} {
 		t.Run(string(protocol), func(t *testing.T) {
 			var mu sync.Mutex
 			var bodies []map[string]any
+			checkHeader := sessionHeaderCheck(t, protocol)
 			core, workspace := goalTestCore(t, protocol, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				checkHeader(r)
 				body := subagentRequest(t, r)
 				mu.Lock()
 				bodies = append(bodies, body)
@@ -114,15 +139,27 @@ func TestCacheStableToolOutputAndManualSummaryAcrossProtocols(t *testing.T) {
 }
 
 func TestCacheRootSurvivesNestedForksAndRestart(t *testing.T) {
+	for _, protocol := range []model.Protocol{model.Responses, model.Messages} {
+		t.Run(string(protocol), func(t *testing.T) {
+			checkCacheRootRestart(t, protocol)
+		})
+	}
+}
+
+func checkCacheRootRestart(t *testing.T, protocol model.Protocol) {
+	t.Helper()
 	var mu sync.Mutex
 	var keys []string
-	core, _ := goalTestCore(t, model.Responses, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	core, _ := goalTestCore(t, protocol, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body := subagentRequest(t, r)
 		key, _ := body["prompt_cache_key"].(string)
+		if protocol == model.Messages {
+			key = r.Header.Get("X-Session-Id")
+		}
 		mu.Lock()
 		keys = append(keys, key)
 		mu.Unlock()
-		goalResponse(w, model.Responses, "Done.", nil, true)
+		goalResponse(w, protocol, "Done.", nil, true)
 	}))
 	sendGoal(t, core, "Original conversation")
 	original := waitSubagentState(t, core, runsFinished).Sessions[0]
@@ -163,26 +200,38 @@ func TestCacheRootSurvivesNestedForksAndRestart(t *testing.T) {
 }
 
 func TestCacheRootSharedWithSubagentOnSameProvider(t *testing.T) {
+	for _, protocol := range []model.Protocol{model.Responses, model.Messages} {
+		t.Run(string(protocol), func(t *testing.T) {
+			checkSubagentCacheRoot(t, protocol)
+		})
+	}
+}
+
+func checkSubagentCacheRoot(t *testing.T, protocol model.Protocol) {
+	t.Helper()
 	var mu sync.Mutex
 	var keys []string
-	core, _ := goalTestCore(t, model.Responses, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	core, _ := goalTestCore(t, protocol, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body := subagentRequest(t, r)
 		key, _ := body["prompt_cache_key"].(string)
+		if protocol == model.Messages {
+			key = r.Header.Get("X-Session-Id")
+		}
 		mu.Lock()
 		keys = append(keys, key)
 		step := len(keys)
 		mu.Unlock()
 		switch step {
 		case 1:
-			goalResponse(w, model.Responses, "", &model.Call{ID: "delegate", Name: "subagent", Arguments: `{"agent":"Explore","task":"Check the project."}`}, true)
+			goalResponse(w, protocol, "", &model.Call{ID: "delegate", Name: "subagent", Arguments: `{"agent":"Explore","task":"Check the project."}`}, true)
 		case 2:
-			goalResponse(w, model.Responses, "Child result.", nil, true)
+			goalResponse(w, protocol, "Child result.", nil, true)
 		default:
-			input, _ := json.Marshal(body["input"])
+			input, _ := json.Marshal(body)
 			if !strings.Contains(string(input), "Child result.") {
 				t.Error("parent did not receive child result")
 			}
-			goalResponse(w, model.Responses, "Parent done.", nil, true)
+			goalResponse(w, protocol, "Parent done.", nil, true)
 		}
 	}))
 	sendGoal(t, core, "Delegate the check")

@@ -352,6 +352,9 @@ func (g *Gateway) streamAttempt(ctx context.Context, input Request, emit func(De
 	req.Header.Set("Accept", "text/event-stream")
 	req.Header.Set("User-Agent", appinfo.UserAgent)
 	g.adapter.headers(req.Header, g.provider.APIKey)
+	if g.provider.Protocol == Messages && input.CacheRoot != "" && !input.BoundedSummary {
+		req.Header.Set("X-Session-Id", messagesSessionID(g.target.scope, input.CacheRoot))
+	}
 	var capture *wireCapture
 	if g.Recorder != nil && g.Recorder.AllowModelCapture() {
 		capture, err = g.startWireCapture(requestID, attempt, body, input)
