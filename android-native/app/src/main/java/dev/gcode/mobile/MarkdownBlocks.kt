@@ -20,9 +20,12 @@ data class MarkdownBlock(val id: Int, val text: String, val kind: MdKind) {
     val isCode: Boolean get() = kind is MdKind.Code
 }
 
-internal class MarkdownLayout(private val source: String) {
-    private val blocks = MarkdownSplitter.split(source)
-
+internal class MarkdownLayout(
+    private val source: String,
+    val blocks: List<MarkdownBlock>,
+    val stableLength: Int,
+    val stableCount: Int,
+) {
     fun visibleIn(text: String): List<MarkdownBlock>? =
         blocks.takeIf { source === text || text.startsWith(source) }
 }
@@ -236,41 +239,25 @@ object MarkdownSplitter {
         return blocks
     }
 
-    /**
-     * Incremental streaming split: caches the finalized prefix of top-level
-     * blocks (leaving the last 2 blocks unfrozen so list continuations and
-     * open fences stay exact) and only re-splits the small tail when a new
-     * delta appends to the same reply without footnotes or reference links.
-     */
-    private class StreamState(
-        val prefix: String,
-        val safeBlocks: List<MarkdownBlock>,
-    )
-
-    @Volatile
-    private var lastStream: StreamState? = null
-
-    fun splitStreaming(raw: String): List<MarkdownBlock> {
+    // 后文的脚注或引用定义可以改写前面的块。列表续行和未闭合的围栏留在尾部重新解析。
+    internal fun layout(raw: String, previous: MarkdownLayout?): MarkdownLayout {
         if (raw.length < 512 || '\r' in raw || "[^" in raw || "]:" in raw) {
-            lastStream = null
-            return split(raw)
+            return MarkdownLayout(raw, split(raw), 0, 0)
         }
-        val prev = lastStream?.takeIf { raw.startsWith(it.prefix) }
-        val start = prev?.prefix?.length ?: 0
-        val frozen = prev?.safeBlocks.orEmpty()
+        val prior = previous?.takeIf { it.stableLength > 0 && it.visibleIn(raw) != null }
+        val start = prior?.stableLength ?: 0
+        val kept = prior?.stableCount ?: 0
         val cuts = ArrayDeque<Pair<Int, Int>>()
         val tail = split(raw.substring(start)) { end, count ->
             cuts.addLast(end to count)
             if (cuts.size > 3) cuts.removeFirst()
         }
-        val blocks = if (frozen.isEmpty()) tail else frozen + tail.map { it.copy(id = it.id + frozen.size) }
-        if (cuts.size == 3) {
-            val (end, count) = cuts.first()
-            lastStream = StreamState(raw.substring(0, start + end), blocks.take(frozen.size + count))
-        } else {
-            lastStream = prev
+        val blocks = if (prior == null || kept == 0) tail else buildList(kept + tail.size) {
+            addAll(prior.blocks.subList(0, kept))
+            for (block in tail) add(block.copy(id = size))
         }
-        return blocks
+        val (end, count) = if (cuts.size == 3) cuts.first() else 0 to 0
+        return MarkdownLayout(raw, blocks, start + end, kept + count)
     }
 }
 

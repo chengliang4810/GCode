@@ -42,7 +42,8 @@ fun MarkdownMessage(source: String, loadingHeightPx: Int = 0) {
     val latest by rememberUpdatedState(source)
     val layout by produceState<MarkdownLayout?>(null) {
         snapshotFlow { latest }.collect { text ->
-            value = withContext(Dispatchers.Default) { MarkdownLayout(text) }
+            val previous = value
+            value = withContext(Dispatchers.Default) { MarkdownSplitter.layout(text, previous) }
         }
     }
     val blocks = layout?.visibleIn(source)

@@ -10,7 +10,7 @@ import org.junit.Test
 class MarkdownBlocksTest {
     @Test fun streamingOnlyRetainsAnAlreadyRenderedPrefix() {
         val original = "## 工作区\n\n<details><summary>文件清单</summary>\n\n**甲**\n\n</details>\n\n正在扫描。"
-        val layout = MarkdownLayout(original)
+        val layout = MarkdownSplitter.layout(original, null)
         val initial = requireNotNull(layout.visibleIn(original))
         assertEquals("文件清单", (initial[1].kind as MdKind.Details).label)
         assertSame(initial, layout.visibleIn(original + "新内容"))
@@ -18,10 +18,26 @@ class MarkdownBlocksTest {
         assertNull(layout.visibleIn(original.replace("甲", "乙")))
         assertNull(layout.visibleIn(""))
         val next = original + "文件。"
-        val updated = requireNotNull(MarkdownLayout(next).visibleIn(next))
+        val updated = MarkdownSplitter.layout(next, layout).blocks
         assertEquals(initial[1], updated[1])
         assertEquals("正在扫描。文件。", updated.last().text)
         assertEquals("详情", (MarkdownSplitter.split("<details>内容</details>").single().kind as MdKind.Details).label)
+    }
+
+    @Test fun onlyAnAppendCanReuseFinalBlocks() {
+        val prefix = "前言".repeat(260) + "\n\n- 第一项\n\n"
+        val source = prefix + "后续\n\n末尾\n\n更新\n"
+        val original = MarkdownSplitter.layout(source, null)
+        val next = MarkdownSplitter.layout(source + "正文", original)
+        assertSame(original.blocks.first(), next.blocks.first())
+        assertEquals(MarkdownSplitter.split(source + "正文"), next.blocks)
+        for (text in listOf(
+            prefix + "  补充说明\n\n末尾\n\n后续\n",
+            source.dropLast(4), source + "\n[^a]: 脚注", source + "\n[标题]: /doc",
+            source.replace("\n", "\r\n"), "其他消息", "",
+        )) {
+            assertEquals(MarkdownSplitter.split(text), MarkdownSplitter.layout(text, original).blocks)
+        }
     }
 
     @Test fun taskMarkersAreDistinctFromOrdinaryListItemsAndBodyText() {
@@ -60,10 +76,12 @@ class MarkdownBlocksTest {
                 marker + other, "$marker $c", "$marker suffix", "    $marker", "乙")
             var source = marker + "text"
             val body = mutableListOf<String>()
+            var layout = MarkdownSplitter.layout(source, null)
             for (line in lines) {
                 body.add(line)
                 source += "\n$line"
-                val streamed = MarkdownSplitter.splitStreaming(source).single()
+                layout = MarkdownSplitter.layout(source, layout)
+                val streamed = layout.blocks.single()
                 assertTrue(streamed.isCode)
                 assertEquals(body.joinToString("\n"), streamed.text)
             }
@@ -72,7 +90,7 @@ class MarkdownBlocksTest {
                 val only = MarkdownSplitter.split(complete).single()
                 assertTrue(only.isCode)
                 assertEquals(lines.joinToString("\n"), only.text)
-                assertEquals(listOf(only), MarkdownSplitter.splitStreaming(complete))
+                assertEquals(listOf(only), MarkdownSplitter.layout(complete, layout).blocks)
                 val crlf = MarkdownSplitter.split("$complete\n结束".replace("\n", "\r\n"))
                 assertEquals(listOf(only, MarkdownBlock(1, "结束", MdKind.Prose)), crlf)
             }
@@ -93,8 +111,10 @@ class MarkdownBlocksTest {
             val prefix = "p".repeat(520) + "\n\n前文\n\n段落\n\n"
             val body = "甲\n" + m.dropLast(1) + "\n\n一\n\n二\n\n三\n\n四\n\n乙"
             val open = prefix + m + "\n" + body
+            var layout = MarkdownSplitter.layout(prefix, null)
             for (suffix in listOf("", "\n尾", "\n尾\n$m", "\n尾\n$m\n正文")) {
-                val stream = MarkdownSplitter.splitStreaming(open + suffix)
+                layout = MarkdownSplitter.layout(open + suffix, layout)
+                val stream = layout.blocks
                 assertEquals(MarkdownSplitter.split(open + suffix), stream)
                 assertEquals(body + if (suffix.isEmpty()) "" else "\n尾", stream.single { it.isCode }.text)
             }
