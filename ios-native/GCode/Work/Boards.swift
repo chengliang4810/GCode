@@ -23,6 +23,7 @@ private extension BoardColumn {
 struct BoardsPage: View {
     let frame: Frame
     let active: Bool
+    @EnvironmentObject private var host: Connection
     @State private var creating = false
 
     var body: some View {
@@ -44,7 +45,7 @@ struct BoardsPage: View {
             }
         }
         .overlay {
-            if (frame.Projects ?? []).isEmpty && (frame.Boards ?? []).isEmpty {
+            if host.canEditWork && (frame.Projects ?? []).isEmpty && (frame.Boards ?? []).isEmpty {
                 ContentUnavailableView("请先在电脑上添加项目", systemImage: "folder")
             } else if (frame.Boards ?? []).isEmpty {
                 ContentUnavailableView("暂无看板", systemImage: "rectangle.split.3x1")
@@ -52,7 +53,7 @@ struct BoardsPage: View {
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                if active {
+                if active && host.canEditWork {
                     Button { creating = true } label: { Label("新建看板", systemImage: "plus") }
                         .disabled((frame.Projects ?? []).isEmpty)
                 }
@@ -60,6 +61,9 @@ struct BoardsPage: View {
         }
         .sheet(isPresented: $creating) {
             BoardEditor(frame: frame, board: nil)
+        }
+        .onChange(of: frame.CanControl) { _, allowed in
+            if !allowed { creating = false }
         }
     }
 }
@@ -88,7 +92,7 @@ struct BoardPage: View {
                 let cards = (board.cards ?? []).filter { $0.column == column }
                 Section {
                     if cards.isEmpty {
-                        if column == .todo {
+                        if column == .todo && host.canEditWork {
                             Button("添加任务卡") { adding = true }
                         } else {
                             Text("暂无任务").foregroundStyle(.secondary)
@@ -99,7 +103,7 @@ struct BoardPage: View {
                             CardRow(card: card)
                         }
                         .contextMenu {
-                            if let index = cards.firstIndex(where: { $0.id == card.id }) {
+                            if host.canEditWork, let index = cards.firstIndex(where: { $0.id == card.id }) {
                                 if index > 0 { Button("上移") { reorder(card, index - 1) } }
                                 if index + 1 < cards.count { Button("下移") { reorder(card, index + 1) } }
                             }
@@ -112,16 +116,25 @@ struct BoardPage: View {
         }
         .navigationTitle(board.name)
         .toolbar {
-            Menu {
-                Button("编辑看板") { editing = true }
-                Button("删除看板", role: .destructive) { deleting = true }.disabled(board.running > 0)
-            } label: { Label("看板设置", systemImage: "ellipsis.circle") }
-            Button { adding = true } label: { Label("添加任务卡", systemImage: "plus") }
+            if host.canEditWork {
+                Menu {
+                    Button("编辑看板") { editing = true }
+                    Button("删除看板", role: .destructive) { deleting = true }.disabled(board.running > 0)
+                } label: { Label("看板设置", systemImage: "ellipsis.circle") }
+                Button { adding = true } label: { Label("添加任务卡", systemImage: "plus") }
+            }
         }
         .sheet(isPresented: $editing) { BoardEditor(frame: frame, board: board) }
         .sheet(isPresented: $adding) { CardEditor(frame: frame, board: board, card: nil) }
         .confirmDeletion("删除「\(board.name)」及其所有任务卡？", isPresented: $deleting, message: "已有对话会保留。") {
             submit.run(.board(EditBoard(action: .deleteBoard, boardId: board.id)), on: host) { dismiss() }
+        }
+        .onChange(of: frame.CanControl) { _, allowed in
+            if !allowed {
+                editing = false
+                adding = false
+                deleting = false
+            }
         }
         .workStatus(submit)
     }
@@ -170,11 +183,11 @@ struct CardPage: View {
                     Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.Status.failed)
                         .textSelection(.enabled)
                 }
-                WorkConversation(sessionId: card.sessionId, title: card.needsYou == true ? "打开对话并回复" : "打开对话")
+                WorkConversation(sessionId: card.sessionId, title: host.canEditWork && card.needsYou == true ? "打开对话并回复" : "打开对话")
             } header: { Label(card.column.title, systemImage: card.column.symbol) }
             WorkReport(title: "执行结果", text: card.result)
             WorkReport(title: "验收反馈", text: card.feedback)
-            actions
+            if host.canEditWork { actions }
             if let history = card.history, !history.isEmpty {
                 Section("任务记录") {
                     ForEach(history.indices.reversed(), id: \.self) { index in
@@ -191,7 +204,7 @@ struct CardPage: View {
         }
         .navigationTitle("任务卡")
         .toolbar {
-            if card.column != .doing {
+            if host.canEditWork && card.column != .doing {
                 Menu {
                     Button("编辑任务卡") { editing = true }
                     Button("删除任务卡", role: .destructive) { deleting = true }
@@ -203,6 +216,13 @@ struct CardPage: View {
         .confirmDeletion("删除任务卡「\(card.title)」？", isPresented: $deleting, message: "已有对话会保留。") {
             submit.run(.board(EditBoard(action: .deleteCard, boardId: board.id, cardId: card.id)), on: host) {
                 dismiss()
+            }
+        }
+        .onChange(of: frame.CanControl) { _, allowed in
+            if !allowed {
+                editing = false
+                rejecting = false
+                deleting = false
             }
         }
         .workStatus(submit)

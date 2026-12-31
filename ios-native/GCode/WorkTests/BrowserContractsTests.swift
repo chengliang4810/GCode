@@ -9,7 +9,7 @@ final class BrowserContractsTests: XCTestCase {
 
     func testLiveToolIsScopedToWorkingSessionAndLatestTurn() throws {
         let raw = #"""
-        {"SessionID":"chat","Offline":false,"Error":"",
+        {"SessionID":"chat","Offline":false,"Error":"","CanControl":true,
          "Sessions":[{"ID":"chat","Title":"","Project":"","Status":"working","Pinned":false,"Archived":false}],
          "Messages":[{"ID":"u","Role":"user","Text":"打开页面"},
          {"ID":"a","Role":"activity","Text":"","Browser":true,"Activity":[

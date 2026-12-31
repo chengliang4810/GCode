@@ -16,6 +16,42 @@ enum MobileSubscription: Equatable {
     case session(String), work, memory, alerts
 }
 
+struct AnswerPath {
+    struct Page: Identifiable {
+        let tab: MobileTab
+        let parent: Frame
+        let id: String
+    }
+
+    private var pages: [Page] = []
+
+    func sheet(in tab: MobileTab, for parent: String) -> Page? {
+        pages.first { $0.tab == tab && $0.parent.SessionID == parent }
+    }
+
+    func subscription(in tab: MobileTab, over base: MobileSubscription) -> MobileSubscription {
+        guard let first = pages.first, first.tab == tab, base == .session(first.parent.SessionID),
+              let child = pages.last else { return base }
+        return .session(child.id)
+    }
+
+    mutating func open(_ child: String, in tab: MobileTab, from parent: Frame) {
+        let id = parent.SessionID
+        guard !parent.Offline, parent.Error.isEmpty, !child.isEmpty, id != child,
+              parent.answerTargets(in: id).contains(where: { $0.id == child }),
+              pages.isEmpty || (pages.last?.id == id && pages.last?.tab == tab),
+              sheet(in: tab, for: child) == nil else { return }
+        pages.append(Page(tab: tab, parent: parent, id: child))
+    }
+
+    mutating func close(in tab: MobileTab, for parent: String) -> Frame? {
+        guard let index = pages.firstIndex(where: { $0.tab == tab && $0.parent.SessionID == parent }) else { return nil }
+        let frame = pages[index].parent
+        pages.removeSubrange(index...)
+        return frame
+    }
+}
+
 enum WorkRoute: Hashable {
     case board(String), card(String, String)
     case squad(String), operation(String)
@@ -25,6 +61,10 @@ enum WorkRoute: Hashable {
         if case .conversation(let id) = self { return id }
         return nil
     }
+}
+
+extension Frame {
+    var canEditWork: Bool { CanControl && !Offline && Error.isEmpty }
 }
 
 struct Board: Decodable, Identifiable {

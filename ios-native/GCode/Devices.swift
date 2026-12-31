@@ -101,12 +101,14 @@ final class Devices: NSObject, ObservableObject, UNUserNotificationCenterDelegat
             self.pendingTap = nil
             host.route = snapshot.first { DeviceNotice(host: host, alert: $0).id == pendingTap }
         }
-        for alert in fresh.sorted(by: { $0.At < $1.At }) {
+        for alert in fresh.sorted(by: HostAlert.prioritized).reversed() {
             guard !defaults.bool(forKey: "mute." + alert.Kind) else { continue }
             let notice = DeviceNotice(host: host, alert: alert)
             if !background {
                 if active == host.id, !alert.SessionID.isEmpty, host.visibleSession == alert.SessionID { continue }
-                if !defaults.bool(forKey: "mute.foreground") { banner = notice }
+                if !defaults.bool(forKey: "mute.foreground"), alert.Pending || banner?.alert.Pending != true {
+                    banner = notice
+                }
             } else if defaults.bool(forKey: "notify.background") {
                 let content = UNMutableNotificationContent()
                 content.title = notice.title
@@ -157,11 +159,6 @@ struct DeviceRoot: View {
                     .accessibilityHidden(!active)
             }
         }
-        .safeAreaInset(edge: .top) {
-            if let host = devices.hosts.first(where: { $0.id == devices.active }), devices.hosts.count > 1 || devices.pairing == nil {
-                DeviceBar(host: host)
-            }
-        }
         .overlay(alignment: .top) {
             if let notice = devices.banner {
                 HStack {
@@ -189,7 +186,7 @@ struct DeviceRoot: View {
     }
 }
 
-private struct DeviceBar: View {
+struct DeviceBar: View {
     @ObservedObject var host: Connection
     @EnvironmentObject private var devices: Devices
     var body: some View {
@@ -197,8 +194,8 @@ private struct DeviceBar: View {
             HStack {
                 Image(systemName: host.online ? "desktopcomputer" : "wifi.slash")
                     .accessibilityLabel(host.online ? "在线" : "离线")
-                Text(host.name).lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down")
+                Text(devices.pairing == host.id ? "添加电脑" : host.name).lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").accessibilityHidden(true)
             }.frame(minHeight: 44)
         }.accessibilityHint("切换电脑")
     }
@@ -243,9 +240,11 @@ private struct DeviceRow: View {
                     Button("移除", role: .destructive) { removing = true }
                 } label: { Label("管理", systemImage: "ellipsis.circle").labelStyle(.iconOnly) }.disabled(host.busy)
             }
-            ForEach(host.alerts.items) { alert in
-                Button { devices.open(DeviceNotice(host: host, alert: alert).id) } label: {
-                    Label(HostAlert.label(alert.Kind) + " · " + alert.Title, systemImage: alert.Pending ? "bell.badge" : "bell")
+            ForEach(host.alerts.items.filter(\.Pending)) { alert in notice(alert) }
+            let history = host.alerts.items.filter { !$0.Pending }
+            if !history.isEmpty {
+                DisclosureGroup("最近动态") {
+                    ForEach(history) { alert in notice(alert) }
                 }
             }
         }
@@ -258,5 +257,14 @@ private struct DeviceRow: View {
         .confirmationDialog("从本机移除「\(host.name)」？", isPresented: $removing, titleVisibility: .visible) {
             Button("移除", role: .destructive) { devices.remove(host) }
         }
+    }
+
+    private func notice(_ alert: HostAlert) -> some View {
+        Button { devices.open(DeviceNotice(host: host, alert: alert).id) } label: {
+            let kind = HostAlert.label(alert.Kind)
+            Label(alert.Title.isEmpty ? kind : kind + " · " + alert.Title,
+                  systemImage: alert.Pending ? "bell.badge" : "bell")
+        }
+        .accessibilityValue(alert.Pending ? "待处理" : "最近动态")
     }
 }

@@ -1,10 +1,23 @@
 import SwiftUI
 import Hostkit
 
+extension Connection {
+    var canEditWork: Bool {
+        client != nil && online && problem.isEmpty && workFrame?.canEditWork == true
+    }
+}
+
 enum WorkEdit {
     case board(EditBoard)
     case legion(EditLegion)
     case memory(EditMemory)
+
+    @MainActor func isAllowed(on host: Connection) -> Bool {
+        switch self {
+        case .board, .legion: host.canEditWork
+        case .memory: host.workFrame?.visibleMemory != nil
+        }
+    }
 
     func send(to client: HostkitClient) throws {
         func json<T: Encodable>(_ value: T) throws -> String {
@@ -104,12 +117,13 @@ private struct WorkPage: View {
     }
 
     @ViewBuilder private func conversation(_ id: String) -> some View {
-        if host.frame?.SessionID != id {
+        let frame = host.answers.sheet(in: .work, for: id)?.parent ?? host.frame
+        if frame?.SessionID != id {
             ProgressView("正在打开对话…")
-        } else if host.frame?.Sessions?.contains(where: { $0.id == id }) != true {
+        } else if frame?.Sessions?.contains(where: { $0.id == id }) != true {
             ContentUnavailableView("对话已不可用", systemImage: "bubble.left")
         } else {
-            Chat(host: host, client: client, id: id) { dismiss() }
+            Chat(host: host, client: client, tab: .work, input: host.drafts.session(id)) { dismiss() }
                 .browserLinks(client, session: id)
                 .id(id)
                 .toolbar {
@@ -132,7 +146,7 @@ final class WorkSubmit: ObservableObject {
             error = "请先重新连接宿主"
             return
         }
-        if case .memory = command, host.workFrame?.visibleMemory == nil { return }
+        guard command.isAllowed(on: host) else { return }
         busy = true
         Task {
             defer { busy = false }
@@ -190,7 +204,7 @@ struct WorkForm<Content: View>: View {
                     ToolbarItem(placement: .confirmationAction) {
                         Button(confirm) {
                             if let command { submit.run(command, on: host) { saved(); dismiss() } }
-                        }.disabled(command == nil)
+                        }.disabled(command?.isAllowed(on: host) != true)
                     }
                 }
         }

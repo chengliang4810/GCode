@@ -94,7 +94,7 @@ struct OperationPage: View {
             WorkReport(title: "审查意见", text: operation.review)
             WorkReport(title: "打回意见", text: operation.feedback)
             if operation.stage == .awaitingPlan { plan }
-            controls
+            if host.canEditWork { controls }
             if let jobs = operation.jobs, !jobs.isEmpty {
                 Section("成员报告") {
                     ForEach(jobs.reversed()) { job in
@@ -105,7 +105,7 @@ struct OperationPage: View {
             if operation.stage != .awaitingPlan { plan }
             WorkReport(title: "常驻指令", text: operation.orders)
             WorkReport(title: "验收标准", text: operation.objectives)
-            if operation.stage.active && operation.stage != .stopping {
+            if host.canEditWork && operation.stage.active && operation.stage != .stopping {
                 Button("停止行动", role: .destructive) { stopping = true }
             }
         }
@@ -115,6 +115,12 @@ struct OperationPage: View {
             Button("停止行动", role: .destructive) { run(.stop) }
             Button("取消", role: .cancel) {}
         } message: { Text("正在执行的成员任务将被停止，已产生的修改会保留。") }
+        .onChange(of: frame.CanControl) { _, allowed in
+            if !allowed {
+                reworking = false
+                stopping = false
+            }
+        }
         .workStatus(submit)
     }
 

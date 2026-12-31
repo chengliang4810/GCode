@@ -29,6 +29,7 @@ struct MarkdownMessage: View {
 }
 
 struct ProjectFiles: View {
+    @Environment(\.canControlComputer) private var canControl
     struct File: Decodable, Identifiable {
         let name, kind, path, ref: String
         enum CodingKeys: String, CodingKey { case name, kind, path, ref = "id" }
@@ -47,6 +48,7 @@ struct ProjectFiles: View {
     @State private var name = ""
     @State private var pending = false
     func change(_ operation: @escaping () throws -> Void) {
+        guard canControl, !pending else { return }
         pending = true
         Task {
             defer { pending = false }
@@ -69,7 +71,7 @@ struct ProjectFiles: View {
                     else { Preview(client: client, project: project, file: f) }
                 } label: { Label(f.name, systemImage: f.kind == "directory" ? "folder" : "doc") }
                 .contextMenu {
-                    if !f.ref.isEmpty {
+                    if canControl && !f.ref.isEmpty {
                         Button("重命名") { target = f; name = f.name; prompt = true }
                         Button("删除", role: .destructive) { target = f; removal = true }
                     }
@@ -78,10 +80,12 @@ struct ProjectFiles: View {
         }.disabled(pending).searchable(text: $search).navigationTitle(path.isEmpty ? "文件" : path)
         .toolbar {
             Menu {
-                Button("新建文件") { target = nil; folder = false; name = ""; prompt = true }
-                Button("新建目录") { target = nil; folder = true; name = ""; prompt = true }
+                if canControl {
+                    Button("新建文件") { target = nil; folder = false; name = ""; prompt = true }
+                    Button("新建目录") { target = nil; folder = true; name = ""; prompt = true }
+                }
                 Button("刷新") { retry += 1 }
-            } label: { Image(systemName: "ellipsis.circle") }.disabled(pending)
+            } label: { Image(systemName: "ellipsis.circle") }.disabled(pending).accessibilityLabel("目录操作")
         }
         .alert(target != nil ? "重命名" : (folder ? "新建目录" : "新建文件"), isPresented: $prompt) {
             TextField("名称", text: $name)
@@ -107,6 +111,7 @@ struct ProjectFiles: View {
     }
 
     struct Preview: View {
+        @Environment(\.canControlComputer) private var canControl
         let client: HostkitClient
         let project: String
         let file: File
@@ -134,7 +139,7 @@ struct ProjectFiles: View {
                     }
                 }
             }.navigationTitle(file.name).toolbar {
-                if let text, !file.ref.isEmpty {
+                if canControl, let text, !file.ref.isEmpty {
                     Button("编辑") {
                         let c = client, ref = file.ref
                         saving = true
@@ -165,7 +170,7 @@ struct ProjectFiles: View {
                         ToolbarItem(placement: .cancellationAction) { Button("取消") { editing = false } }
                         ToolbarItem(placement: .confirmationAction) {
                             Button("保存") {
-                                guard let old = text else { return }
+                                guard canControl, !saving, let old = text else { return }
                                 let value = draft, ref = file.ref, binding = document, c = client
                                 saving = true
                                 Task {
@@ -176,7 +181,7 @@ struct ProjectFiles: View {
                                         editing = false
                                     } catch { problem = error.localizedDescription }
                                 }
-                            }
+                            }.disabled(!canControl)
                         }
                     }
                 }.disabled(saving).interactiveDismissDisabled(saving || draft != text)
@@ -341,6 +346,19 @@ struct TerminalSession: View {
     }
 }
 
+struct MessageAttachments: View {
+    let item: Message
+
+    var body: some View {
+        let files = item.AttachmentNames ?? []
+        ForEach(files.indices, id: \.self) { i in
+            Label(files[i], systemImage: "paperclip")
+                .font(.subheadline).lineLimit(1).truncationMode(.middle)
+                .accessibilityLabel("附件 " + files[i])
+        }
+    }
+}
+
 struct QueueCard: View {
     @ObservedObject var host: Connection
     let client: HostkitClient
@@ -348,45 +366,60 @@ struct QueueCard: View {
     let runID, pauseID: String?
     let item: Message
     let queue: [Message]
+    let canManage, live: Bool
+    @State private var pending = false
     @State private var editing = false
     @State private var removing = false
     @State private var draft = ""
     private var key: String { String(item.id.dropFirst(6)) }
     private func run(_ work: @escaping () throws -> Void) {
+        guard canManage, live, !pending, host.client === client, host.watchedSession == session,
+              host.frame?.canCompose(session) == true,
+              host.frame?.Messages?.contains(where: { $0.Role == "queue" && $0.id == item.id }) == true else { return }
+        pending = true
         Task {
+            defer { pending = false }
             do { try await Task.detached { try work() }.value; editing = false }
             catch { host.problem = error.localizedDescription }
         }
     }
     var body: some View {
         VStack(alignment: .leading) {
-            if let pauseID, item.id == queue.first?.id {
+            if canManage, let pauseID, item.id == queue.first?.id {
                 Button { run { try client.resumeQueue(session, pauseID: pauseID) } } label: {
                     Label("恢复队列", systemImage: "pause.fill")
-                }.disabled(runID != nil)
+                }.disabled(!live || pending || runID != nil)
             }
             HStack {
-                Label("排队中", systemImage: "clock").font(.caption.weight(.medium)).foregroundStyle(Theme.Text.secondary)
-                Spacer()
-                if let runID {
-                    Button("插话") { run { try client.steerQueued(session, id_: key, runID: runID) } }
-                } else {
-                    Button("单独执行") { run { try client.runQueued(session, id_: key) } }
+                if let index = queue.firstIndex(where: { $0.id == item.id }) {
+                    Label(String(index + 1), systemImage: "clock")
+                        .font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(Theme.Text.secondary)
+                        .accessibilityLabel("排队中，第 \(index + 1) 条")
                 }
-                Menu {
-                    Button("编辑") { draft = item.Text; editing = true }
-                    if let n = queue.firstIndex(where: { $0.id == item.id }) {
-                        if n > 0 {
-                            Button("上移") { run { try client.moveQueued(session, id_: key, target: String(queue[n-1].id.dropFirst(6)), after: false) } }
-                        }
-                        if n+1 < queue.count {
-                            Button("下移") { run { try client.moveQueued(session, id_: key, target: String(queue[n+1].id.dropFirst(6)), after: true) } }
-                        }
+                Spacer()
+                if canManage {
+                    if let runID {
+                        Button("插话") { run { try client.steerQueued(session, id_: key, runID: runID) } }
+                    } else {
+                        Button("单独执行") { run { try client.runQueued(session, id_: key) } }
                     }
-                    Button("移除", role: .destructive) { removing = true }
-                } label: { Image(systemName: "ellipsis.circle") }
+                    Menu {
+                        Button("编辑") { draft = item.Text; editing = true }
+                        if let n = queue.firstIndex(where: { $0.id == item.id }) {
+                            if n > 0 {
+                                Button("上移") { run { try client.moveQueued(session, id_: key, target: String(queue[n-1].id.dropFirst(6)), after: false) } }
+                            }
+                            if n+1 < queue.count {
+                                Button("下移") { run { try client.moveQueued(session, id_: key, target: String(queue[n+1].id.dropFirst(6)), after: true) } }
+                            }
+                        }
+                        Button("移除", role: .destructive) { removing = true }
+                    } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("队列操作")
+                }
             }
-            LinkedText(item.Text)
+            .disabled(!live || pending)
+            if !item.Text.isEmpty { LinkedText(item.Text) }
+            MessageAttachments(item: item)
         }
         .padding(12)
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: Theme.Radius.chip, style: .continuous))
@@ -395,16 +428,19 @@ struct QueueCard: View {
         }
         .sheet(isPresented: $editing) {
             NavigationStack {
-                TextEditor(text: $draft).padding().navigationTitle("编辑排队消息").toolbar {
+                VStack(alignment: .leading) {
+                    MessageAttachments(item: item)
+                    TextEditor(text: $draft).accessibilityLabel("消息")
+                }.padding().navigationTitle("编辑排队消息").toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("取消") { editing = false } }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("保存") {
                             let text = draft
                             run { try client.editQueued(session, id_: key, text: text) }
-                        }.disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }.disabled(!live || !canManage || !item.canSaveQueuedText(draft))
                     }
                 }
-            }
+            }.disabled(pending).interactiveDismissDisabled(pending)
         }
     }
 }

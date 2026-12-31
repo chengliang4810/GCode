@@ -40,6 +40,25 @@ struct ComposerPressStyle: ButtonStyle {
     }
 }
 
+struct ComposerButton: View {
+    let title: String
+    let symbol: String
+    let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 30, weight: .medium))
+                .id(symbol).transition(.opacity)
+                .animation(reduced ? nil : Motion.feedback, value: symbol)
+        }
+        .buttonStyle(ComposerPressStyle())
+        .accessibilityLabel(title)
+        .help(title)
+    }
+}
+
 struct ActivityDisclosure<Content: View, Label: View>: View {
     let automaticallyExpanded: Bool
     @ViewBuilder let content: () -> Content

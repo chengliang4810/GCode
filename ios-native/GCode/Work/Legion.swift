@@ -35,6 +35,7 @@ extension LegionMember {
 struct LegionPage: View {
     let frame: Frame
     let active: Bool
+    @EnvironmentObject private var host: Connection
     @State private var creating = false
 
     var body: some View {
@@ -59,19 +60,22 @@ struct LegionPage: View {
         }
         .overlay {
             if squads.isEmpty && operations.isEmpty {
-                ContentUnavailableView((frame.Projects ?? []).isEmpty ? "请先在电脑上添加项目" : "暂无小队",
+                ContentUnavailableView(host.canEditWork && (frame.Projects ?? []).isEmpty ? "请先在电脑上添加项目" : "暂无小队",
                                        systemImage: "person.3")
             }
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                if active {
+                if active && host.canEditWork {
                     Button { creating = true } label: { Label("新建小队", systemImage: "plus") }
                         .disabled((frame.Projects ?? []).isEmpty)
                 }
             }
         }
         .sheet(isPresented: $creating) { SquadEditor(frame: frame, squad: nil) }
+        .onChange(of: frame.CanControl) { _, allowed in
+            if !allowed { creating = false }
+        }
     }
 
     @ViewBuilder private func operationsSection(_ title: String, _ operations: [LegionOperation]) -> some View {
@@ -123,11 +127,11 @@ struct SquadPage: View {
                 LabeledContent("模板", value: squad.template.title)
                 if let active {
                     OperationLink(operation: active, project: project)
-                } else {
+                } else if host.canEditWork {
                     Button { deploying = true } label: { Label("部署任务", systemImage: "play.circle") }
                 }
             } footer: {
-                if let active, active.squadId != squad.id {
+                if host.canEditWork, let active, active.squadId != squad.id {
                     Text("该项目已有小队在执行任务。请先验收或停止上方行动。")
                 }
             }
@@ -147,7 +151,7 @@ struct SquadPage: View {
         }
         .navigationTitle(squad.name)
         .toolbar {
-            if active?.squadId != squad.id {
+            if host.canEditWork && active?.squadId != squad.id {
                 Menu {
                     Button("编辑小队") { editing = true }
                     Button("删除小队", role: .destructive) { deleting = true }
@@ -159,6 +163,13 @@ struct SquadPage: View {
         .confirmDeletion("删除小队「\(squad.name)」？", isPresented: $deleting, message: "已有行动记录会保留。") {
             let command = EditLegion(action: .deleteSquad, squadId: squad.id)
             submit.run(.legion(command), on: host) { dismiss() }
+        }
+        .onChange(of: frame.CanControl) { _, allowed in
+            if !allowed {
+                editing = false
+                deploying = false
+                deleting = false
+            }
         }
         .workStatus(submit)
     }

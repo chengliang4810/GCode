@@ -24,6 +24,7 @@ extension EnvironmentValues {
 }
 
 private struct BrowserLinks: ViewModifier {
+    @Environment(\.canControlComputer) private var canControl
     let client: HostkitClient
     let session: String
     let choices: [Entry]
@@ -38,10 +39,11 @@ private struct BrowserLinks: ViewModifier {
                 phone = link
                 return .handled
             })
-            .environment(\.computerBrowser, session.isEmpty ? nil : { computer = $0 })
+            .environment(\.computerBrowser, !canControl || session.isEmpty ? nil : { computer = $0 })
             .fullScreenCover(isPresented: Binding(get: { phone != nil }, set: { if !$0 { phone = nil } })) {
                 if let phone {
-                    PhoneBrowser(url: phone, client: client, session: session, choices: choices, recent: $recent)
+                    PhoneBrowser(url: phone, client: client, session: canControl ? session : "",
+                                 choices: canControl ? choices : [], recent: $recent)
                 }
             }
             .fullScreenCover(item: $computer) { start in
