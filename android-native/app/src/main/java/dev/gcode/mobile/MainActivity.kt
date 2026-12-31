@@ -581,23 +581,31 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
         }
         val question = snapshot.pendingQuestion(id)
         if (question != null) {
+            LaunchedEffect(screen) {
+                screen.questions.observe(tasks, { screen.snapshot }, { screen.workSnapshot })
+            }
+            val questionDrafts = screen.questions.drafts
             val questionID = question.getString("id")
+            val questionDraft = questionDrafts[id]?.takeIf { it.id == questionID } ?: return@Column
             fun submit(action: () -> Unit) {
-                if (busy || offline) return
+                if (busy || offline || screen.sessionID != id || questionDrafts[id] !== questionDraft ||
+                    screen.snapshot.pendingQuestion(id)?.optString("id") != questionID) return
                 busy = true
                 tasks.launch {
                     try {
                         withContext(Dispatchers.IO) { action() }
+                        questionDrafts.finish(id, questionID)
                         if (isCurrentPage()) error = ""
                     } catch (e: Exception) {
                         if (isCurrentPage()) error = e.message.orEmpty()
                     } finally { busy = false }
                 }
             }
-            key(questionID) {
-                QuestionForm(question, busy || offline,
+            key(id, questionID) {
+                QuestionForm(questionDraft, question.optString("stopRunId"), busy || offline,
+                    edit = { index, change -> questionDrafts.edit(id, questionID, index, change) },
                     stop = { target -> submit { host.stop(id, target, questionID) } },
-                    answer = { answers -> submit { host.answer(id, questionID, answers) } })
+                    answer = { answers: JSONArray -> submit { host.answer(id, questionID, answers.toString()) } })
             }
             return@Column
         }
@@ -698,48 +706,5 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
             tab = next
         }
     }
-    }
-}
-
-@Composable
-private fun QuestionForm(question: JSONObject, disabled: Boolean, stop: (String) -> Unit, answer: (String) -> Unit) {
-    val pages = question.rows("pages")
-    val selected = remember { mutableStateMapOf<Int, Set<String>>() }
-    val notes = remember { mutableStateMapOf<Int, String>() }
-    Column(Modifier.heightIn(max = 310.dp)) {
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            pages.forEachIndexed { i, page ->
-                Text(page.getString("question"))
-                page.rows("options").forEach { option ->
-                    val label = option.getString("label")
-                    val picks = selected[i].orEmpty()
-                    FilterChip(selected = label in picks, onClick = {
-                        selected[i] = when {
-                            label in picks -> picks - label
-                            page.optBoolean("multiSelect") -> picks + label
-                            else -> setOf(label)
-                        }
-                    }, label = { Text(label) })
-                }
-                OutlinedTextField(notes[i].orEmpty(), { notes[i] = it }, label = { Text("补充回答") })
-            }
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-            val stopRunID = question.optString("stopRunId")
-            if (stopRunID.isNotBlank()) {
-                IconButton(enabled = !disabled, onClick = { stop(stopRunID) }) {
-                    Sym("stop.circle.fill", 32.dp, contentDescription = "停止当前任务")
-                }
-            }
-            Button(enabled = !disabled && pages.indices.all { !selected[it].isNullOrEmpty() || !notes[it].isNullOrBlank() },
-                onClick = {
-                    val values = JSONArray()
-                    pages.indices.forEach { i ->
-                        values.put(JSONObject().put("options", JSONArray(selected[i].orEmpty())).put("text", notes[i].orEmpty()))
-                    }
-                    answer(values.toString())
-                }) { Text("提交回答") }
-        }
     }
 }

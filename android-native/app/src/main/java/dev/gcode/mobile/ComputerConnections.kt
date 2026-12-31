@@ -99,6 +99,7 @@ internal class ComputerScreen {
     var attempt by mutableIntStateOf(0)
     var busy by mutableStateOf(false)
     val drafts = mutableStateMapOf<String, ChatDraft<Submission>>()
+    val questions = QuestionFrames()
     val projectDrafts = ProjectDrafts<Submission>()
     var fileDraft: FileDraft? = null
     val memoryOpen get() = tab.value == HostTab.Me && memoryRequested

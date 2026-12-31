@@ -24,6 +24,7 @@ final class Connection: ObservableObject, Identifiable {
     private(set) var drafts = ChatDrafts<HostkitSubmission>()
     @Published private(set) var watchedSession: String?
     @Published var answers = AnswerPath()
+    private(set) var questionDrafts = Prompt.Drafts()
     var visibleSession: String?
 
     @Published var client: HostkitClient?
@@ -115,6 +116,7 @@ final class Connection: ObservableObject, Identifiable {
                     if !value.Error.isEmpty { problem = value.Error; return }
                     if online { devices?.receive(value.Alerts ?? [], on: self) }
                     guard var value = value.frame else { continue }
+                    questionDrafts.receive(value)
                     if target != .memory { value.Memory = nil }
                     switch target {
                     case .alerts: continue
@@ -143,6 +145,7 @@ final class Connection: ObservableObject, Identifiable {
         workFrame = nil
         watchedSession = nil
         answers = AnswerPath()
+        questionDrafts = Prompt.Drafts()
         visibleSession = nil
         drafts = ChatDrafts()
         problem = ""
@@ -683,26 +686,30 @@ struct Chat: View {
                 }.buttonStyle(.bordered)
             }
             if let question = projection?.pendingQuestion(in: id) {
-                QuestionForm(prompt: question) { decision in
-                    guard !input.busy, live, host.frame?.pendingQuestion(in: id)?.id == question.id else { return }
-                    let target = id, connection = client, page = input
-                    page.pending = true
-                    Task {
-                        defer { page.pending = false }
-                        do {
-                            try await Task.detached {
-                                switch decision {
-                                case .answer(let answers):
-                                    try connection.answer(target, questionID: question.id, answers: answers)
-                                case .stop(let runID):
-                                    try connection.stop(target, runID: runID, questionID: question.id)
-                                }
-                            }.value
-                        } catch {
-                            page.problem = error.localizedDescription
+                if let draft = host.questionDrafts[id], draft.id == question.id {
+                    QuestionForm(draft: draft, stopRunID: question.stopRunId) { decision in
+                        guard !input.busy, live, host.questionDrafts[id] === draft,
+                              host.frame?.pendingQuestion(in: id)?.id == question.id else { return }
+                        let target = id, connection = client, page = input, drafts = host.questionDrafts
+                        page.pending = true
+                        Task {
+                            defer { page.pending = false }
+                            do {
+                                try await Task.detached {
+                                    switch decision {
+                                    case .answer(let answers):
+                                        try connection.answer(target, questionID: question.id, answers: answers)
+                                    case .stop(let runID):
+                                        try connection.stop(target, runID: runID, questionID: question.id)
+                                    }
+                                }.value
+                                drafts.finish(target, id: question.id)
+                            } catch {
+                                page.problem = error.localizedDescription
+                            }
                         }
-                    }
-                }.id(question.id).disabled(input.busy || !live)
+                    }.id(ObjectIdentifier(draft)).disabled(input.busy || !live)
+                }
             } else if projection?.canCompose(id) == true {
                 composer
             }
@@ -918,49 +925,5 @@ struct Chat: View {
         .padding(.horizontal, Theme.Spacing.gutter)
         .padding(.bottom, 8)
         .readableColumn()
-    }
-}
-
-struct QuestionForm: View {
-    enum Decision {
-        case answer(String)
-        case stop(String)
-    }
-
-    let prompt: Prompt
-    let submit: (Decision) -> Void
-    @State private var selected: [Int: Set<String>] = [:]
-    @State private var notes: [Int: String] = [:]
-    var body: some View {
-        VStack {
-            ScrollView {
-                ForEach(prompt.pages.indices, id: \.self) { i in
-                    let page = prompt.pages[i]
-                    Text(page.question)
-                    ForEach(page.options ?? [], id: \.label) { option in
-                        let label = option.label
-                        let choices = selected[i] ?? []
-                        Button((choices.contains(label) ? "✓ " : "") + label) {
-                            if choices.contains(label) { selected[i] = choices.subtracting([label]) }
-                            else { selected[i] = page.multiSelect ? choices.union([label]) : [label] }
-                        }
-                    }
-                    TextField("补充回答", text: Binding(get: { notes[i] ?? "" }, set: { notes[i] = $0 }))
-                }
-            }
-            HStack {
-                if let runID = prompt.stopRunId, !runID.isEmpty {
-                    ComposerButton(title: "停止当前任务", symbol: "stop.circle.fill") { submit(.stop(runID)) }
-                }
-                Button("提交回答") {
-                    let payload: [[String: Any]] = prompt.pages.indices.map {
-                        ["options": Array(selected[$0] ?? []), "text": notes[$0] ?? ""]
-                    }
-                    if let data = try? JSONSerialization.data(withJSONObject: payload) {
-                        submit(.answer(String(decoding: data, as: UTF8.self)))
-                    }
-                }.disabled(prompt.pages.indices.contains { (selected[$0] ?? []).isEmpty && (notes[$0] ?? "").isEmpty })
-            }
-        }.padding().frame(maxHeight: 300)
     }
 }

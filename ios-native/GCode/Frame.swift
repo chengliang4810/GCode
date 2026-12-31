@@ -270,14 +270,102 @@ struct Message: Decodable, Identifiable {
 
 struct Prompt: Decodable {
     struct Page: Decodable {
-        struct Option: Decodable { let label: String }
-        let question: String
+        struct Option: Decodable {
+            let label, description: String
+            let preview: String?
+        }
+        let header, question: String
         let options: [Option]?
         let multiSelect: Bool
     }
     let id: String
     let stopRunId: String?
+    let resolved: Bool?
     let pages: [Page]
+
+    struct Answer: Encodable {
+        let text: String?
+        let options: [String]?
+    }
+
+    struct Field {
+        let page: Page
+        var selected = Set<Int>()
+        var text = ""
+        var custom: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+        mutating func choose(_ index: Int) {
+            guard custom.isEmpty, page.options?.indices.contains(index) == true else { return }
+            if !page.multiSelect { selected = [index] }
+            else if selected.contains(index) { selected.remove(index) }
+            else { selected.insert(index) }
+        }
+
+        var answer: Answer? {
+            let value = custom
+            if !value.isEmpty { return Answer(text: value, options: nil) }
+            guard let options = page.options, !selected.isEmpty, page.multiSelect || selected.count == 1 else { return nil }
+            let labels = options.indices.filter { selected.contains($0) }.map { options[$0].label }
+            guard Set(labels.map { Data($0.utf8) }).count == selected.count else { return nil }
+            return Answer(text: nil, options: labels)
+        }
+    }
+
+    @Observable
+    final class Draft {
+        let id: String
+        var fields: [Field]
+
+        init(_ prompt: Prompt) {
+            id = prompt.id
+            fields = prompt.pages.map { Field(page: $0) }
+        }
+
+        var payload: String? {
+            let answers = fields.compactMap(\.answer)
+            guard !fields.isEmpty, answers.count == fields.count,
+                  let data = try? JSONEncoder().encode(answers) else { return nil }
+            return String(decoding: data, as: UTF8.self)
+        }
+    }
+
+    @Observable
+    final class Drafts {
+        private var sessions: [String: Draft] = [:]
+        private var closed: [String: String] = [:]
+
+        subscript(session: String) -> Draft? { sessions[session] }
+
+        func receive(_ frame: Frame) {
+            guard !frame.Offline, frame.Error.isEmpty, frame.CanControl else { return }
+            let session = frame.SessionID
+            let prompt = frame.pendingQuestion(in: session)
+            if prompt == nil && sessions.isEmpty { return }
+            if let prompt, closed[session] == prompt.id { return }
+            var ended = false
+            for row in frame.Sessions ?? [] where !row.Status.isEmpty && row.Status != "awaitingInput" {
+                retire(row.id)
+                if row.id == session { ended = true }
+            }
+            guard !ended, let prompt, prompt.resolved != true else {
+                retire(session)
+                return
+            }
+            if sessions[session]?.id == prompt.id { return }
+            retire(session)
+            sessions[session] = Draft(prompt)
+        }
+
+        func finish(_ session: String, id: String) {
+            if sessions[session]?.id == id { retire(session) }
+        }
+
+        private func retire(_ session: String) {
+            guard let draft = sessions[session] else { return }
+            sessions[session] = nil
+            closed[session] = draft.id
+        }
+    }
 }
 
 struct Frame: Decodable {
