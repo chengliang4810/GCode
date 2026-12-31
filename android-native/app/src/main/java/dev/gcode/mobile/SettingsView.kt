@@ -1,6 +1,10 @@
 package dev.gcode.mobile
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -15,7 +19,7 @@ object Appearance {
     }
 }
 
-private enum class SettingsPage { Home, Devices, Appearance }
+private enum class SettingsPage { Home, Devices, Appearance, Notifications }
 
 @Composable
 fun SettingsView(
@@ -23,12 +27,14 @@ fun SettingsView(
     desktop: () -> Unit, forget: () -> Unit, openMemory: (() -> Unit)?
 ) {
     var page by rememberSaveable { mutableStateOf(SettingsPage.Home) }
+    BackHandler(page != SettingsPage.Home) { page = SettingsPage.Home }
     val homeScroll = rememberScrollState()
     val active = computers.find { it.key == Computers.active }
     Column(Modifier.fillMaxSize().background(Theme.Surface.grouped)) {
         when (page) {
             SettingsPage.Home -> NavBar(title = { NavTitle("我的") })
             SettingsPage.Devices -> WorkHeader("设备管理", { page = SettingsPage.Home })
+            SettingsPage.Notifications -> WorkHeader("通知与后台", { page = SettingsPage.Home })
             SettingsPage.Appearance -> WorkHeader("外观与文字", { page = SettingsPage.Home })
         }
         key(page) {
@@ -55,6 +61,7 @@ fun SettingsView(
                             WorkLink("远程桌面", "display", "", separator = false, onClick = desktop)
                         }
                         IosSection("偏好设置") {
+                            WorkLink("通知与后台", "bell", "") { page = SettingsPage.Notifications }
                             WorkLink("外观与文字", "paintbrush", "", separator = openMemory != null) {
                                 page = SettingsPage.Appearance
                             }
@@ -64,6 +71,7 @@ fun SettingsView(
                     }
                     SettingsPage.Devices -> DeviceSettings(active, deviceID, computers, switch, forget)
                     SettingsPage.Appearance -> AppearanceSettings()
+                    SettingsPage.Notifications -> NotificationPreferences(computers)
                 }
             }
         }
@@ -124,8 +132,39 @@ private fun AppearanceSettings() {
 
 @Composable
 private fun Preference(title: String, value: Boolean, set: (Boolean) -> Unit, separator: Boolean) {
-    IosRow(separator = separator, contentPadding = SettingsGrid.controlRowPadding) {
+    IosRow(Modifier.toggleable(value, role = Role.Switch, onValueChange = set),
+        separator = separator, contentPadding = SettingsGrid.controlRowPadding) {
         T(title, modifier = Modifier.weight(1f))
-        IosToggle(value, set)
+        Box(Modifier.clearAndSetSemantics {}) { IosToggle(value, set) }
+    }
+}
+
+@Composable
+private fun NotificationPreferences(computers: List<Computer>) {
+    val notifications = rememberNotificationSettings()
+    IosSection("通知") {
+        Preference("应用内提醒", MobileNotifications.inApp, MobileNotifications::setInApp, separator = true)
+        Preference("系统通知", notifications.enabled, { notifications.setEnabled(it) }, separator = true)
+        Preference("显示通知预览", notifications.preview, { notifications.setPreview(it) }, separator = !notifications.allowed)
+        if (!notifications.allowed) {
+            WorkLink("允许系统通知", "bell.slash", "系统通知权限未开启", separator = false) {
+                notifications.requestPermission()
+            }
+        }
+    }
+    IosSection("后台", footer = "接收后台提醒需允许系统通知并开启后台连接。运行时会显示常驻通知，可能增加耗电量。") {
+        Preference("后台保持连接", notifications.background, { notifications.setBackground(it) }, separator = false)
+    }
+    if (computers.size > 1) IosSection("设备通知") {
+        computers.forEachIndexed { index, pc ->
+            Preference(pc.name, MobileNotifications.enabledDevice(pc.key),
+                { MobileNotifications.setDevice(pc.key, it) }, separator = index < computers.lastIndex)
+        }
+    }
+    IosSection("通知类型") {
+        noticeKinds.entries.forEachIndexed { index, (kind, title) ->
+            Preference(title, notifications.enabledKind(kind), { notifications.setKind(kind, it) },
+                separator = index < noticeKinds.size - 1)
+        }
     }
 }

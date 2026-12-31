@@ -99,8 +99,12 @@ func (s Server) eventHandler(streamID string, receipts *receiptHub) http.Handler
 			http.Error(w, err.Error(), 500)
 			return
 		}
-		receiptFrames, stopReceipts := receipts.subscribe(sessionIDs)
-		defer stopReceipts()
+		var receiptFrames <-chan contracts.Event
+		if r.URL.Path != "/v1/alerts" {
+			frames, stop := receipts.subscribe(sessionIDs)
+			defer stop()
+			receiptFrames = frames
+		}
 		device := requestDevice(r)
 		w.Header().Set(deviceScopeHeader, string(device.Scope))
 		s.Devices.trackStream(device.ID, 1)
@@ -134,6 +138,7 @@ func (s Server) writeEvents(w http.ResponseWriter, r *http.Request, streamID str
 			return nil
 		})
 	}
+	var alerts alertProjection
 	var encoder wire.Encoder
 	var versions map[string]bool
 	cached := advertisedFiles(r)
@@ -156,6 +161,14 @@ func (s Server) writeEvents(w http.ResponseWriter, r *http.Request, streamID str
 		case event, ok := <-stream:
 			if !ok || streamRevoked(revoked) {
 				return
+			}
+			if r.URL.Path == "/v1/alerts" {
+				if data := alerts.update(event); data != nil {
+					if writeFrame(func() error { _, err := fmt.Fprintf(frames, "data: %s\n\n", data); return err }) != nil {
+						return
+					}
+				}
+				continue
 			}
 			if event.Message != nil {
 				event.Message = remoteBrowserMessage(event.Message)

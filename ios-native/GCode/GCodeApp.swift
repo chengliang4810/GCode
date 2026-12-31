@@ -6,17 +6,31 @@ import UniformTypeIdentifiers
 
 @main
 struct GCodeApp: App {
+    @StateObject private var devices = Devices()
     var body: some Scene {
-        WindowGroup { HostView().tint(Theme.Palette.primary) }
+        WindowGroup { DeviceRoot().environmentObject(devices).tint(Theme.Palette.primary) }
     }
 }
 
 @MainActor
-final class Connection: ObservableObject {
+final class Connection: ObservableObject, Identifiable {
+    let id: UUID
+    var key: String { "device." + id.uuidString }
+    @Published var name: String
+    @Published var online = false
+    @Published var route: HostAlert?
+    weak var devices: Devices?
+    var alerts = AlertInbox()
+    var visibleSession: String?
+
     @Published var client: HostkitClient?
     private let monitor = NWPathMonitor()
     private var lastPath: NWPath?
-    init() {
+    init(id: UUID, name: String, devices: Devices) {
+        self.id = id
+        self.name = name
+        self.devices = devices
+        alerts = AlertInbox(receipts: UserDefaults.standard.stringArray(forKey: key + ".receipts"))
         monitor.pathUpdateHandler = { [weak self] path in
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -38,7 +52,7 @@ final class Connection: ObservableObject {
         guard !busy else { return }
         busy = true
         problem = ""
-        let deviceName = UIDevice.current.model
+        let deviceName = UIDevice.current.model, account = key
         Task {
             defer { busy = false }
             do {
@@ -47,12 +61,12 @@ final class Connection: ObservableObject {
                     guard let result = HostkitConnect(address, code, password, deviceName, saved, &failure) else {
                         throw failure ?? NSError(domain: "GCode", code: 1)
                     }
-                    do { try Keychain.set(result.credential(), for: "device") }
+                    do { if saved.isEmpty { try Keychain.set(result.credential(), for: account) } }
                     catch { result.close(); throw error }
                     return result
                 }.value
                 client = host
-                subscribe(.session(""))
+                devices?.paired(self)
             } catch {
                 if error.localizedDescription != "pairing-code-invalid" { problem = error.localizedDescription }
                 else if let onRejected, !HostkitIsPairingQR(address) { onRejected() }
@@ -66,9 +80,10 @@ final class Connection: ObservableObject {
 
     func subscribe(_ target: MobileSubscription) {
         guard let host = client else { return }
-        if target != .memory { workFrame?.Memory = nil }
+        if target != .memory && target != .alerts { workFrame?.Memory = nil }
         let token: Int64
         switch target {
+        case .alerts: token = host.watchAlerts()
         case .session(let id): token = host.watch(id)
         case .work, .memory: token = host.watchWork()
         }
@@ -77,16 +92,20 @@ final class Connection: ObservableObject {
         Task {
             while revision == token && client === host {
                 do {
-                    let value = try await Task.detached { () throws -> Frame? in
+                    let value = try await Task.detached { () throws -> AlertSnapshot? in
                         let raw = host.next(token)
                         guard !raw.isEmpty else { return nil }
-                        return try JSONDecoder().decode(Frame.self, from: Data(raw.utf8))
+                        return try AlertSnapshot.decode(Data(raw.utf8), lightweight: target == .alerts)
                     }.value
                     guard revision == token, client === host else { return }
-                    guard var value else { problem = "连接已断开"; return }
+                    guard let value else { online = false; problem = "连接已断开"; return }
+                    online = !value.Offline && value.Error.isEmpty
                     if !value.Error.isEmpty { problem = value.Error; return }
+                    if online { devices?.receive(value.Alerts ?? [], on: self) }
+                    guard var value = value.frame else { continue }
                     if target != .memory { value.Memory = nil }
                     switch target {
+                    case .alerts: continue
                     case .session:
                         showingWork = false
                         frame = value
@@ -96,6 +115,7 @@ final class Connection: ObservableObject {
                     }
                 } catch {
                     guard revision == token, client === host else { return }
+                    online = false
                     problem = error.localizedDescription
                     return
                 }
@@ -109,12 +129,15 @@ final class Connection: ObservableObject {
         frame = nil
         workFrame = nil
         problem = ""
-        Keychain.remove("device")
+        Keychain.remove(key)
+        UserDefaults.standard.removeObject(forKey: key + ".receipts")
     }
 }
 
 struct HostView: View {
-    @StateObject private var host = Connection()
+    @ObservedObject var host: Connection
+    @EnvironmentObject private var devices: Devices
+    @State private var legion = false
     @State private var scanning = false
     @State private var manual = false
     @State private var address = ""
@@ -124,12 +147,17 @@ struct HostView: View {
     @State private var newChatPage = UUID()
     @State private var drafts: [String: ChatInput] = [:]
     @State private var newDraft = ChatInput()
-    @State private var tab = MobileTab.chats
+    @Binding var tab: MobileTab
     @State private var workPath: [WorkRoute] = []
     @State private var memory = false
 
     private var subscription: MobileSubscription {
-        tab.subscription(chat: selected, path: workPath, memory: memory)
+        devices.active != host.id || scenePhase == .background ? .alerts : tab.subscription(chat: selected, path: workPath, memory: memory)
+    }
+
+    private var visibleSession: String? {
+        if !screen, tab == .chats || tab == .work, case .session(let id) = subscription { return id }
+        return nil
     }
 
     @State private var screen = false
@@ -237,6 +265,11 @@ struct HostView: View {
                             let input = id.isEmpty ? newDraft : (drafts[id] ?? ChatInput())
                             Chat(host: host, client: client, id: id,
                                  input: input,
+                                 saveDraft: { current in
+                                    guard selected == id else { return }
+                                    if id.isEmpty { newDraft = current }
+                                    else { drafts[id] = current }
+                                 },
                                  swipe: { target, project, current in
                                     guard selected == id else { return }
                                     if id.isEmpty { newDraft = current }
@@ -264,7 +297,7 @@ struct HostView: View {
                     .tabItem { Label("对话", systemImage: "bubble.left.and.bubble.right") }
                     .tag(MobileTab.chats)
 
-                    WorkCenter(host: host, client: client, path: $workPath)
+                    WorkCenter(host: host, client: client, path: $workPath, legion: $legion)
                         .tabItem { Label("工作台", systemImage: "square.grid.2x2") }
                         .badge(host.current?.WorkPending == true ? Text("•") : nil)
                         .tag(MobileTab.work)
@@ -292,7 +325,18 @@ struct HostView: View {
                         .tag(MobileTab.profile)
                 }
                 .fullScreenCover(isPresented: $screen) { RemoteDesktop(client: client) }
-                .onChange(of: subscription) { _, target in host.subscribe(target) }
+                .onChange(of: subscription, initial: true) { _, target in host.subscribe(target) }
+                .onChange(of: visibleSession, initial: true) { _, id in host.visibleSession = id }
+                .onChange(of: host.route, initial: true) { _, alert in
+                    guard let alert else { return }
+                    host.route = nil
+                    screen = false
+                    switch alert.destination {
+                    case .conversation(let id): tab = .chats; selected = id
+                    case .operation: tab = .work; legion = true; workPath = [alert.destination]
+                    default: tab = .work; legion = false; workPath = [alert.destination]
+                    }
+                }
                 .onChange(of: host.current?.CanManageMemory) { _, allowed in
                     if allowed == false { memory = false }
                 }
@@ -311,9 +355,18 @@ struct HostView: View {
                     }
                 }
             } else {
-                NavigationStack { pairing }
+                NavigationStack {
+                    if devices.pairing == host.id { pairing }
+                    else if host.busy { ProgressView("正在连接…") }
+                    else {
+                        Button("重试连接") {
+                            guard let saved = Keychain.get(host.key) else { host.problem = "无法读取配对凭据"; return }
+                            host.connect("", "", "", saved: saved)
+                        }
+                    }
+                }
                     .alert("连接失败", isPresented: Binding(
-                        get: { !scanning && !host.problem.isEmpty },
+                        get: { devices.active == host.id && !scanning && !host.problem.isEmpty },
                         set: { if !$0 { host.problem = "" } }
                     )) {
                         Button("好") { host.problem = "" }
@@ -335,13 +388,16 @@ struct HostView: View {
                 host.connect(raw, "", "")
             },onCancel: { scanning = false })
         }
-        .task {
-            if address.isEmpty, let saved = Keychain.get("device") { host.connect("", "", "", saved: saved) }
-        }
-        .onOpenURL { url in
-            if url.scheme == "gcode", url.host == "connect", host.client == nil { address = url.absoluteString; manual = true }
+        .onChange(of: devices.invitation, initial: true) { _, link in
+            guard let link, devices.active == host.id, host.client == nil else { return }
+            address = link
+            manual = true
+            devices.invitation = nil
         }
         .onChange(of: scenePhase) { _, phase in if phase == .active { host.client?.wake() } }
+        .onChange(of: devices.active) { _, active in
+            if active != host.id { screen = false; scanning = false }
+        }
         .onChange(of: host.client != nil) { _, connected in
             if connected { manual = false; scanning = false; address = ""; code = ""; password = "" }
             else { pendingPins.removeAll(); deleting = nil }
@@ -367,7 +423,7 @@ struct HostView: View {
                                             tab = .chats
                                             drafts.removeAll()
                                             newDraft = ChatInput()
-                                            host.forget()
+                                            devices.remove(host)
                                         }
                                         Button("取消", role: .cancel) {}
                                     }
@@ -380,6 +436,7 @@ struct HostView: View {
                             Label("当前电脑", systemImage: "desktopcomputer")
                         }
                     }
+                    NavigationLink { NotificationSettings() } label: { Label("通知", systemImage: "bell") }
                     Button { screen = true } label: {
                         Label("远程桌面", systemImage: "display.2")
                     }
@@ -482,6 +539,7 @@ struct Chat: View {
     let client: HostkitClient
     let id: String
     @State var input = ChatInput()
+    var saveDraft: ((ChatInput) -> Void)? = nil
     var swipe: ((String, String, ChatInput) -> Void)? = nil
     let back: () -> Void
     @State private var importing = false
@@ -639,6 +697,8 @@ struct Chat: View {
                 } catch { host.problem = error.localizedDescription }
             }
         }
+        .onChange(of: intent) { _, _ in saveDraft?(input) }
+        .onChange(of: input.unconfirmed != nil) { _, _ in saveDraft?(input) }
         .navigationTitle(session?.Title ?? "新对话")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

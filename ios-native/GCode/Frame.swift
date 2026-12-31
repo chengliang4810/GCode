@@ -93,6 +93,7 @@ struct Prompt: Decodable {
 }
 
 struct Frame: Decodable {
+    var Alerts: [HostAlert]?
     var WorkPending, CanManageMemory: Bool?
     var Question: Prompt?
     var AnswerTargets: [Entry]?
@@ -165,5 +166,71 @@ extension Frame {
 
     func agentChoices(for role: String?) -> [WorkAgent] {
         (Agents ?? []).filter { $0.supports(role: role) }
+    }
+}
+
+struct HostAlert: Decodable, Equatable, Identifiable {
+    let ID, Kind, Title, SessionID, BoardID, CardID, OperationID: String
+    let At: Int64
+    let Pending: Bool
+    var id: String { ID }
+
+    var destination: WorkRoute {
+        if !OperationID.isEmpty { return .operation(OperationID) }
+        if !BoardID.isEmpty { return CardID.isEmpty ? .board(BoardID) : .card(BoardID, CardID) }
+        return .conversation(SessionID)
+    }
+
+    static let kinds = ["completed", "question", "approval", "acceptance", "review", "failed", "interrupted", "changes"]
+    static func label(_ kind: String) -> String {
+        switch kind {
+        case "completed": "已完成"
+        case "question": "需要回答"
+        case "approval": "等待确认"
+        case "acceptance": "等待验收"
+        case "review": "等待审核"
+        case "failed": "执行失败"
+        case "interrupted": "执行中断"
+        case "changes": "需要修改"
+        default: "工作动态"
+        }
+    }
+}
+
+struct AlertSnapshot: Decodable {
+    let Alerts: [HostAlert]?
+    let Offline: Bool
+    let Error: String
+    var frame: Frame?
+    enum CodingKeys: String, CodingKey { case Alerts, Offline, Error }
+
+    static func decode(_ data: Data, lightweight: Bool) throws -> Self {
+        if lightweight { return try JSONDecoder().decode(Self.self, from: data) }
+        let value = try JSONDecoder().decode(Frame.self, from: data)
+        return Self(Alerts: value.Alerts, Offline: value.Offline, Error: value.Error, frame: value)
+    }
+}
+
+struct AlertInbox {
+    private(set) var items: [HostAlert] = []
+    private(set) var seen: [String] = []
+    private var initialized = false
+
+    init(receipts: [String]? = nil) {
+        seen = receipts ?? []
+        initialized = receipts != nil
+    }
+
+    mutating func update(_ snapshot: [HostAlert]) -> [HostAlert] {
+        let current = Set(snapshot.map(\.id))
+        items.removeAll { $0.Pending && !current.contains($0.id) }
+        var known = Set(seen)
+        let fresh = snapshot.filter { !$0.id.isEmpty && known.insert($0.id).inserted && (initialized || $0.Pending) }
+        let pending = snapshot.filter(\.Pending)
+        let history = (fresh + items).filter { !$0.Pending }
+        initialized = true
+        seen = Array(seen.filter { !current.contains($0) }.suffix(512)) + current.sorted()
+        items = (pending + history.prefix(64)).sorted { $0.At > $1.At }
+        return fresh
     }
 }

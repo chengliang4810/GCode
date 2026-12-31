@@ -22,11 +22,10 @@ private fun Node.children()=generateSequence(firstChild){it.next}.toList()
 
 @Composable
 fun MarkdownMessage(source:String) {
-    var blocks by remember {mutableStateOf(emptyList<MarkdownBlock>())}
-    LaunchedEffect(source){blocks=withContext(Dispatchers.Default){MarkdownSplitter.split(source)}}
+    var blocks by remember(source) { mutableStateOf<List<MarkdownBlock>?>(null) }
+    LaunchedEffect(source){ blocks=withContext(Dispatchers.Default){MarkdownSplitter.split(source)} }
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
-        if(blocks.isEmpty()) Text(source)
-        blocks.forEach { block ->
+        blocks?.forEach { block ->
             key(block.id){
                 when(val kind=block.kind){
                     is MdKind.Details -> {
@@ -134,7 +133,7 @@ fun MessageContent(host: hostkit.Client, message:org.json.JSONObject){
         "agent"->"person.2"
         "attachment"->"paperclip"
         "reasoning"->"brain"
-        "user"->{ SelectionContainer { UserMessage(text) };return }
+        "user"->{ MarkdownMessage(text);return }
         else->{ MarkdownMessage(text);return }
     }
     val detail=message.optString("Detail")

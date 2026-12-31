@@ -20,6 +20,8 @@ func Ask(message *contracts.Message, index int, id string, pages []contracts.Que
 	return pending
 }
 
+func (q *Question) ID() string { return q.id }
+
 func (x *Execution) WaitingForQuestion(id string) bool {
 	return x != nil && x.Question != nil && x.Question.id == id && x.CheckTarget(x.ID) == nil
 }

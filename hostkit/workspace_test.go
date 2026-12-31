@@ -260,6 +260,22 @@ func TestMobileSubagentCommunication(t *testing.T) {
 	}
 }
 
+func TestMobileSubagentIsNotNestedInActivityGroup(t *testing.T) {
+	var v view
+	message := contracts.Message{ID: "m", Role: "assistant", Blocks: []contracts.Block{
+		{ID: "read", Tool: &contracts.ToolCall{Name: "read", Path: "a.go", Status: "completed"}},
+		{ID: "agent", Subagent: &contracts.Subagent{Name: "Explore", Task: "检查代码", Status: "running"}},
+		{ID: "shell", Tool: &contracts.ToolCall{Name: "shell", Summary: "运行测试", Status: "running"}},
+	}}
+	for _, compact := range []bool{false, true} {
+		v = view{}
+		v.appendMessages([]contracts.Message{message}, compact, false)
+		if len(v.Messages) != 3 || v.Messages[0].Role != "activity" || v.Messages[1].Role != "agent" || v.Messages[2].Role != "activity" {
+			t.Fatalf("compact=%t subagent was nested in mobile activity group: %+v", compact, v.Messages)
+		}
+	}
+}
+
 func TestMobileGroupResolvesToolUpdates(t *testing.T) {
 	messages := []contracts.Message{{ID: "m", Role: "assistant", Streaming: true, Blocks: []contracts.Block{
 		{ID: "a", Tool: &contracts.ToolCall{ID: "call", Name: "shell", Command: "date"}},

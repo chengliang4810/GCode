@@ -65,6 +65,9 @@ func (e *Host) projectActivityLocked(event *contracts.Event) {
 
 func (e *Host) projectSessionActivityLocked(sessions []contracts.Session) {
 	for i := range sessions {
+		if run := e.runs[sessions[i].ID]; run != nil && sessions[i].Status == contracts.AwaitingInput && run.Question != nil {
+			sessions[i].PendingQuestionID = run.Question.ID()
+		}
 		if run := e.runs[sessions[i].ID]; run != nil && sessions[i].Status == contracts.Working {
 			sessions[i].ActivityGlyph = run.ActivityGlyph
 		}

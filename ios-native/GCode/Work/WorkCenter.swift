@@ -22,7 +22,7 @@ struct WorkCenter: View {
     @ObservedObject var host: Connection
     let client: HostkitClient
     @Binding var path: [WorkRoute]
-    @AppStorage("work.segment") private var legion = false
+    @Binding var legion: Bool
 
     var body: some View {
         NavigationStack(path: $path) {

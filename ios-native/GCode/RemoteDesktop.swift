@@ -3,6 +3,7 @@ import SwiftUI
 import UIKit
 import Hostkit
 
+@MainActor
 struct RemoteDesktop: View {
     let client: HostkitClient
     @Environment(\.dismiss) private var dismiss
@@ -19,15 +20,17 @@ struct RemoteDesktop: View {
     @State private var settings = false
     @State private var keyboard = false
     @State private var collapsed = false
+    @State private var rotation = DesktopRotation()
 
     var body: some View {
-        Group {
+        GeometryReader { viewport in
+            let landscape = viewport.size.width > viewport.size.height
             if let image, phase == .active {
                 VStack(spacing: 0) {
                     GeometryReader { view in
                         let room = view.size
                         let extra = room.height - room.width * image.size.height / image.size.width
-                        let showPad = pointer && !collapsed && !keyboard && mode == .fit && extra >= 200
+                        let showPad = !landscape && pointer && !collapsed && !keyboard && mode == .fit && extra >= 200
                         let height = showPad ? min(extra - 24, room.height * 0.48) : 0
                         DesktopCanvas(image: image, pad: pad, mode: mode, pointer: pointer,
                                       reset: reset, padHeight: height, flush: flush)
@@ -37,7 +40,7 @@ struct RemoteDesktop: View {
                             }
                     }
                     if keyboard { keyBar }
-                    else if !collapsed { toolbar.padding(.vertical, 8) }
+                    else if !collapsed { toolbar(landscape: landscape).padding(.vertical, 8) }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.black.ignoresSafeArea())
@@ -63,11 +66,12 @@ struct RemoteDesktop: View {
                         Button("重新连接") { attempt += 1 }.buttonStyle(.borderedProminent)
                     }
                     Button("返回") { dismiss() }
-                }.padding()
+                }.padding().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .tint(Theme.accent)
         .sheet(isPresented: $settings) { options }
+        .background(DesktopWindow(rotation: rotation))
         .onChange(of: phase) { _, state in
             if state != .active { image = nil; settings = false; dismiss() }
         }
@@ -107,13 +111,26 @@ struct RemoteDesktop: View {
             .contentShape(Rectangle()).accessibilityLabel(label)
     }
 
-    private var toolbar: some View {
+    private func toolbar(landscape: Bool) -> some View {
+        ViewThatFits(in: .horizontal) {
+            toolbarButtons(landscape: landscape)
+            ScrollView(.horizontal, showsIndicators: false) { toolbarButtons(landscape: landscape) }
+        }
+    }
+
+    private func toolbarButtons(landscape: Bool) -> some View {
         HStack(spacing: 0) {
             Button { dismiss() } label: { icon("xmark", "退出远程桌面") }
             Button { pointer.toggle() } label: {
                 Label(pointer ? "指针" : "触控", systemImage: pointer ? "cursorarrow" : "hand.point.up.left")
                     .font(.subheadline.weight(.medium)).lineLimit(1).padding(.horizontal, 12)
                     .frame(minHeight: 44).background(Theme.Palette.secondary, in: Capsule())
+            }
+            Button {
+                rotation.request(landscape ? .portrait : .landscape) { inputError = "当前窗口无法旋转" }
+            } label: {
+                icon(landscape ? "rectangle.portrait.rotate" : "rectangle.landscape.rotate",
+                     landscape ? "切换竖屏" : "切换横屏")
             }
             Button { keyboard = true } label: { icon("keyboard", "键盘") }
             Button { settings = true } label: { icon("gearshape", "画面与手势") }
@@ -223,5 +240,44 @@ struct RemoteDesktop: View {
                 inputError = error.localizedDescription
             }
         }
+    }
+}
+
+@MainActor
+private final class DesktopRotation {
+    weak var anchor: UIView?
+    private weak var scene: UIWindowScene?
+    private var original: UIInterfaceOrientationMask?
+
+    func request(_ direction: UIInterfaceOrientationMask, failed: @escaping () -> Void) {
+        guard let windowScene = anchor?.window?.windowScene else { failed(); return }
+        if original == nil {
+            scene = windowScene
+            original = windowScene.interfaceOrientation.isLandscape ? .landscape : .portrait
+        }
+        windowScene.requestGeometryUpdate(.iOS(interfaceOrientations: direction)) { _ in
+            failed()
+        }
+    }
+
+    func restore() {
+        guard let scene, let original else { return }
+        self.original = nil
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: original))
+    }
+}
+
+private struct DesktopWindow: UIViewRepresentable {
+    let rotation: DesktopRotation
+
+    func makeCoordinator() -> DesktopRotation { rotation }
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        rotation.anchor = view
+        return view
+    }
+    func updateUIView(_ view: UIView, context: Context) {}
+    static func dismantleUIView(_ view: UIView, coordinator: DesktopRotation) {
+        coordinator.restore()
     }
 }

@@ -634,11 +634,7 @@ func (c *Client) CreateDirectory(ctx context.Context, request contracts.Director
 	defer cancel()
 	return requestJSON[contracts.DirectoryListing](ctx, c, http.MethodPost, "/v1/directory-create", request, 0)
 }
-func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan contracts.Event, error) {
-	path, err := scopedPath("/v1/events", sessionIDs...)
-	if err != nil {
-		return nil, err
-	}
+func (c *Client) streamContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	streamCtx, cancel := context.WithCancel(ctx)
 	go func() {
 		select {
@@ -647,6 +643,15 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 		case <-streamCtx.Done():
 		}
 	}()
+	return streamCtx, cancel
+}
+
+func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan contracts.Event, error) {
+	path, err := scopedPath("/v1/events", sessionIDs...)
+	if err != nil {
+		return nil, err
+	}
+	streamCtx, cancel := c.streamContext(ctx)
 	body, err := c.openEventStream(streamCtx, path, eventCursor{}, eventReadTimeout)
 	if err != nil {
 		cancel()

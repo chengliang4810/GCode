@@ -142,8 +142,10 @@ type item struct {
 	Glyph, Status, Caption, Duration string `json:",omitempty"`
 	Expanded, File                   bool   `json:",omitempty"`
 
-	ID, Role, Text string
-	Detail         string `json:",omitempty"`
+	ID, Role, Text                    string
+	Detail                            string `json:",omitempty"`
+	AttachmentRef, AttachmentMIME     string `json:",omitempty"`
+	AttachmentWidth, AttachmentHeight int    `json:",omitempty"`
 }
 type questionPrompt struct {
 	*contracts.Question
@@ -151,6 +153,7 @@ type questionPrompt struct {
 }
 
 type view struct {
+	Alerts        []remote.Alert
 	Question      *questionPrompt
 	AnswerTargets []row                  `json:",omitempty"`
 	Agents        []workAgent            `json:",omitempty"`
@@ -192,6 +195,7 @@ func project(s contracts.Snapshot, id string, scope hostauth.Scope, offline, wor
 	control := hostauth.Allows(scope, hostauth.Control)
 	var stopRunID string
 	v := view{SessionID: id, Offline: offline, Sessions: []sessionRow{}, Projects: []projectRow{}, Messages: []item{}}
+	v.Alerts = remote.Alerts(s)
 	v.WorkPending = workPending(s.Boards, s.Legion.Operations)
 	v.CanManageMemory = hostauth.Allows(scope, hostauth.Admin) && !s.Memory.Restricted
 	v.Catalog = projectCatalog(s.ChoicesFor(""), s.Settings.ModelPicker)
@@ -256,16 +260,18 @@ func project(s contracts.Snapshot, id string, scope hostauth.Scope, offline, wor
 // Watch supersedes the prior view. The stream supplies a scoped initial
 // snapshot, then patches and reconnect receipts, just like the desktop client.
 func (c *Client) Watch(id string) int64 {
-	return c.watchState(id, false)
+	return c.watchState(id, false, false)
 }
 
 // WatchWork includes board, squad and memory management data only while
 // the corresponding mobile page is open.
 func (c *Client) WatchWork() int64 {
-	return c.watchState("", true)
+	return c.watchState("", true, false)
 }
 
-func (c *Client) watchState(id string, work bool) int64 {
+func (c *Client) WatchAlerts() int64 { return c.watchState("", false, true) }
+
+func (c *Client) watchState(id string, work, alerts bool) int64 {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.watch != nil {
@@ -278,6 +284,17 @@ func (c *Client) watchState(id string, work bool) int64 {
 	c.updates = updates
 	go func() {
 		defer close(updates)
+		if alerts {
+			c.client.WatchAlerts(ctx, func(v remote.AlertView) {
+				data, _ := json.Marshal(v)
+				select {
+				case <-updates:
+				default:
+				}
+				updates <- string(data)
+			})
+			return
+		}
 		var scope []string
 		if id != "" {
 			scope = []string{id}
@@ -290,8 +307,17 @@ func (c *Client) watchState(id string, work bool) int64 {
 		}
 		offline := false
 		var timer <-chan time.Time
+		refresh := time.NewTicker(time.Second)
+		defer refresh.Stop()
 		for {
 			select {
+			case <-refresh.C:
+				value := project(c.client.LocalSnapshot(), id, c.client.DeviceScope(), offline, work)
+				select {
+				case <-updates:
+				default:
+				}
+				updates <- value
 			case <-ctx.Done():
 				return
 			case e, ok := <-events:
@@ -399,6 +425,10 @@ func (v *view) appendMessages(messages []contracts.Message, compact, autoExpand 
 				case b.Attachment != nil:
 					out.Role = "attachment"
 					out.Text = b.Attachment.Name
+					out.AttachmentRef = b.Attachment.AssetRef
+					out.AttachmentMIME = b.Attachment.MIME
+					out.AttachmentWidth = b.Attachment.Width
+					out.AttachmentHeight = b.Attachment.Height
 				case b.Subagent != nil:
 					out.Role = "agent"
 					out.Text = b.Subagent.Name + " " + b.Subagent.Status
@@ -412,6 +442,14 @@ func (v *view) appendMessages(messages []contracts.Message, compact, autoExpand 
 				out.Text = transcript.SummaryLabel("zh", row.Summary)
 				out.Expanded = autoExpand && !row.Compact && row.LiveTail
 				for j, block := range row.Activity {
+					if block.Subagent != nil {
+						if len(out.Activity) > 0 {
+							v.Messages = append(v.Messages, out)
+						}
+						v.Messages = append(v.Messages, item{ID: id + ":" + block.ID, Role: "agent", Text: block.Subagent.Name + " " + block.Subagent.Status, Detail: block.Subagent.Task})
+						out = item{ID: id, Role: "activity", Text: transcript.SummaryLabel("zh", row.Summary), Expanded: autoExpand && !row.Compact && row.LiveTail}
+						continue
+					}
 					r, ok := transcript.RowOf(block, row.LiveTail && j == len(row.Activity)-1, i18n.Chinese)
 					if !ok {
 						continue
@@ -431,7 +469,7 @@ func (v *view) appendMessages(messages []contracts.Message, compact, autoExpand 
 					if r.Status == transcript.StatusFailed || r.Status == transcript.StatusInterrupted {
 						step.Role = "tool-error"
 					}
-					if r.Duration > 0 {
+					if r.Duration >= time.Second {
 						step.Duration = i18n.Duration("zh", r.Duration.Milliseconds())
 					}
 					if r.ExitCode != nil {

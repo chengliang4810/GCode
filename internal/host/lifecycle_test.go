@@ -459,6 +459,10 @@ func TestQuestionAnswerIsRecordedOnceBeforeContinuing(t *testing.T) {
 	if questionID == "" {
 		t.Fatal("no native question was published")
 	}
+	summary, err := core.Snapshot(ctx)
+	if err != nil || len(summary.Sessions) == 0 || summary.Sessions[0].PendingQuestionID != questionID {
+		t.Fatal("未打开会话时缺少提问标识")
+	}
 	partial := contracts.AnswerQuestion{SessionID: sessionID, ID: questionID, QuestionAnswers: []contracts.QuestionAnswer{{Options: []string{"A"}}}}
 	if err = partial.Apply(ctx, core); err == nil {
 		t.Fatal("a partial answer resolved the whole question request")
@@ -520,6 +524,9 @@ func TestQuestionAnswerIsRecordedOnceBeforeContinuing(t *testing.T) {
 	case <-continuing:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the answer did not resume execution")
+	}
+	if current, err := core.Snapshot(ctx); err != nil || current.Sessions[0].PendingQuestionID != "" {
+		t.Error("回答后仍保留待回答标识")
 	}
 	late := contracts.StopMessage{SessionID: sessionID, RunID: contracts.ActiveRunID(pending, sessionID), QuestionID: questionID}
 	if err := core.StopMessage(ctx, late); !errors.Is(err, contracts.ErrQuestionClosed) {

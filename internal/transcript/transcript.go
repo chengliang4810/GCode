@@ -444,7 +444,13 @@ func subagentStatus(status string) Status {
 }
 
 func toolDuration(tool *contracts.ToolCall) time.Duration {
-	if tool == nil || tool.FinishedAt == nil || tool.StartedAt.IsZero() {
+	if tool == nil || tool.StartedAt.IsZero() {
+		return 0
+	}
+	if tool.FinishedAt == nil {
+		if tool.Status == "running" {
+			return max(0, time.Since(tool.StartedAt))
+		}
 		return 0
 	}
 	if tool.FinishedAt.Before(tool.StartedAt) {

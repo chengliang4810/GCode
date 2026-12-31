@@ -21,13 +21,21 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import org.json.JSONObject
 
-@Composable
-fun ColumnScope.Workspace(host: Client, snapshot: JSONObject, session: JSONObject?, tab: String, exit: () -> Unit) {
+internal data class FileDraft(
+    val project: String, val directory: String, val path: String, val ref: String,
+    val binding: String, val original: String, var text: String
+)
 
-    var project by rememberSaveable { mutableStateOf(session?.optString("Project").orEmpty()) }
-    var path by rememberSaveable { mutableStateOf("") }
-    var fileID by rememberSaveable {mutableStateOf("")}
-    var file by rememberSaveable { mutableStateOf("") }
+@Composable
+internal fun ColumnScope.Workspace(host: Client, snapshot: JSONObject, session: JSONObject?, tab: String,
+    screen: ComputerScreen, exit: () -> Unit
+) {
+    val draft = screen.fileDraft.takeIf { tab == "文件" }
+
+    var project by rememberSaveable { mutableStateOf(draft?.project ?: session?.optString("Project").orEmpty()) }
+    var path by rememberSaveable { mutableStateOf(draft?.directory.orEmpty()) }
+    var fileID by rememberSaveable { mutableStateOf(draft?.ref.orEmpty()) }
+    var file by rememberSaveable { mutableStateOf(draft?.path.orEmpty()) }
     var terminal by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
@@ -127,7 +135,8 @@ fun ColumnScope.Workspace(host: Client, snapshot: JSONObject, session: JSONObjec
             var listing by remember { mutableStateOf<JSONObject?>(null) }
             var picture by remember{mutableStateOf<android.graphics.Bitmap?>(null)}
             var content by remember { mutableStateOf<String?>(null) }
-            var document by remember { mutableStateOf("") }
+            val restored = draft?.takeIf { it.ref == fileID && it.path == file && it.project == project }
+            var document by remember { mutableStateOf(restored?.binding.orEmpty()) }
             val editorScope = rememberCoroutineScope()
             var loading by remember { mutableStateOf(true) }
             val pid=project
@@ -147,9 +156,13 @@ fun ColumnScope.Workspace(host: Client, snapshot: JSONObject, session: JSONObjec
             }
             if(loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             else if(error.isNotEmpty()) TextButton(onClick={revision++}){Text("重试")}
-            var operation by remember{mutableStateOf("")}
-            var name by remember{mutableStateOf("")}
-            var entryID by remember{mutableStateOf("")}
+            var operation by remember { mutableStateOf(if (restored == null) "" else "编辑") }
+            var name by remember { mutableStateOf(restored?.text.orEmpty()) }
+            var entryID by remember { mutableStateOf(restored?.ref.orEmpty()) }
+            fun endEditing() {
+                if (operation == "编辑") screen.fileDraft = null
+                operation = ""
+            }
             var problem by remember{mutableStateOf("")}
             var saving by remember{mutableStateOf(false)}
             fun mutate(work:()->Unit){
@@ -158,7 +171,7 @@ fun ColumnScope.Workspace(host: Client, snapshot: JSONObject, session: JSONObjec
                     try{
                         withContext(Dispatchers.IO){work()}
                         if (operation == "编辑") content = name else revision++
-                        operation=""
+                        endEditing()
                     }catch(e:Exception){problem=e.message.orEmpty()}
                     finally{saving=false}
                 }
@@ -166,9 +179,9 @@ fun ColumnScope.Workspace(host: Client, snapshot: JSONObject, session: JSONObjec
             if(operation.isNotEmpty()){
                 val editing=operation=="编辑"
                 val deleting=operation=="删除"
-                AlertDialog(onDismissRequest={if(!saving)operation=""},title={Text(if(deleting)"永久删除 $name？" else operation)},
+                AlertDialog(onDismissRequest={if(!saving)endEditing()},title={Text(if(deleting)"永久删除 $name？" else operation)},
                     text={ Column {
-                        if(!deleting) OutlinedTextField(name,{name=it},enabled=!saving,singleLine=!editing,
+                        if(!deleting) OutlinedTextField(name,{ name=it; if (editing) screen.fileDraft?.text = it },enabled=!saving,singleLine=!editing,
                             minLines=if(editing)8 else 1,maxLines=if(editing)15 else 1,
                             textStyle=if(editing)IosFont.code else IosFont.body,modifier=Modifier.fillMaxWidth())
                         if(problem.isNotEmpty()) Text(problem,color=MaterialTheme.colorScheme.error)
@@ -182,7 +195,7 @@ fun ColumnScope.Workspace(host: Client, snapshot: JSONObject, session: JSONObjec
                         } else TextButton(enabled=!saving&&(editing||name.isNotBlank()),onClick={
                         val value=name
                         val ref=entryID
-                        val old=content.orEmpty()
+                        val old=screen.fileDraft?.original ?: content.orEmpty()
                         val binding=document
                         val mode=operation
                         mutate{when(mode){
@@ -191,7 +204,7 @@ fun ColumnScope.Workspace(host: Client, snapshot: JSONObject, session: JSONObjec
                             "新建文件","新建目录"->host.createFile(pid,dir,value,mode=="新建目录")
                         }}
                     }){Text("保存")}},
-                    dismissButton={TextButton(enabled=!saving,onClick={operation=""}){Text("取消")}})
+                    dismissButton={TextButton(enabled=!saving,onClick={endEditing()}){Text("取消")}})
             }
             listing?.let { data ->
                 val entries=data.rows("files")
@@ -246,6 +259,7 @@ fun ColumnScope.Workspace(host: Client, snapshot: JSONObject, session: JSONObjec
                                 problem = ""
                                 entryID = ref
                                 name = text
+                                screen.fileDraft = FileDraft(pid, dir, target, ref, document, text, text)
                                 operation = "编辑"
                             } catch (e: CancellationException) {
                                 throw e

@@ -13,7 +13,7 @@ enum MobileTab: Hashable {
 }
 
 enum MobileSubscription: Equatable {
-    case session(String), work, memory
+    case session(String), work, memory, alerts
 }
 
 enum WorkRoute: Hashable {

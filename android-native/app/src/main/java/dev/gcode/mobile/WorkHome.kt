@@ -52,10 +52,20 @@ internal enum class WorkArea(val title: String) {
     }
 }
 
+internal data class WorkTarget(val boardID: String, val cardID: String, val operationID: String) {
+    fun area(data: WorkData): WorkArea? {
+        if (operationID.isNotBlank()) {
+            return WorkArea.Legion.takeIf { data.operations.any { it.optString("id") == operationID } }
+        }
+        val board = data.boards.find { it.getString("id") == boardID } ?: return null
+        return WorkArea.Boards.takeIf { cardID.isBlank() || board.rows("cards").any { it.getString("id") == cardID } }
+    }
+}
+
 @Composable
 internal fun ColumnScope.WorkHome(
     host: Client, snapshot: JSONObject?, error: String, selectedProject: String,
-    memoryOnly: Boolean, retry: () -> Unit, exit: () -> Unit, openSession: (String) -> Unit,
+    route: WorkTarget?, routed: () -> Unit, memoryOnly: Boolean, retry: () -> Unit, exit: () -> Unit, openSession: (String) -> Unit,
 ) {
     val data = remember(snapshot, selectedProject) { snapshot?.let { WorkData(it, selectedProject) } }
     val offline = error.isNotBlank() || snapshot?.optBoolean("Offline") == true
@@ -63,7 +73,21 @@ internal fun ColumnScope.WorkHome(
     val tasks = rememberCoroutineScope()
     val actions = remember(host) { WorkActions(host, tasks, online, openSession) }
     val pages = rememberSaveableStateHolder()
-    var area by remember { mutableStateOf(WorkArea.restore(mobilePrefs.getString("workArea", null))) }
+    val areaKey = "workArea:${Computers.active}"
+    var area by remember(areaKey) { mutableStateOf(WorkArea.restore(mobilePrefs.getString(areaKey, null))) }
+    fun select(value: WorkArea) {
+        area = value
+        mobilePrefs.edit().putString(areaKey, value.name).apply()
+    }
+    val destination = if (route != null && data != null && !memoryOnly && !offline) route.area(data) else null
+    if (route != null && data != null && !memoryOnly && !offline && destination != area) {
+        LaunchedEffect(route, destination) {
+            if (destination != null) select(destination) else {
+                actions.failure = "通知对应的任务已不存在或不可访问。"
+                routed()
+            }
+        }
+    }
     val memory = data?.memory
     if (memoryOnly && data != null && memory == null) LaunchedEffect(Unit) { exit() }
 
@@ -85,14 +109,12 @@ internal fun ColumnScope.WorkHome(
         memoryOnly -> if (memory != null) MemoryPage(data, memory, actions, exit)
         else -> pages.SaveableStateProvider(area.name) {
             val picker: @Composable () -> Unit = {
-                SegmentedPicker(WorkArea.entries, area, { it.title }, {
-                    area = it
-                    mobilePrefs.edit().putString("workArea", it.name).apply()
-                })
+                SegmentedPicker(WorkArea.entries, area, { it.title }, ::select)
             }
+            val target = route.takeIf { destination == area }
             when (area) {
-                WorkArea.Boards -> BoardsPage(data, actions, picker)
-                WorkArea.Legion -> LegionPage(data, actions, picker)
+                WorkArea.Boards -> BoardsPage(data, actions, picker, target, routed)
+                WorkArea.Legion -> LegionPage(data, actions, picker, target, routed)
             }
         }
     }

@@ -183,6 +183,19 @@ func TestNativeChat(t *testing.T) {
 	if switched := next(client, version); switched.Memory != nil || switched.Legion != nil || switched.Boards != nil || switched.Agents != nil {
 		t.Fatal("work management data retained after leaving the screen")
 	}
+	otherCode, _, err := devices.IssueCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := Connect(address, otherCode, "", "Tablet", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	background := other.WatchAlerts()
+	if v := next(other, background); v.Alerts == nil || len(v.Alerts) != 0 || v.Offline {
+		t.Fatal("新设备未收到空提醒快照")
+	}
 	submission, err := client.PrepareSend("", "", "test/model", "hello", "", "", "", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -223,6 +236,34 @@ func TestNativeChat(t *testing.T) {
 				page, err := restored.VisualPage(v.Messages[index].VisualRef, true)
 				if err != nil || !strings.Contains(string(page), `sandbox="allow-scripts"`) || !strings.Contains(string(page), "color-scheme:dark") {
 					t.Fatalf("remote visual was not isolated: %v", err)
+				}
+				alertsVersion := restored.WatchAlerts()
+				for {
+					av := next(restored, alertsVersion)
+					if av.Sessions != nil || av.Messages != nil || av.Catalog != nil || av.Boards != nil || av.Alerts == nil {
+						t.Fatal("后台提醒帧不应包含业务快照")
+					}
+					index := slices.IndexFunc(av.Alerts, func(a remote.Alert) bool { return a.SessionID == session && a.Kind == "completed" })
+					if index < 0 {
+						continue
+					}
+					alert := av.Alerts[index]
+					if alert.ID == "" || alert.Pending || alert.At <= 0 {
+						t.Fatal("完成提醒元数据错误")
+					}
+					if !slices.Contains(next(restored, restored.WatchAlerts()).Alerts, alert) {
+						t.Fatal("重连无法补发")
+					}
+					if !slices.Contains(next(other, background).Alerts, alert) {
+						t.Fatal("第二台设备未收到相同提醒")
+					}
+					if !slices.Contains(next(restored, restored.WatchWork()).Alerts, alert) {
+						t.Fatal("工作快照缺少完成提醒")
+					}
+					if !slices.Contains(next(restored, restored.Watch("")).Alerts, alert) {
+						t.Fatal("普通快照缺少完成提醒")
+					}
+					break
 				}
 				testNativeWorkAfterReconnect(t, restored, next, started, unblock)
 				return

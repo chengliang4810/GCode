@@ -13,6 +13,13 @@ import (
 	"gcode/internal/htmlrender"
 )
 
+// ReadResource reads a host-managed attachment or other resource by opaque reference.
+func (c *Client) ReadResource(ref string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(c.ctx, 20*time.Second)
+	defer cancel()
+	return c.client.ReadResource(ctx, ref)
+}
+
 // VisualPage is used only for published visuals. Project HTML previews stay static.
 func (c *Client) VisualPage(ref string, dark bool) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(c.ctx, 20*time.Second)

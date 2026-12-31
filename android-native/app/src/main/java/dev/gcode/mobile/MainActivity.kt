@@ -39,10 +39,14 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
+    private var invitation by mutableStateOf("")
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         Platform.init(this)
+        if (savedInstanceState == null || noticeToken(intent) != null) accept(intent)
+        val pool = androidx.lifecycle.ViewModelProvider(this)[ComputerConnections::class.java]
         HighRefresh.attach(this)
         setContent {
             val dark=when(Appearance.mode){1->false;2->true;else->isSystemInDarkTheme()}
@@ -64,19 +68,45 @@ class MainActivity : ComponentActivity() {
                     AtTextSize {
                         val systemReduced by systemMotionDisabled()
                         CompositionLocalProvider(LocalReduceMotion provides (systemReduced || !VisualEffects.on)) {
-                            ProvideGlass { GCode(intent.dataString.orEmpty()) }
+                            ProvideGlass { GCode(invitation, pool) { invitation = "" } }
                         }
                     }
                 }
             }
         }
     }
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        accept(intent)
+    }
+
+    private fun accept(intent: android.content.Intent) {
+        MobileNotifications.accept(intent)
+        intent.data?.takeIf { it.scheme == "gcode" && it.host == "connect" }?.let { invitation = it.toString() }
+    }
 }
 
 internal fun hasPairingCodeLength(code: String) = code.trim().count { it !in "- _" } == 8
 
 @Composable
-private fun GCode(link: String) {
+private fun GCode(link: String, pool: ComputerConnections, handled: () -> Unit) {
+    HostNotifications()
+    val computers = pool.computers
+    var adding by pool::adding
+    val active = pool.active
+    val current = pool.connections[active].takeUnless { adding }
+    val states = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    fun forget(key: String) {
+        states.removeState(key)
+        MobileNotifications.forget(key)
+        pool.forget(key)
+    }
+    val visibleSession = current?.takeIf {
+        it.screen.desktop.value == null && (it.screen.tab.value == HostTab.Chat || it.screen.workSession != null)
+    }?.screen?.sessionID?.takeIf { it.isNotBlank() }
+    LaunchedEffect(current, visibleSession) { MobileNotifications.visible(current?.computer?.key.orEmpty(), visibleSession) }
+
     var scanning by remember { mutableStateOf(false) }
     var manual by rememberSaveable { mutableStateOf(link.isNotBlank()) }
     var address by remember { mutableStateOf(link) }
@@ -95,17 +125,39 @@ private fun GCode(link: String) {
         })
     }
     var password by remember { mutableStateOf("") }
-    var client by remember { mutableStateOf<Client?>(null) }
     var problem by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val tasks = rememberCoroutineScope()
-    var computers by remember { mutableStateOf(emptyList<Computer>()) }
-    fun connect(account:String?=null) {
+    LaunchedEffect(link, busy) {
+        if (busy || link.isBlank()) return@LaunchedEffect
+        scanning = false
+        adding = true
+        manual = true
+        address = link; code = ""; password = ""
+        handled()
+    }
+    val notice = MobileNotifications.target
+    LaunchedEffect(notice, pool.ready, pool.connections[notice?.key.orEmpty()], busy, computers) {
+        if (!pool.ready || notice == null || busy) return@LaunchedEffect
+        if (computers.none { it.key == notice.key }) {
+            MobileNotifications.consumed()
+            return@LaunchedEffect
+        }
+        scanning = false
+        adding = false
+        manual = false
+        address = ""; code = ""; password = ""
+        pool.select(notice.key)
+        val connection = pool.connections[notice.key] ?: return@LaunchedEffect
+        connection.screen.open(notice)
+        MobileNotifications.consumed()
+    }
+    fun connect() {
         if (busy) return
         val target = address.trim()
         val submittedCode = code
         val relayPassword = password
-        val enteringCode = account == null && manual && !Hostkit.isPairingQR(target)
+        val enteringCode = manual && !Hostkit.isPairingQR(target)
         if (enteringCode && !hasPairingCodeLength(submittedCode)) {
             codeError++
             return
@@ -114,30 +166,30 @@ private fun GCode(link: String) {
         codeError = 0
         problem = ""
         tasks.launch {
+            var opened: Client? = null
             try {
-                val host = withContext(Dispatchers.IO) {
-                    val saved=if(account==null)"" else requireNotNull(Keychain.get(account)){"设备凭据不可用，请重新扫码"}
-                    Hostkit.connect(target, submittedCode, relayPassword, Build.MODEL, saved).also {
-                        try {
-                            val key=account?:Computers.save(it.credential(),target)
-                            Computers.select(key)
-                        } catch (e: Exception) { it.close(); throw e }
-                    }
+                val pc = withContext(Dispatchers.IO) {
+                    val host = Hostkit.connect(target, submittedCode, relayPassword, Build.MODEL, "")
+                    opened = host
+                    Computers.save(host.credential(), target)
                 }
-                computers=withContext(Dispatchers.IO){Computers.list()}
-                client = host
+                states.removeState(pc.key)
+                pool.install(pc, requireNotNull(opened))
+                opened = null
+                adding = false
                 manual=false
                 address = ""; code = ""; password = ""
             } catch (e: Exception) {
                 if (e.message != "pairing-code-invalid") problem = e.message.orEmpty()
                 else if (!enteringCode) problem = "配对邀请已失效，请重新扫码。"
                 else if (manual && address.trim() == target && code == submittedCode) codeError++
-            } finally { busy = false }
+            } finally { opened?.close(); busy = false }
         }
     }
-    LaunchedEffect(Unit) {
-        computers=withContext(Dispatchers.IO){Computers.list()}
-        if(link.isBlank() && computers.any{it.key==Computers.active}) connect(Computers.active)
+    if (!pool.ready) return
+    BackHandler(adding && computers.isNotEmpty() && !manual && !scanning && !busy) {
+        adding = false
+        address = ""; code = ""; password = ""
     }
     if(scanning){
         QRScannerView(onCode={ raw ->
@@ -149,14 +201,12 @@ private fun GCode(link: String) {
         }, onCancel={scanning=false})
         return
     }
-    val desktop = rememberSaveable { mutableStateOf<String?>(null) }
-    val currentTab = remember(client) { mutableStateOf(if (desktop.value == Computers.active) HostTab.Me else HostTab.Chat) }
-    val grouped = currentTab.value == HostTab.Me
+    val pairing = adding || computers.isEmpty()
+    val grouped = current?.screen?.tab?.value == HostTab.Me
     Surface(color = if (grouped) Theme.Surface.grouped else MaterialTheme.colorScheme.background) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = if (client == null) 14.dp else 0.dp),
+        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = if (pairing) 14.dp else 0.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val host = client
-            if (host == null) {
+            if (pairing) {
                 fun backToScan() {
                     manual = false
                     codeError = 0
@@ -172,8 +222,8 @@ private fun GCode(link: String) {
                         Spacer(Modifier.height(8.dp))
                         Text("连接你的电脑",style=IosFont.body,color=Sys.secondaryLabel)
                         Spacer(Modifier.weight(1f))
-                        computers.forEach{pc->
-                            TextButton(onClick={connect(pc.key)},enabled=!busy){IosLabel(pc.name,"desktopcomputer")}
+                        if (computers.isNotEmpty()) {
+                            TextButton(onClick = { adding = false; address = ""; code = ""; password = "" }, enabled = !busy) { Text("取消") }
                         }
                         Box(Modifier.fillMaxWidth().height(4.dp)) {
                             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -231,39 +281,19 @@ private fun GCode(link: String) {
                     )
                 }
             } else {
-                val manager = LocalContext.current.getSystemService(android.net.ConnectivityManager::class.java)
-                DisposableEffect(host) {
-                    val callback = object : android.net.ConnectivityManager.NetworkCallback() {
-                        private var current = manager?.activeNetwork
-                        override fun onAvailable(network: android.net.Network) {
-                            if (network != current) {
-                                current = network
-                                host.networkChanged()
-                            }
-                        }
-                        override fun onLost(network: android.net.Network) {
-                            if (network == current) current = null
+                val online = pool.connections.values.filter { it.online }.map { it.computer.key }.toSet()
+                ComputerBar(computers, active, online, pool::select, { adding = true }, ::forget)
+                if (current != null) {
+                    states.SaveableStateProvider(active) {
+                        key(current, current.screen.navigation) {
+                            Conversations(current, computers, { pc ->
+                                if (pc == null) adding = true else pool.select(pc.key)
+                            }) { forget(active) }
                         }
                     }
-                    manager?.registerDefaultNetworkCallback(callback)
-                    onDispose {
-                        manager?.unregisterNetworkCallback(callback)
-                        host.close()
-                    }
-                }
-                key(host){
-                    Conversations(host,currentTab,desktop,computers,{pc->
-                        if(!busy){
-                            client=null
-                            if(pc!=null)connect(pc.key)
-                        }
-                    }){
-                        val current=Computers.active
-                        Computers.forget()
-                        computers=computers.filterNot{it.key==current}
-                        client=null
-                    }
-                }
+                } else if (pool.failed[active] == true) {
+                    TextButton(onClick = { computers.find { it.key == active }?.let(pool::restore) }) { Text("连接失败 · 重试") }
+                } else LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         }
     }
@@ -288,7 +318,7 @@ internal class ChatDraft<T> {
 
     fun save(session: String, drafts: MutableMap<String, ChatDraft<T>>) {
         if (session.isEmpty()) return
-        if (hasInput) drafts[session] = this else drafts.remove(session)
+        if (hasInput || readingFile.value) drafts[session] = this else drafts.remove(session)
     }
 
     fun intent(session: String, project: String, model: String) = SendIntent(
@@ -297,59 +327,41 @@ internal class ChatDraft<T> {
 }
 
 @Composable
-private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<HostTab>, desktop: MutableState<String?>,
+private fun ColumnScope.Conversations(connection: ComputerConnection,
     computers:List<Computer>,switch:(Computer?)->Unit, forget: () -> Unit) {
-    var selected by remember { mutableStateOf<String?>(null) }
-    var snapshot by remember { mutableStateOf(JSONObject()) }
-    var tab by currentTab
-    var memoryRequested by remember { mutableStateOf(false) }
-    val memoryOpen = tab == HostTab.Me && memoryRequested
-    var workPending by remember { mutableStateOf(false) }
-    var canManageMemory by remember { mutableStateOf(false) }
-    var workSession by remember { mutableStateOf<String?>(null) }
-    var answering by remember { mutableStateOf<String?>(null) }
-    val watchingWork = tab.watchesWork(memoryOpen, workSession)
-    var workSnapshot by remember(watchingWork) { mutableStateOf<JSONObject?>(null) }
-    var error by remember { mutableStateOf("") }
-    var attempt by remember { mutableIntStateOf(0) }
-    var busy by remember { mutableStateOf(false) }
-    val tasks = rememberCoroutineScope()
+    val host = connection.host
+    val screen = connection.screen
+    val desktop = screen.desktop
+    var selected by screen::selected
+    val snapshot = screen.snapshot
+    var tab by screen.tab
+    var memoryRequested by screen::memoryRequested
+    val memoryOpen = screen.memoryOpen
+    val workPending = screen.workPending
+    val canManageMemory = screen.canManageMemory
+    var workSession by screen::workSession
+    var answering by screen::answering
+    val watchingWork = screen.watchingWork
+    val workSnapshot = screen.workSnapshot
+    var error by screen::error
+    var attempt by screen::attempt
+    var busy by screen::busy
+    val tasks = connection.tasks
     val conversation = workSession ?: selected
     val activeSession = answering ?: conversation
-    val drafts = remember { mutableStateMapOf<String, ChatDraft<Submission>>() }
-    val projectDraft = remember(selected == null) { ChatDraft<Submission>() }
+    val drafts = screen.drafts
+    val projectDraft = screen.projectDraft
     val page = remember(conversation) {
         if (conversation == "") projectDraft else drafts[conversation.orEmpty()] ?: ChatDraft<Submission>()
     }
-    val currentPage by rememberUpdatedState(page)
+    fun isCurrentPage() = (screen.workSession ?: screen.selected) == conversation
     val id = activeSession.orEmpty()
     val sessions = remember(snapshot) { snapshot.rows("Sessions") }
     val threads = remember(sessions) { sessions.mainThreads() }
     val session = sessions.find { it.optString("ID") == id }
     val runID = session?.optString("RunID").orEmpty()
     val running = session?.optString("Status") == "working"
-    val offline = snapshot.optBoolean("Offline")
-    LaunchedEffect(id, attempt, watchingWork) {
-        error = ""
-        val version = withContext(Dispatchers.IO) {
-            synchronized(host) {
-                ensureActive()
-                if (watchingWork) host.watchWork() else host.watch(id)
-            }
-        }
-        while (isActive) {
-            val next = withContext(Dispatchers.IO) { host.next(version).takeIf { it.isNotEmpty() }?.let(::JSONObject) }
-            if (next == null) {
-                if (error.isBlank()) error = "连接已断开"
-                break
-            }
-            if (next.optString("Error").isNotEmpty()) { error = next.getString("Error"); break }
-            workPending = next.optBoolean("WorkPending")
-            canManageMemory = next.optBoolean("CanManageMemory")
-            if (!canManageMemory) memoryRequested = false
-            if (watchingWork) workSnapshot = next else snapshot = next
-        }
-    }
+    val offline = !connection.online || snapshot.optBoolean("Offline")
     val draftID = conversation.orEmpty()
     val project by page.project
     var model by page.model
@@ -360,6 +372,7 @@ private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<Hos
     var readingFile by page.readingFile
     var unconfirmed by page.unconfirmed
     DisposableEffect(page) {
+        if (draftID.isNotEmpty()) drafts[draftID] = page
         onDispose { page.save(draftID, drafts) }
     }
     fun currentIntent() = page.intent(draftID, project, model)
@@ -406,6 +419,7 @@ private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<Hos
         if (watchingWork) {
             pages.SaveableStateProvider(if (memoryOpen) "memory" else HostTab.Work.name) {
                 WorkHome(host, workSnapshot, error, session?.optString("Project").orEmpty(),
+                    route = screen.route, routed = { screen.route = null },
                     memoryOnly = memoryOpen, retry = { host.wake(); attempt++ }, exit = ::closeMemory,
                     openSession = { target ->
                         history = false
@@ -425,13 +439,13 @@ private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<Hos
         if (tab == HostTab.Files || tab == HostTab.Terminal) {
             pages.SaveableStateProvider(tab.name) {
                 key(session?.optString("Project")) {
-                    Workspace(host, snapshot, session, tab.title) { tab = HostTab.Chat }
+                    Workspace(host, snapshot, session, tab.title, screen) { tab = HostTab.Chat }
                 }
             }
             return@Column
         }
         if (history && session != null) {
-            Workspace(host, snapshot, session, "历史") { history = false }
+            Workspace(host, snapshot, session, "历史", screen) { history = false }
             return@Column
         }
         val title = session?.optString("Title")?.ifBlank { "新对话" } ?: if (activeSession == null) "对话" else "新对话"
@@ -447,7 +461,7 @@ private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<Hos
                 NavGroupIcon("clock", contentDescription = "历史") { history = true }
             }
         })
-        if (error.isNotBlank() || offline) {
+        if (error.isNotBlank() || offline && snapshot.length() > 0) {
             TextButton(onClick = { host.wake(); attempt++ }) { Text(error.ifBlank { "连接中断" } + " · 重试") }
         }
         if (activeSession == null) {
@@ -556,9 +570,9 @@ private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<Hos
                 tasks.launch {
                     try {
                         withContext(Dispatchers.IO) { action() }
-                        if (currentPage === page) error = ""
+                        if (isCurrentPage()) error = ""
                     } catch (e: Exception) {
-                        if (currentPage === page) error = e.message.orEmpty()
+                        if (isCurrentPage()) error = e.message.orEmpty()
                     } finally { busy = false }
                 }
             }
@@ -630,13 +644,13 @@ private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<Hos
                             if (!readingFile && currentIntent() == intent) {
                                 draft = ""
                                 file = null
-                                if (currentPage === page && id.isEmpty()) selected = null
+                                if (isCurrentPage() && id.isEmpty()) selected = null
                             }
                         }
-                        if (currentPage === page) error = ""
+                        if (isCurrentPage()) error = ""
                     } catch (e: Exception) {
                         if (!stop) unconfirmed = operation?.takeIf { it.submission.pending() }
-                        if (currentPage === page) error = e.message.orEmpty()
+                        if (isCurrentPage()) error = e.message.orEmpty()
                     }
                     finally { busy = false }
                 }

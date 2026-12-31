@@ -116,6 +116,7 @@ var routeScopes = map[string]hostauth.Scope{
 	"GET /v1/instructions":               hostauth.Read,
 	"GET /v1/snapshot":                   hostauth.Read,
 	"GET /v1/state/{domain}":             hostauth.Read,
+	"GET /v1/alerts":                     hostauth.Read,
 	"GET /v1/events":                     hostauth.Read,
 	"POST /v1/commands":                  hostauth.Control,
 	"POST /v1/directories":               hostauth.Read,

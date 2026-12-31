@@ -28,9 +28,16 @@ internal val legionStages = mapOf(
 )
 
 @Composable
-internal fun ColumnScope.LegionPage(data: WorkData, actions: WorkActions, picker: @Composable () -> Unit) {
+internal fun ColumnScope.LegionPage(data: WorkData, actions: WorkActions, picker: @Composable () -> Unit,
+    route: WorkTarget?, routed: () -> Unit
+) {
     var squadId by rememberSaveable { mutableStateOf("") }
     var operationId by rememberSaveable { mutableStateOf("") }
+    if (route != null) LaunchedEffect(route) {
+        squadId = ""
+        operationId = route.operationID
+        routed()
+    }
     var creating by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
     val operation = data.operations.find { it.optString("id") == operationId }

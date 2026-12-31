@@ -97,6 +97,7 @@ type Device struct {
 	Current  bool   `json:"current"`
 }
 type Session struct {
+	PendingQuestionID string                     `json:"pendingQuestionId,omitempty"`
 	ActivityGlyph     string                     `json:"activityGlyph,omitempty"`
 	ArchivedAt        time.Time                  `json:"archivedAt,omitzero"`
 	ModelRetry        *model.RetryStatus         `json:"modelRetry,omitempty"`

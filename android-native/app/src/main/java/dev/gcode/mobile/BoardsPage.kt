@@ -13,13 +13,21 @@ import org.json.JSONObject
 private val boardLanes = linkedMapOf("todo" to "待办", "doing" to "进行中", "review" to "待验收", "done" to "完成")
 
 @Composable
-internal fun ColumnScope.BoardsPage(data: WorkData, actions: WorkActions, picker: @Composable () -> Unit) {
+internal fun ColumnScope.BoardsPage(data: WorkData, actions: WorkActions, picker: @Composable () -> Unit,
+    route: WorkTarget?, routed: () -> Unit
+) {
     var selected by rememberSaveable { mutableStateOf("") }
+    var cardID by rememberSaveable { mutableStateOf("") }
+    if (route != null) LaunchedEffect(route) {
+        selected = route.boardID
+        cardID = route.cardID
+        routed()
+    }
     var creating by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
     val board = data.boards.find { it.optString("id") == selected }
     if (board != null) {
-        key(selected) { BoardPage(data, actions, board) { selected = "" } }
+        key(selected) { BoardPage(data, actions, board, cardID, { cardID = it }) { selected = "" } }
         return
     }
     val canCreate = data.projects.isNotEmpty() && actions.ready
@@ -39,6 +47,7 @@ internal fun ColumnScope.BoardsPage(data: WorkData, actions: WorkActions, picker
             val project = data.projectName(item.getString("projectId"))
             IosSection(modifier = workRowMotion()) {
                 WorkLink(item.getString("name"), "checklist", "$project · " + counts.joinToString(" · ").ifBlank { "暂无卡片" }, false) {
+                    cardID = ""
                     selected = item.getString("id")
                 }
             }
@@ -48,12 +57,12 @@ internal fun ColumnScope.BoardsPage(data: WorkData, actions: WorkActions, picker
 }
 
 @Composable
-private fun ColumnScope.BoardPage(data: WorkData, actions: WorkActions, board: JSONObject, back: () -> Unit) {
+private fun ColumnScope.BoardPage(data: WorkData, actions: WorkActions, board: JSONObject,
+    selected: String, selectCard: (String) -> Unit, back: () -> Unit) {
     val boardId = board.getString("id")
     val cards = remember(board) { board.rows("cards") }
     val groups = remember(cards) { cards.groupBy { it.getString("column") } }
     var lane by rememberSaveable { mutableStateOf(listOf("review", "todo", "doing", "done").firstOrNull { it in groups } ?: "todo") }
-    var selected by rememberSaveable { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf(false) }
     var delete by remember { mutableStateOf(false) }
@@ -64,7 +73,7 @@ private fun ColumnScope.BoardPage(data: WorkData, actions: WorkActions, board: J
         val current = card.getString("column")
         if (lane != current) LaunchedEffect(current) { lane = current }
         key(selected) {
-            BoardCardPage(data, actions, boardId, card, groups[current].orEmpty()) { selected = "" }
+            BoardCardPage(data, actions, boardId, card, groups[current].orEmpty()) { selectCard("") }
         }
         return
     }
@@ -106,7 +115,7 @@ private fun ColumnScope.BoardPage(data: WorkData, actions: WorkActions, board: J
             val feedback = row.optString("feedback").takeIf { lane == "todo" }.orEmpty()
             val preview = feedback.ifBlank { row.optString("result").ifBlank { row.optString("body") } }
             IosSection(modifier = workRowMotion()) {
-                IosRow(onClick = { selected = row.getString("id") }, separator = false) {
+                IosRow(onClick = { selectCard(row.getString("id")) }, separator = false) {
                     Column(Modifier.weight(1f).padding(end = SettingsGrid.rowGapX),
                         verticalArrangement = Arrangement.spacedBy(SettingsGrid.subtitleGapY)) {
                         T(row.getString("title"), IosFont.headline, maxLines = 2)

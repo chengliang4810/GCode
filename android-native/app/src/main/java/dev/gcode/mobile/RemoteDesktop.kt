@@ -1,6 +1,9 @@
 package dev.gcode.mobile
 
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.BitmapFactory
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
@@ -32,12 +35,18 @@ import kotlinx.coroutines.*
 fun ColumnScope.RemoteDesktop(host: Client, exit: () -> Unit) {
     val owner = LocalLifecycleOwner.current
     val activity = LocalActivity.current
+    val originalOrientation = rememberSaveable { activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
     DisposableEffect(owner, activity) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP && activity?.isChangingConfigurations != true) exit()
         }
         owner.lifecycle.addObserver(observer)
-        onDispose { owner.lifecycle.removeObserver(observer) }
+        onDispose {
+            owner.lifecycle.removeObserver(observer)
+            if (activity != null && !activity.isChangingConfigurations && activity.requestedOrientation != originalOrientation) {
+                activity.requestedOrientation = originalOrientation
+            }
+        }
     }
     var attempt by remember { mutableIntStateOf(0) }
     var frame by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -123,6 +132,8 @@ internal fun DesktopViewer(
     var settings by remember { mutableStateOf(false) }
     var keyboard by remember { mutableStateOf(false) }
     var collapsed by remember { mutableStateOf(false) }
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val activity = LocalActivity.current
     BackHandler {
         when {
             keyboard -> keyboard = false
@@ -134,7 +145,7 @@ internal fun DesktopViewer(
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
                 val extra = maxHeight - maxWidth * (picture.height.toFloat() / picture.width)
-                val padHeight = if (pointer && !collapsed && !keyboard && mode == ScreenScaleMode.Fit && extra >= 200.dp)
+                val padHeight = if (!landscape && pointer && !collapsed && !keyboard && mode == ScreenScaleMode.Fit && extra >= 200.dp)
                     minOf(extra - 24.dp, maxHeight * 0.48f) else 0.dp
                 DesktopCanvas(picture, pad, mode, pointer, reset, padHeight, flush, Modifier.fillMaxSize())
                 if (padHeight > 0.dp) {
@@ -173,6 +184,17 @@ internal fun DesktopViewer(
                             Sym(if (pointer) "cursorarrow" else "hand.point.up.left", 18.dp, Theme.Text.primary)
                             Spacer(Modifier.width(6.dp))
                             Text(if (pointer) "指针" else "触控", color = Theme.Text.primary)
+                        }
+                        IconButton(onClick = {
+                            activity?.requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                                else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        }) {
+                            Sym(
+                                if (landscape) "rectangle.portrait.rotate" else "rectangle.landscape.rotate",
+                                20.dp,
+                                Theme.Text.primary,
+                                contentDescription = if (landscape) "切换竖屏" else "切换横屏",
+                            )
                         }
                         IconButton(onClick = { keyboard = true }) { Sym("keyboard", 22.dp, Theme.Text.primary, contentDescription = "键盘") }
                         IconButton(onClick = { settings = true }) { Sym("gearshape", 20.dp, Theme.Text.primary, contentDescription = "画面与手势") }

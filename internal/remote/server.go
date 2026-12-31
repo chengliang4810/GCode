@@ -117,6 +117,7 @@ func (s Server) Handler() (http.Handler, error) {
 	mux.HandleFunc("POST /v1/directories", directoryHandler(s, "browsing", contracts.ProjectDirectoryService.ListDirectories))
 	mux.HandleFunc("POST /v1/directory-locations", directoryHandler(s, "browsing", contracts.ProjectDirectoryService.ListDirectoryLocations))
 	mux.HandleFunc("POST /v1/directory-create", directoryHandler(s, "creation", contracts.ProjectDirectoryCreator.CreateDirectory))
+	mux.HandleFunc("GET /v1/alerts", s.eventHandler(streamID, receipts))
 	mux.HandleFunc("GET /v1/events", s.eventHandler(streamID, receipts))
 	return s.authorize(mux), nil
 }
