@@ -124,6 +124,8 @@ func TestDesktopLocalComposerHistory(t *testing.T) {
 				t.Fatal(err)
 			}
 			waitValue(draft)
+			key("Up", draft)
+			key("Home", draft)
 			key("Up", newest)
 			key("Down", draft)
 			key("Up", newest)
@@ -134,6 +136,9 @@ func TestDesktopLocalComposerHistory(t *testing.T) {
 			key("Down", "")
 			// Capture after keyboard checks: native capture can change window focus.
 			app.capture("other-conversation-draft")
+			app.act("sidebar-session:"+ids[first], "press", "")
+			app.waitKey("user-message-date:" + newestID)
+			waitValue(draft)
 		})
 	}
 }

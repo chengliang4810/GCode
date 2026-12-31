@@ -39,6 +39,7 @@ type promptEditor struct {
 	doc            *richtext.Document
 	preedit        string
 	history        promptHistory
+	chips          []*promptChip
 	start, end     int
 	query, trigger string
 	dismissed      string
@@ -371,7 +372,11 @@ func (a *App) preparePromptEditor(p composerSurfaceProps) *promptEditor {
 		s.menuRevision = ui.NewSignal(uint64(0))
 		s.blockedReason = ui.NewSignal("")
 	}
-	if s.raw != *p.draft || s.doc == nil {
+	expected := s.raw
+	if s.history.next > 0 {
+		expected = promptCanonical(s.history.draft)
+	}
+	if expected != *p.draft || s.doc == nil {
 		a.syncPrompt(s, *p.draft)
 	}
 	return s
@@ -385,7 +390,10 @@ func (s *promptEditor) refreshMenu() {
 
 func (a *App) promptInput(focused bool, p composerSurfaceProps, s *promptEditor) {
 	s.raw = promptCanonical(s.doc.Text())
-	if *p.draft != s.raw {
+	if s.history.next > 0 && s.history.version != s.doc.Version() {
+		s.history = promptHistory{}
+	}
+	if s.history.next == 0 && *p.draft != s.raw {
 		*p.draft = s.raw
 		// History editors share the input control but own a different document.
 		if p.controls.pane != "" && s.scope != a.sessionID {
@@ -396,10 +404,16 @@ func (a *App) promptInput(focused bool, p composerSurfaceProps, s *promptEditor)
 			a.saveMessageDraft(s.scope, s.raw)
 		}
 	}
+	s.chips = nil
 	for _, run := range s.doc.Text().Runs(0, s.doc.Text().Len()) {
 		parts := contracts.ParsePrompt(run.Attributes.Tag)
 		if len(parts) == 1 && parts[0].Reference != nil && run.Attributes.Attachment != nil {
-			a.stylePromptAttachment(run.Attributes.Attachment, *parts[0].Reference)
+			attachment := run.Attributes.Attachment
+			a.stylePromptAttachment(attachment, *parts[0].Reference)
+			chip := &promptChip{ref: *parts[0].Reference}
+			s.chips = append(s.chips, chip)
+			paint := attachment.Draw
+			attachment.Draw = func(p *ui.Painter, bounds ui.Rect) { chip.bounds = bounds; paint(p, bounds) }
 		}
 	}
 	start, end := s.doc.Selection()
@@ -418,7 +432,7 @@ func (a *App) promptInput(focused bool, p composerSurfaceProps, s *promptEditor)
 	s.refreshMenu()
 }
 
-func (a *App) promptKey(p composerSurfaceProps, s *promptEditor, key ui.Key, mods ui.Modifiers, font ui.Font, textWidth float32) bool {
+func (a *App) promptKey(p composerSurfaceProps, s *promptEditor, key ui.Key, mods ui.Modifiers) bool {
 	// The rich-text editor's link command also uses Mod+K. Give the
 	// configured command palette binding priority while composing.
 	if !a.shortcutRecording() {
@@ -469,8 +483,14 @@ func (a *App) promptKey(p composerSurfaceProps, s *promptEditor, key ui.Key, mod
 			return true
 		}
 	}
-	if mods == 0 && (key == ui.KeyUp || key == ui.KeyDown) {
-		return a.browsePromptHistory(s, p.draft, key, font, textWidth)
+	if mods == 0 && key == ui.KeyTab && !s.open {
+		if suggestion := a.nextPrompt(p, s); suggestion != "" {
+			s.doc.Insert(richtext.NewText(suggestion))
+			return true
+		}
+	}
+	if mods == 0 && (key == ui.KeyUp || key == ui.KeyDown || key == ui.KeyEscape && s.history.next > 0) {
+		return a.browsePromptHistory(s, key)
 	}
 	if key == ui.KeyEscape && mods == 0 && a.state.Settings.General.StopWithEscape && p.isRunning() && p.onStop != nil {
 		if p.stopping == nil || !p.stopping() {

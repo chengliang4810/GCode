@@ -4,7 +4,7 @@ import (
 	"strings"
 
 	"gcode/internal/contracts"
-	"github.com/egoist/mygo/style"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 )
@@ -38,7 +38,7 @@ func userPromptHistory(messages []contracts.Message) []string {
 	return entries
 }
 
-func (a *App) browsePromptHistory(s *promptEditor, draft *string, key ui.Key, font ui.Font, textWidth float32) bool {
+func (a *App) browsePromptHistory(s *promptEditor, key ui.Key) bool {
 	if s.scope == "" {
 		return false
 	}
@@ -47,29 +47,20 @@ func (a *App) browsePromptHistory(s *promptEditor, draft *string, key ui.Key, fo
 		*h = promptHistory{}
 	}
 	anchor, caret := s.doc.Selection()
-	if anchor != caret {
+	if anchor != caret && key != ui.KeyEscape {
 		return false
 	}
 	current := s.doc.Text()
 	if h.next == 0 {
-		if key != ui.KeyUp {
+		if key != ui.KeyUp || caret != 0 {
 			return false
-		}
-		// A single visible line (or the start of a multiline draft) has no
-		// line above it. Measure the current text: the last paint may still
-		// describe a different draft when keys arrive before a redraw.
-		if caret != 0 {
-			text := current.String()
-			if composerHasNewline(text) || (textWidth > 0 && len(ui.ShapeRichText(promptMeasureSpans(s, text), style.Of(style.Font(font.Family), style.FontSize(font.Size)), textWidth).Lines) > 1) {
-				return false
-			}
 		}
 		h.entries = userPromptHistory(a.state.Messages[s.scope])
 		if len(h.entries) == 0 {
 			return false
 		}
 		h.draft, h.caret = current, caret
-	} else if caret != current.Len() && (key != ui.KeyUp || caret != 0) {
+	} else if key != ui.KeyEscape && caret != current.Len() && (key != ui.KeyUp || caret != 0) {
 		return false
 	}
 
@@ -79,6 +70,8 @@ func (a *App) browsePromptHistory(s *promptEditor, draft *string, key ui.Key, fo
 			return true
 		}
 		h.next++
+	} else if key == ui.KeyEscape {
+		h.next = 0
 	} else {
 		h.next--
 	}
@@ -95,7 +88,7 @@ func (a *App) browsePromptHistory(s *promptEditor, draft *string, key ui.Key, fo
 	})
 	h.version = s.doc.Version()
 	s.raw = promptCanonical(s.doc.Text())
-	*draft = s.raw
+	s.refreshMenu()
 	// Recalled literal triggers should not take the next arrow as a picker key.
 	s.start, _, _, _ = promptQuery(s.doc.Text().String(), caret)
 	s.end = caret

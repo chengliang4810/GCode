@@ -251,9 +251,7 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			}
 
 			options.OnKey = func(key ui.Key, mods ui.Modifiers) bool {
-				padding := metrics.Peek().padding
-				inputTextWidth := input.Bounds().W - padding[1] - padding[3]
-				return a.promptKey(p, prompt, key, mods, font, inputTextWidth)
+				return a.promptKey(p, prompt, key, mods)
 			}
 			input = richtext.EditorBase(prompt.doc, options).Key(p.keyPrefix + "input").Style(s.MinWidth(0)).FocusRing(false).KeepScrollbars(true)
 			if p.inputDisabled != nil {
@@ -317,6 +315,7 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 					a.activatePane(p.controls.pane)
 				}
 			})
+			a.promptReferencePreview(input, prompt)
 			input.DrawOver(func(_ *ui.Painter, bounds ui.Rect) { p.input.bounds = bounds })
 			defaultPlaceholder := tr("Do anything…")
 			ui.Text(func() string {
@@ -324,6 +323,11 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 				composing := preedit.Get() != ""
 				if prompt.doc.Text().Len() != 0 || composing {
 					return ""
+				}
+				if input.Focused() {
+					if hint := a.nextPrompt(p, prompt); hint != "" {
+						return "Tab  ·  " + hint
+					}
 				}
 				return defaultPlaceholder
 			}).Style(shaping, s.TextColor(a.palette.Faint), s.SingleLine(true), s.Dynamic(func() s.Attr {
@@ -419,6 +423,20 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			})
 		})
 	})
+	composer.Children(func() {
+		ui.DynamicOn(func() string {
+			prompt.menuRevision.Get()
+			h := prompt.history
+			if h.next == 0 {
+				return ""
+			}
+			return tr("History %d/%d · Esc", len(h.entries)-h.next+1, len(h.entries))
+		}, func(label string) {
+			if label != "" {
+				controlResourceBadge(label).Key(p.keyPrefix+"prompt-history").PassThrough(true).Style(s.Position(s.Absolute), s.Right(8), s.Bottom(s.Percent(100)))
+			}
+		})
+	})
 	a.promptPanel(composer, p, prompt, func() { input.Focus() })
 	// Highlight the receiving editor even if the referenced chip is scrolled out of view.
 	composer.Style(s.Dynamic(func() s.Attr {
@@ -444,10 +462,8 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 		}
 		if leaf, ok := leafOf(a.paneShownTree(a.paneRegion().tree), pane); ok {
 			a.bindConversationDrop(composer, leaf, func(ui.Point) worklayout.Zone { return worklayout.ZoneCenter })
-			composer.Style(s.When(func() bool {
-				drop := a.paneDropSignal().Get()
-				return drop.Visible && !drop.Disabled && drop.Intent.Kind == worklayout.IntentReference && drop.Target == leaf.ID
-			}, s.BorderColor(a.palette.Accent)))
+			a.composerDragFeedback(composer, leaf.ID, p)
+
 		}
 	}
 }

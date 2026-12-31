@@ -32,13 +32,12 @@ func TestComposerPromptHistoryNavigation(t *testing.T) {
 	if err := tt.Click("Draft"); err != nil {
 		t.Fatal(err)
 	}
-	a.prompt.doc.SetSelection(2, 2)
+	a.prompt.doc.SetSelection(0, 0)
 	tt.Frame()
 	for _, step := range []struct {
 		key  ui.Key
 		want string
 	}{
-		{ui.KeyDown, draft},
 		{ui.KeyUp, latest},
 		{ui.KeyUp, oldest},
 		{ui.KeyUp, oldest},
@@ -47,7 +46,7 @@ func TestComposerPromptHistoryNavigation(t *testing.T) {
 		{ui.KeyDown, draft},
 	} {
 		tt.Key(0, step.key)
-		if got := a.draft; got != step.want {
+		if got := a.prompt.raw; got != step.want || a.draft != draft {
 			t.Fatalf("key %v: draft=%q, want %q", step.key, got, step.want)
 		}
 		if step.want == latest && (a.prompt.open || !strings.ContainsRune(a.prompt.doc.Text().String(), '\ufffc')) {
@@ -56,12 +55,17 @@ func TestComposerPromptHistoryNavigation(t *testing.T) {
 	}
 	// The first Down is native and can move a single-line caret to the end.
 	// Check restoration separately without a native Down before or after it.
-	a.prompt.doc.SetSelection(2, 2)
+	a.prompt.doc.SetSelection(0, 0)
 	tt.Frame()
 	tt.Key(0, ui.KeyUp)
 	tt.Key(0, ui.KeyDown)
-	if start, end := a.prompt.doc.Selection(); start != 2 || end != 2 || a.draft != draft {
+	if start, end := a.prompt.doc.Selection(); start != 0 || end != 0 || a.draft != draft {
 		t.Fatalf("draft or caret was not restored: %q [%d,%d]", a.draft, start, end)
+	}
+	tt.Key(0, ui.KeyUp)
+	tt.Key(0, ui.KeyEscape)
+	if a.prompt.raw != draft || a.draft != draft {
+		t.Fatal("Escape lost original draft")
 	}
 	if sends != 0 || stops != 0 {
 		t.Fatalf("arrows triggered send or stop: %d, %d", sends, stops)
@@ -88,8 +92,9 @@ func TestComposerPromptHistoryEditingAndScope(t *testing.T) {
 	if a.draft != "first input edited" {
 		t.Fatalf("Down replaced edited draft: %q", a.draft)
 	}
+	a.prompt.doc.SetSelection(0, 0)
 	tt.Key(0, ui.KeyUp)
-	if a.draft != "new input" {
+	if a.prompt.raw != "new input" {
 		t.Fatalf("editing did not restart history: %q", a.draft)
 	}
 	tt.Key(0, ui.KeyDown)
@@ -107,7 +112,7 @@ func TestComposerPromptHistoryEditingAndScope(t *testing.T) {
 		t.Fatalf("previous session draft leaked: %q", a.draft)
 	}
 	tt.Key(0, ui.KeyUp)
-	if a.draft != "second input" {
+	if a.prompt.raw != "second input" {
 		t.Fatalf("previous session history leaked: %q", a.draft)
 	}
 	a.selectSession("")
@@ -130,9 +135,10 @@ func TestComposerPromptHistoryUsesSideConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Type("Side draft")
+	a.sideComposer(child.ID).prompt.doc.SetSelection(0, 0)
 	tt.Key(0, ui.KeyUp)
 	state := a.sideComposer(child.ID)
-	if state.Draft != "child input" || a.draft != "Preserve the central draft" {
+	if state.prompt.raw != "child input" || state.Draft != "Side draft" || a.draft != "Preserve the central draft" {
 		t.Fatalf("side recall crossed conversation scopes: side=%q central=%q", state.Draft, a.draft)
 	}
 	tt.Key(0, ui.KeyDown)

@@ -119,39 +119,35 @@ func TestDraftImportBlocksSendWithoutChangingAction(t *testing.T) {
 	}
 }
 
-func TestDraftNewBlankCanvasResetsMountedInput(t *testing.T) {
-	for _, action := range []string{"click", "enter"} {
-		t.Run(action, func(t *testing.T) {
-			a := testApp(t)
-			holdDesktopJobs(t, a)
-			tt := ui.NewTester(a.View, 1320, 880)
-			if err := tt.Focus("Message"); err != nil {
-				t.Fatal(err)
-			}
-			tt.Type("OldText")
-			if err := tt.Click("New conversation"); err != nil {
-				t.Fatal(err)
-			}
-			button, ok := tt.AccessNamed("Send message")
-			if !ok {
-				t.Fatal("missing send button")
-			}
-			if action == "click" {
-				tt.ClickAt(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
-			}
-			if err := tt.Focus("Message"); err != nil {
-				t.Fatal(err)
-			}
-			tt.Key(0, ui.KeyEnter)
-			if !button.Disabled || a.draft != "" || a.prompt.doc.Text().Len() != 0 || len(queuedOperations[contracts.SendMessage](a)) != 0 {
-				t.Fatalf("stale draft after reset: disabled=%t text=%q sends=%v", button.Disabled, a.draft, queuedOperations[contracts.SendMessage](a))
-			}
-			tt.Type("乙")
-			tt.Key(0, ui.KeyEnter)
-			if sends := queuedOperations[contracts.SendMessage](a); len(sends) != 1 || sends[0].Text != "乙" {
-				t.Fatalf("new draft = %v", sends)
-			}
-		})
+func TestNewConversationKeepsLastCanvasAndSessionEdits(t *testing.T) {
+	a := testApp(t)
+	tt := ui.NewTester(a.View, 1320, 880)
+	defer tt.Close()
+	typeDraft := func(text string) {
+		t.Helper()
+		if err := tt.Focus("Message"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Type(text)
+	}
+	typeDraft("Canvas")
+	id := a.state.Sessions[0].ID
+	a.selectSession(id)
+	tt.Frame()
+	typeDraft("Existing")
+	for range 2 {
+		if err := tt.Click("New conversation"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if a.draft != "Canvas" || a.prompt.doc.Text().String() != "Canvas" {
+			t.Fatalf("canvas lost %q", a.draft)
+		}
+	}
+	a.selectSession(id)
+	tt.Frame()
+	if a.draft != "Existing" {
+		t.Fatalf("session lost %q", a.draft)
 	}
 }
 

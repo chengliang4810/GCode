@@ -79,7 +79,7 @@ func (a *App) newConversation() {
 	if a.deferProviderNavigation(a.newConversation) {
 		return
 	}
-	discarded := a.draftContent("", nil).attachments
+	var discarded []contracts.Attachment
 	a.draftEpoch++
 	a.pendingNew = false
 	a.pendingNewRequestID = ""
@@ -100,8 +100,7 @@ func (a *App) newConversation() {
 	a.footerGit.PendingRef, a.footerGit.CursorRef = "", ""
 	a.footerGit.setRefOpen(false)
 	a.navigate("chat")
-	a.replaceDraft("", nil, composerDraft{})
-	delete(a.sessionStates, "")
+	a.focusComposer = true
 	a.publishTranscriptUpdates()
 	a.releaseAttachments(discarded)
 	a.footerGit.refreshRefView()
@@ -148,7 +147,7 @@ func (a *App) clearComposerProject() {
 	a.publishTranscriptUpdates()
 }
 
-// NewConversation opens an empty draft from the native application menu.
+// NewConversation opens the independent canvas draft from the native application menu.
 func (a *App) NewConversation() { a.newConversation() }
 
 // storeSessionView keeps what the window shows for one conversation, so
