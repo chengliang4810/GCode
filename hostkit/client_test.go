@@ -590,10 +590,17 @@ func TestMobileProjectionPreservesWireEncodingAndAllRows(t *testing.T) {
 }
 
 func TestQueueProjectionSeparatesAttachmentNamesFromEditableText(t *testing.T) {
+	files := []contracts.Attachment{{Name: "note.txt", LocalPath: "private-path"}, {Name: "报告.pdf", AssetRef: "private-asset"}}
+	names := []string{"note.txt", "报告.pdf"}
+	for i := len(files); i < contracts.MaxAttachmentCount; i++ {
+		name := fmt.Sprintf("同名文件-%d-补充材料.txt", i/2)
+		files = append(files, contracts.Attachment{Name: name})
+		names = append(names, name)
+	}
 	state := contracts.Snapshot{
 		Sessions: []contracts.Session{{ID: "chat", Status: contracts.Working}},
 		Queue: []contracts.QueuedMessage{
-			{SessionID: "chat", ID: "file", Delivery: contracts.DeliveryFollowUp, Attachments: []contracts.Attachment{{Name: "note.txt", LocalPath: "private-path"}, {Name: "报告.pdf", AssetRef: "private-asset"}}},
+			{SessionID: "chat", ID: "file", Delivery: contracts.DeliveryFollowUp, Attachments: files},
 			{SessionID: "chat", ID: "steer", Delivery: contracts.DeliverySteer, Text: "check", Attachments: []contracts.Attachment{{Name: "log.txt"}}},
 			{SessionID: "chat", ID: "internal", Source: "background", Attachments: []contracts.Attachment{{Name: "hidden.txt"}}},
 			{SessionID: "other", ID: "other", Attachments: []contracts.Attachment{{Name: "secret.txt"}}},
@@ -618,7 +625,7 @@ func TestQueueProjectionSeparatesAttachmentNamesFromEditableText(t *testing.T) {
 			t.Fatalf("wrong queue scope: %+v", frame.Messages)
 		}
 		file, steer := frame.Messages[0], frame.Messages[1]
-		if file.Role != "queue" || file.Text != "" || !slices.Equal(file.AttachmentNames, []string{"note.txt", "报告.pdf"}) ||
+		if file.Role != "queue" || file.Text != "" || !slices.Equal(file.AttachmentNames, names) ||
 			steer.Role != "user" || steer.Text != "check" || !slices.Equal(steer.AttachmentNames, []string{"log.txt"}) {
 			t.Errorf("missing queued attachments: %+v", frame.Messages)
 		}

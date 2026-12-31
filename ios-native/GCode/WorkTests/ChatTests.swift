@@ -81,6 +81,17 @@ final class ChatTests: XCTestCase {
         for id in ["archived", "reading", "sending", "pending"] { XCTAssertTrue(book.hasDraft(in: id)) }
     }
 
+    func testFullAttachmentBatchKeepsNamesAndEditableTextSeparate() throws {
+        let files = (0..<20).map { "同名文件-\($0 / 2)-补充材料.txt" }
+        let row: [String: Any] = ["ID": "queue:q", "Role": "queue", "Text": "", "AttachmentNames": files]
+        let data = try JSONSerialization.data(withJSONObject: row)
+        let item = try JSONDecoder().decode(Message.self, from: data)
+        XCTAssertEqual(item.AttachmentNames, files)
+        XCTAssertTrue(item.Text.isEmpty)
+        XCTAssertTrue(item.canSaveQueuedText(""))
+        XCTAssertTrue(item.canSaveQueuedText("已确认\n全部附件"))
+    }
+
     func testReadOnlyCanInspectQueueWithoutSendingOrCreatingThreads() throws {
         let raw = #"""
         {"SessionID":"s","Offline":false,"Error":"","CanControl":false,

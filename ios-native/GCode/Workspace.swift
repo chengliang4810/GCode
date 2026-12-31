@@ -494,13 +494,21 @@ struct QueueEditor: View {
 
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading) {
+            Form {
+                Section {
+                    TextField("消息", text: $draft, axis: .vertical)
+                        .lineLimit(3...12).accessibilityLabel("消息")
+                } footer: {
+                    Text(current == nil ? "消息已离开队列，仍可复制草稿。" : "当前不可再编辑，仍可复制草稿。")
+                        .foregroundStyle(Theme.Palette.foreground2)
+                        .opacity(showNotice ? 1 : 0).accessibilityHidden(!showNotice)
+                }
                 MessageAttachments(item: item)
-                TextEditor(text: $draft).accessibilityLabel("消息")
-                Text(current == nil ? "消息已离开队列，仍可复制草稿。" : "当前不可再编辑，仍可复制草稿。")
-                    .foregroundStyle(Theme.Text.secondary)
-                    .opacity(showNotice ? 1 : 0).accessibilityHidden(!showNotice)
-            }.padding().navigationTitle("编辑排队消息").toolbar {
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle("编辑排队消息")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if live {
