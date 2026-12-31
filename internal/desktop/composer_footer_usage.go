@@ -47,10 +47,10 @@ func footerContextDetails(usage contracts.ContextUsage, lang string) string {
 }
 
 func footerUsageColor(p design.Tokens, fraction float64) style.Color {
-	if fraction >= .90 {
+	if fraction >= .95 {
 		return p.Danger
 	}
-	if fraction >= .75 {
+	if fraction >= .80 {
 		return p.Warning
 	}
 	return p.Muted
@@ -100,9 +100,15 @@ func (a *App) composerUsage(session contracts.Session, state *composerUsageState
 				}
 				return a.palette.Faint
 			}
-			trigger := a.footerRing(contextLabel, "", fraction, color, a.palette.Faint, state.contextVisible.Get).Key("context-usage:" + session.ID)
-			a.footerPopover(trigger, state.contextVisible, "Context window menu", 360, false, func() {
-				ui.Dynamic(func() { a.footerContextCard(usage.Get()) })
+			percent := func() string {
+				if v, ok := usage.Get().Fraction(); ok {
+					return fmt.Sprintf("%.0f%%", math.Round(v*100))
+				}
+				return "—"
+			}
+			trigger := a.footerRing(contextLabel, percent, fraction, color, a.palette.Faint, state.contextVisible.Get).Key("context-usage:" + session.ID)
+			a.footerPopover(trigger, state.contextVisible, "Context window menu", 322, false, func() {
+				a.contextPanel(session, usage.Get, state.contextVisible)
 			})
 		})
 	})
@@ -129,32 +135,11 @@ func footerContextSummary(usage contracts.ContextUsage, language string) string 
 		return "—/" + count(*usage.Window)
 	}
 	fraction, _ := usage.Fraction()
-	return fmt.Sprintf("%s/%s (%.1f%%)", count(*usage.Tokens), count(*usage.Window), fraction*100)
+	return fmt.Sprintf("%.0f%% · %s / %s", math.Round(fraction*100), count(*usage.Tokens), count(*usage.Window))
 }
 
-func (a *App) footerContextCard(usage contracts.ContextUsage) {
-	fraction, known := usage.Fraction()
-	ui.Column().Style(style.Width(style.Fill), style.Padding(8), style.Gap(16)).Children(func() {
-		ui.Row().Style(style.Width(style.Fill), style.Height(24), style.Align(style.Center), style.Gap(12)).Children(func() {
-			ui.Text(tr("Context window")).Style(style.FontSize(design.TextSize(design.TextBase)), style.FontWeight(500), style.TextColor(a.palette.Text))
-			ui.Box().Style(style.Grow(1))
-			ui.Text(footerContextSummary(usage, a.state.Settings.General.Language)).Style(style.FontSize(design.TextSize(design.TextSmall)), style.TextColor(a.palette.Muted), style.SingleLine(true), style.FontFeatures("tnum"))
-		})
-		ui.Box().Key("context-capacity-progress").Label("context-capacity-progress").Style(style.Width(style.Fill), style.Height(8), style.Radius(4), style.Background(a.palette.Faint.Alpha(.12)), style.Overflow(style.Clip)).Tooltip(footerContextDetails(usage, a.state.Settings.General.Language)).Draw(func(p *ui.Painter, bounds ui.Rect) {
-			if !known || fraction <= 0 {
-				return
-			}
-			bounds.W *= float32(min(1, max(0, fraction)))
-			p.FillGradient(bounds, ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{{At: 0, Color: a.palette.Accent}, {At: .72, Color: a.palette.Accent}, {At: 1, Color: a.palette.Accent.Alpha(.6)}}}, 4)
-		})
-	})
-}
-
-func (a *App) footerRing(label, value string, fraction func() float64, arc func() style.Color, text style.Color, open func() bool) ui.Element {
+func (a *App) footerRing(label string, value func() string, fraction func() float64, arc func() style.Color, text style.Color, open func() bool) ui.Element {
 	button := ui.ButtonBase().Style(style.Height(max(24, design.TextSize(design.TextSmall)*1.5)), style.Padding(0, 6), style.Radius(design.Controls().ButtonRadius), style.Gap(5), style.Align(style.Center), style.TextColor(text)).Label(tr(label))
-	if value != "" {
-		button.Tooltip(tr(label) + ": " + tr(value))
-	}
 	ink := style.Hex("#000000")
 	if a.palette.Dark {
 		ink = style.Hex("#ffffff")
@@ -174,9 +159,7 @@ func (a *App) footerRing(label, value string, fraction func() float64, arc func(
 			arc()
 			ring.Repaint()
 		})
-		if value != "" {
-			ui.Text(value).Style(style.FontSize(design.TextSize(design.TextSmall)), style.SingleLine(true), style.FontFeatures("tnum"))
-		}
+		designsystem.Counter(value).Style(style.Width(design.TextSize(design.TextSmall)*2.8), style.TextAlign(style.End), style.FontSize(design.TextSize(design.TextSmall)), style.SingleLine(true))
 	})
 	return button
 }

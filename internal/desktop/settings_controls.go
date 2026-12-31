@@ -1089,3 +1089,59 @@ func controlSchemeTile(scheme design.Scheme, selected bool, p design.Tokens) ui.
 	})
 	return tile
 }
+
+func controlContextModel(name, logo string, p design.Tokens) {
+	ui.Row().Style(mygostyle.Align(mygostyle.Center), mygostyle.Gap(4), mygostyle.MinWidth(0), mygostyle.Padding(3, 6), mygostyle.Background(p.Faint.Alpha(.09)), mygostyle.Radius(5), mygostyle.TextColor(p.Muted)).Tooltip(name).Children(func() {
+		providerLogo(logo, 12)
+		ui.Text(name).Style(mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.FontSize(design.TextSize(design.TextSmall)))
+	})
+}
+func controlContextAction(label, glyph string, wide bool) ui.Element {
+	b := designsystem.Button(label, designsystem.ButtonPlain).Style(mygostyle.Padding(0, 4), mygostyle.Height(max(24, design.TextSize(design.TextSmall)*1.6)), mygostyle.FontSize(design.TextSize(design.TextSmall)))
+	if wide {
+		b.Style(mygostyle.Width(mygostyle.Fill))
+	} else {
+		b.Style(mygostyle.TextColor(mygostyle.Palette.TextMuted))
+	}
+	return b.Children(func() {
+		if wide {
+			icon("metrics-database", 14)
+		}
+		ui.Text(label)
+		if wide {
+			ui.Spacer().Style(mygostyle.Grow(1))
+		}
+		icon(glyph, 12)
+	})
+}
+func controlContextCategory(label, value string, color mygostyle.Color, open bool) ui.Element {
+	return designsystem.Button(label, designsystem.ButtonPlain).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, 4), mygostyle.Height(max(24, design.TextSize(design.TextSmall)*1.6)), mygostyle.FontSize(design.TextSize(design.TextSmall))).Children(func() {
+		ui.Box().Style(mygostyle.Width(8), mygostyle.Height(8), mygostyle.Radius(4), mygostyle.Background(color))
+		ui.Text(label).Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true))
+		ui.Text(value).Style(mygostyle.FontFeatures("tnum"))
+		if open {
+			icon("alt-arrow-up", 12)
+		} else {
+			icon("alt-arrow-down", 12)
+		}
+	})
+}
+
+func controlRequestHeader(label, meta string, open bool) ui.Element {
+	return designsystem.Button(label, designsystem.ButtonPlain).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, 4)).Children(func() {
+		if open {
+			icon("alt-arrow-down", 12)
+		} else {
+			icon("alt-arrow-right", 12)
+		}
+		ui.Text(label).Style(mygostyle.MinWidth(0), mygostyle.Grow(1), mygostyle.SingleLine(true))
+		ui.Text(meta).Style(mygostyle.FontSize(design.TextSize(design.TextSmall)), mygostyle.TextColor(mygostyle.Palette.TextMuted))
+	})
+}
+func controlRequestLine(label string, selected bool) ui.Element {
+	b := designsystem.Button(label, designsystem.ButtonPlain).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0))
+	if selected {
+		b.Style(mygostyle.Background(mygostyle.Palette.SurfaceHover))
+	}
+	return b
+}

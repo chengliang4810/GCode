@@ -53,6 +53,7 @@ func (a *App) mainWorkspace() *workbench.State {
 	state.RenderSession = a.sideTranscript
 	state.RenderBackgroundTasks = a.backgroundTaskDirectoryView
 	state.RenderSessionAgents = a.sessionAgentDirectoryView
+	state.RenderRequests = a.requestPanel
 	state.RenderBackgroundTask = a.backgroundTaskDetailView
 	state.OnCloseSession = a.dismissSideComposer
 	state.OnNewSideChat = a.newSideChat

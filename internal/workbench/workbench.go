@@ -198,6 +198,7 @@ type State struct {
 	OnCloseSession        func(string)
 	RenderSession         func(string)
 	RenderSessionAgents   func(string)
+	RenderRequests        func(string)
 	RenderBackgroundTasks func(string)
 	RenderBackgroundTask  func(string)
 	OnNewSideChat         func()
@@ -439,7 +440,7 @@ func (s *State) choose(kind, id, title string) {
 	for i, t := range s.tabs {
 		if t.kind == kind && t.id == id {
 			s.selectTab(i)
-			if kind == "session" && s.OnSessionVisible != nil {
+			if (kind == "session" || kind == "requests") && s.OnSessionVisible != nil {
 				s.OnSessionVisible(id)
 			}
 			return
@@ -448,7 +449,7 @@ func (s *State) choose(kind, id, title string) {
 	s.tabs = append(s.tabs, surface{kind, id, title})
 	s.quietTabs(func() { s.selectTab(len(s.tabs) - 1) })
 	s.refreshTabs()
-	if kind == "session" && s.OnSessionVisible != nil {
+	if (kind == "session" || kind == "requests") && s.OnSessionVisible != nil {
 		s.OnSessionVisible(id)
 	}
 }
@@ -582,6 +583,12 @@ func (s *State) OpenChange(id string) {
 	}
 }
 
+func (s *State) OpenRequests(sessionID string) {
+	if sessionID != "" && s.RenderRequests != nil {
+		s.choose("requests", sessionID, "Requests")
+	}
+}
+
 func (s *State) OpenSessionAgents(sessionID string) {
 	if sessionID != "" && s.RenderSessionAgents != nil {
 		s.choose("session-agents", sessionID, "Agents")
@@ -616,6 +623,8 @@ func (s *State) OpenSurface(kind string) {
 	}
 	s.Error = ""
 	switch kind {
+	case "requests":
+		s.OpenRequests(s.scopeID)
 	case "sidechat":
 		if s.canNewSideChat() {
 			s.OnNewSideChat()
@@ -695,7 +704,7 @@ func (s *State) VisibleSessionIDs() []string {
 		ids = append(ids, s.scopeID)
 	}
 	for _, tab := range s.tabs {
-		if tab.kind == "session" && tab.id != "" {
+		if (tab.kind == "session" || tab.kind == "requests") && tab.id != "" && !slices.Contains(ids, tab.id) {
 			ids = append(ids, tab.id)
 		}
 	}
@@ -810,7 +819,7 @@ func (s *State) closeTab(index int) {
 		s.command(contracts.CloseTerminal{ID: t.id})
 	}
 	s.removeTab(index)
-	if t.kind == "session" && s.OnSessionHidden != nil {
+	if (t.kind == "session" || t.kind == "requests") && s.OnSessionHidden != nil {
 		s.OnSessionHidden(t.id)
 	}
 }
@@ -911,6 +920,10 @@ func (s *State) activeSurfaceView(t surface) {
 		if s.RenderSession != nil {
 			s.RenderSession(t.id)
 		}
+	case "requests":
+		if s.RenderRequests != nil {
+			s.RenderRequests(t.id)
+		}
 	case "session-agents":
 		if s.RenderSessionAgents != nil {
 			s.RenderSessionAgents(t.id)
@@ -944,6 +957,9 @@ func (s *State) picker() {
 func (s *State) surfacePicker(hasGit bool) {
 	p := s.palette()
 	items := []struct{ kind, title, icon string }{}
+	if s.RenderRequests != nil && s.scopeID != "" {
+		items = append(items, struct{ kind, title, icon string }{"requests", "Requests", "metrics-database"})
+	}
 	if s.OnNewSideChat != nil && s.scopeID != "" {
 		items = append(items, struct{ kind, title, icon string }{"sidechat", "Side chat", "chat-round-line"})
 	}

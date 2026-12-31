@@ -43,7 +43,7 @@ func TestFooterContextDetailsKeepUnknownZeroAndOverCapacity(t *testing.T) {
 		{contracts.ContextUsage{}, "—"},
 		{contracts.ContextUsage{Tokens: footerNumber(12000)}, "12,000/—"},
 		{contracts.ContextUsage{Window: footerNumber(200000)}, "—/200,000"},
-		{contracts.ContextUsage{Tokens: footerNumber(0), Window: footerNumber(200000)}, "0/200,000 (0.0%)"},
+		{contracts.ContextUsage{Tokens: footerNumber(0), Window: footerNumber(200000)}, "0% · 0 / 200,000"},
 	} {
 		if got := footerContextSummary(tc.usage, "en"); got != tc.want {
 			t.Errorf("summary = %q, want %q", got, tc.want)
@@ -54,7 +54,7 @@ func TestFooterContextDetailsKeepUnknownZeroAndOverCapacity(t *testing.T) {
 		fraction float64
 		want     style.Color
 	}{
-		{.74, p.Muted}, {.75, p.Warning}, {.90, p.Danger},
+		{.79, p.Muted}, {.80, p.Warning}, {.95, p.Danger},
 	} {
 		if footerUsageColor(p, tc.fraction) != tc.want {
 			t.Fatalf("wrong threshold %+v", tc)
@@ -85,12 +85,12 @@ func TestFooterUsageIsIndependentAcrossMainAndSide(t *testing.T) {
 	applyFooterContext(a, child.ID, contracts.ContextUsage{Tokens: footerNumber(18000), Window: footerNumber(200000)})
 	tt.Frame()
 	ring, ok := tt.Find("Context usage in " + child.Title)
-	if !ok || ring.W != 28 {
-		t.Fatalf("side context ring missing or includes text: %+v", ring)
+	if !ok || ring.W <= 28 {
+		t.Fatalf("side context ring missing its percentage: %+v", ring)
 	}
 	tt.MoveTo(ui.Point{X: ring.X + ring.W/2, Y: ring.Y + ring.H/2})
 	tt.Advance(time.Second)
-	if !tt.HasText("18,000/200,000 (9.0%)") || tt.HasText("150,000/200,000 (75.0%)") {
+	if !tt.HasText("9% · 18,000 / 200,000") || tt.HasText("75% · 150,000 / 200,000") {
 		t.Fatal("side card borrowed the main conversation's context")
 	}
 	if a.footerUsage.contextVisible.Peek() || !a.sideComposer(child.ID).FooterUsage.contextVisible.Peek() {
@@ -99,7 +99,7 @@ func TestFooterUsageIsIndependentAcrossMainAndSide(t *testing.T) {
 	applyFooterContext(a, child.ID, contracts.ContextUsage{})
 	tt.Frame()
 	if _, ok := tt.Find("Context usage in " + child.Title); ok ||
-		tt.HasText("18,000/200,000 (9.0%)") || tt.HasText("150,000/200,000 (75.0%)") {
+		tt.HasText("9% · 18,000 / 200,000") || tt.HasText("75% · 150,000 / 200,000") {
 		t.Fatal("side ring must hide without its own context and never borrow the parent context")
 	}
 	if _, ok := tt.Find("Context usage"); !ok {
@@ -122,13 +122,13 @@ func TestFooterContextAppearsWithFirstReportedUsageAndKeepsItsWidth(t *testing.T
 	applyFooterContext(a, a.sessionID, contracts.ContextUsage{Window: footerNumber(200000)})
 	tt.Frame()
 	capacityOnly, ok := tt.Find("Context usage")
-	if !ok || capacityOnly.W != 28 || tt.HasText("—") {
-		t.Fatalf("capacity arrival did not reveal an icon-only ring: %+v", capacityOnly)
+	if !ok || capacityOnly.W <= 28 || !tt.HasText("—") {
+		t.Fatalf("capacity arrival did not reveal an fixed-width meter: %+v", capacityOnly)
 	}
 	applyFooterContext(a, a.sessionID, contracts.ContextUsage{Tokens: footerNumber(12000), Window: footerNumber(200000)})
-	tt.Frame()
+	tt.Advance(time.Second)
 	reported, ok := tt.Find("Context usage")
-	if !ok || tt.HasText("6%") || reported.X != capacityOnly.X || reported.W != capacityOnly.W {
+	if !ok || !tt.HasText("6%") || reported.X != capacityOnly.X || reported.W != capacityOnly.W {
 		t.Fatalf("reported usage shifted the context ring: before=%+v after=%+v", capacityOnly, reported)
 	}
 	// A count without a capacity is still a real report and keeps the ring.
@@ -142,8 +142,8 @@ func TestFooterContextAppearsWithFirstReportedUsageAndKeepsItsWidth(t *testing.T
 func TestFooterContextHoverShowsDetailsAndDismisses(t *testing.T) {
 	a, tt := footerUsageTester(t, contracts.ContextUsage{Tokens: footerNumber(18000), Window: footerNumber(200000)})
 	ring, ok := tt.Find("Context usage")
-	if !ok || ring.W != 28 || ring.H != 24 || tt.HasText("9%") || tt.HasText("Context window") {
-		t.Fatalf("context entry must be only a ring: bounds=%+v texts=%v", ring, tt.Texts())
+	if !ok || ring.W <= 28 || ring.H != 24 || !tt.HasText("9%") || tt.HasText("Context window") {
+		t.Fatalf("context entry must be a ring with percentage: bounds=%+v texts=%v", ring, tt.Texts())
 	}
 	enter := func() {
 		tt.MoveTo(ui.Point{X: ring.X + ring.W/2, Y: ring.Y + ring.H/2})
@@ -151,7 +151,7 @@ func TestFooterContextHoverShowsDetailsAndDismisses(t *testing.T) {
 	}
 	enter()
 	panel, ok := tt.Find("Context window menu")
-	if !ok || !tt.HasText("18,000/200,000 (9.0%)") || tt.HasText("Context usage: 9%") {
+	if !ok || !tt.HasText("9% · 18,000 / 200,000") || tt.HasText("Context usage: 9%") {
 		t.Fatalf("hover did not replace the tooltip with full details: %v", tt.Texts())
 	}
 	tt.MoveTo(ui.Point{X: panel.X + 4, Y: panel.Y + 4})
@@ -189,11 +189,11 @@ func TestFooterUsagePopoversFollowNativeWindowPlacement(t *testing.T) {
 		width, height        float32
 		cases                []windowCase
 	}{
-		{"context", "Context usage", "Context window menu", 360, 74, []windowCase{
-			{"ordinary", 840, 560, ui.Rect{X: 456, Y: 432, W: 360, H: 74}},
-			{"small-gaps-use-native-insets", 387, 132, ui.Rect{X: 8, Y: 8, W: 360, H: 70}},
-			{"window-edges-use-native-insets", 384, 128, ui.Rect{X: 8, Y: 8, W: 360, H: 66}},
-			{"overflow-on-both-axes", 383, 127, ui.Rect{X: 8, Y: 8, W: 360, H: 65}},
+		{"context", "Context usage", "Context window menu", 322, 120.26172, []windowCase{
+			{"ordinary", 840, 560, ui.Rect{X: 494, Y: 385.73828, W: 322, H: 120.26172}},
+			{"small-gaps-use-native-insets", 387, 132, ui.Rect{X: 41, Y: 8, W: 322, H: 70}},
+			{"window-edges-use-native-insets", 384, 128, ui.Rect{X: 38, Y: 8, W: 322, H: 66}},
+			{"overflow-on-both-axes", 383, 127, ui.Rect{X: 37, Y: 8, W: 322, H: 65}},
 			{"oversized-card-fits-the-available-space", 160, 80, ui.Rect{X: 8, Y: 8, W: 144, H: 18}},
 		}},
 	} {

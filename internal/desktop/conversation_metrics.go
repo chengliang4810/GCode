@@ -68,14 +68,19 @@ func (a *App) conversationMetricsView(sessionID string) {
 }
 
 func (a *App) metricsReader(sessionID, turnID string) func() contracts.ExecutionMetrics {
-	if a.conversationMetricsRevision == nil {
-		a.conversationMetricsRevision = ui.NewSignal(uint64(0))
-	}
+	revision := a.metricsRevision()
 	saved := ui.NewMemoFunc(func() contracts.ExecutionMetrics {
-		a.conversationMetricsRevision.Get()
+		revision.Get()
 		return a.metricsFor(sessionID, turnID)
 	}, func(left, right contracts.ExecutionMetrics) bool { return reflect.DeepEqual(left, right) })
 	return saved.Get
+}
+
+func (a *App) metricsRevision() *ui.Signal[uint64] {
+	if a.conversationMetricsRevision == nil {
+		a.conversationMetricsRevision = ui.NewSignal(uint64(0))
+	}
+	return a.conversationMetricsRevision
 }
 
 func (a *App) publishConversationMetrics() {

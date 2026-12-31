@@ -280,7 +280,10 @@ func (s *State) tabStrip(expanded func() bool, reduceMotion bool) {
 								s.OpenSurface("sidechat")
 							})
 						}
-						for _, item := range []struct{ kind, title string }{{"files", "Files"}, {"browser", "Browser"}, {"host-browser", "Remote browser"}, {"terminal", "Terminal"}, {"changes", "Changes"}, {"history", "History"}} {
+						for _, item := range []struct{ kind, title string }{{"files", "Files"}, {"browser", "Browser"}, {"host-browser", "Remote browser"}, {"terminal", "Terminal"}, {"requests", "Requests"}, {"changes", "Changes"}, {"history", "History"}} {
+							if item.kind == "requests" && (s.RenderRequests == nil || s.scopeID == "") {
+								continue
+							}
 							if item.kind == "host-browser" && !s.CanViewHostBrowser(s.scopeID) {
 								continue
 							}
@@ -382,6 +385,8 @@ func tabIcon(kind string) string {
 		return "list"
 	case "session":
 		return "chat-round-line"
+	case "requests":
+		return "metrics-database"
 	case "history":
 		return "git-branch"
 	case "diff", "reply-diff", "changes":
@@ -394,6 +399,11 @@ func tabIcon(kind string) string {
 }
 
 func (s *State) tabDetail(tab surface) string {
+	if tab.kind == "requests" {
+		if i := s.snapshot.SessionIndex(tab.id); i >= 0 {
+			return s.snapshot.Sessions[i].Title
+		}
+	}
 	if d := s.documents[tab.id]; tab.kind == "file" && d != nil {
 		return d.file.Path
 	}

@@ -463,8 +463,8 @@ func TestDesktopLocalConversationMetricsVisibility(t *testing.T) {
 			// The ring appears together with the first reported context, so the
 			// earlier placeholder frames never had to reserve its width.
 			reportedContext := app.waitKey(contextKey)
-			if reportedContext.Bounds.Width != 28 {
-				t.Fatalf("context ring is not the fixed icon-only width: %+v", reportedContext.Bounds)
+			if reportedContext.Bounds.Width <= 28 {
+				t.Fatalf("context ring has no room for its percentage: %+v", reportedContext.Bounds)
 			}
 			if err := app.client.call("idle", map[string]int{"timeout": 2000}, nil); err != nil {
 				t.Fatal(err)
@@ -492,7 +492,7 @@ func TestDesktopLocalConversationMetricsVisibility(t *testing.T) {
 				if visible != want {
 					return fmt.Errorf("context panel visible=%v want=%v", visible, want)
 				}
-				if want && !activityTreeContains(tree, "100/200,000 (0.1%)") {
+				if want && !activityTreeContains(tree, "0% · 100 / 200,000") {
 					return fmt.Errorf("full context details missing")
 				}
 				return nil
@@ -528,6 +528,35 @@ func TestDesktopLocalConversationMetricsVisibility(t *testing.T) {
 			if label := app.waitKey(scope + ":time").Label; strings.Count(label, "Time taken") != 1 || strings.Contains(label, "steps") {
 				t.Fatalf("unexpected time trigger: %s", label)
 			}
+			app.act(contextKey, "press", "")
+			app.waitKey("context-details")
+			app.act("context-details", "press", "")
+			app.waitKey("context-group:tools")
+			if err := app.client.call("idle", map[string]int{"timeout": 3000}, nil); err != nil {
+				t.Fatal(err)
+			}
+			app.capture("context-categories")
+			app.act("context-details", "press", "")
+			app.act("context-requests", "press", "")
+			app.waitKey("requests-panel:" + sessionID)
+			app.await("request tab replaces the popover", func() error { return contextPanelVisible(false) })
+			app.act("request-row:1", "press", "")
+			app.waitKey("request-detail:1")
+			if err := app.client.call("idle", map[string]int{"timeout": 3000}, nil); err != nil {
+				t.Fatal(err)
+			}
+			app.capture("request-tab")
+			app.act("workspace-close:requests:"+sessionID, "press", "")
+			app.await("closing the requests tab removes the panel", func() error {
+				tree, err := app.client.tree()
+				if err != nil {
+					return err
+				}
+				if _, err := tree.findKey("requests-panel:" + sessionID); err == nil {
+					return fmt.Errorf("request panel still visible")
+				}
+				return nil
+			})
 		})
 	}
 }

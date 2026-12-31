@@ -92,7 +92,7 @@ type settingsControlInspector struct {
 }
 
 var designSystemControls = map[string]bool{
-	"Button": true, "TextButton": true, "Counter": true, "MessageBubble": true, "InlineIconButton": true, "TextInput": true, "TextArea": true, "ComposerTextArea": true, "Checkbox": true,
+	"Button": true, "TextButton": true, "Counter": true, "ContextMeter": true, "MessageBubble": true, "InlineIconButton": true, "TextInput": true, "TextArea": true, "ComposerTextArea": true, "Checkbox": true,
 	"CheckboxOption": true, "Switch": true, "SearchHeader": true, "SearchInput": true,
 	"ResourceListRow": true, "RowButton": true, "PromptChoice": true, "WorkspaceCard": true,
 	"ComposerTrigger": true, "ScrollViewport": true, "PageScrollViewport": true,
@@ -369,6 +369,7 @@ func sharedButtonConstructor(name string) bool {
 	case "textButton", "compactTextButton", "iconButton", "inlineIconButton",
 		"chipDismissButton", "attachmentDismissButton", "disclosureIconButton",
 		"windowCloseButton", "updateIconButton", "usageIconButton",
+		"controlContextAction", "controlContextCategory", "controlRequestHeader", "controlRequestLine",
 		"primaryButton", "secondaryButton", "dangerButton", "buttonWithIcon", "controlSwitch":
 		return true
 	}
