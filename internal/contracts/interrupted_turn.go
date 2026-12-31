@@ -90,9 +90,7 @@ func ActiveRunID(state Snapshot, sessionID string) string {
 
 func (c *SendMessage) SetActiveDelivery(state Snapshot, choice string) {
 	c.Delivery = state.Settings.General.ActiveDelivery(choice)
-	if c.Delivery == DeliverySteer {
-		c.RunID = ActiveRunID(state, c.SessionID)
-	}
+	c.RunID = ActiveRunID(state, c.SessionID)
 }
 
 func RetryableRunID(state Snapshot, sessionID string) string {

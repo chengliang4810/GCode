@@ -185,7 +185,7 @@ func TestBackgroundShellReturnsToOriginalConversation(t *testing.T) {
 			state, _ := core.Snapshot(t.Context())
 			sid := state.Sessions[0].ID
 			if tc.stop {
-				if err := core.SendMessage(t.Context(), contracts.SendMessage{SessionID: sid, Text: "keep-user-row-paused", Delivery: contracts.DeliveryFollowUp}); err != nil {
+				if err := core.SendMessage(t.Context(), contracts.SendMessage{SessionID: sid, RunID: contracts.ActiveRunID(state, sid), Text: "keep-user-row-paused", Delivery: contracts.DeliveryFollowUp}); err != nil {
 					t.Fatal(err)
 				}
 				if err := core.StopMessage(t.Context(), contracts.StopMessage{SessionID: sid, RunID: contracts.ActiveRunID(state, sid)}); err != nil {

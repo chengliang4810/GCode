@@ -31,6 +31,16 @@ type preparedInput struct {
 	message model.Message
 }
 
+func (e *Host) checkDeliveryLocked(send contracts.SendMessage) error {
+	switch send.Delivery {
+	case contracts.DeliverySteer:
+		return e.runs[send.SessionID].CheckSteering(send.RunID)
+	case contracts.DeliveryFollowUp:
+		return e.runs[send.SessionID].CheckTarget(send.RunID)
+	}
+	return nil
+}
+
 func (e *Host) sendWithCheckoutLocked(send contracts.SendMessage, checkout *gitworkspace.Checkout, prepared *preparedInput) error {
 	replacing := send.ReplaceMessageID != ""
 	if err := gitworkspace.CheckBranch(e.state.RepoRefs, send.ProjectID); err != nil {
@@ -46,10 +56,8 @@ func (e *Host) sendWithCheckoutLocked(send contracts.SendMessage, checkout *gitw
 			}
 		}
 	}
-	if send.Delivery == contracts.DeliverySteer {
-		if err := e.runs[send.SessionID].CheckSteering(send.RunID); err != nil {
-			return err
-		}
+	if err := e.checkDeliveryLocked(send); err != nil {
+		return err
 	}
 	if !replacing && strings.TrimSpace(contracts.PlainPrompt(send.Text)) == "/compact" {
 		return e.compactLocked(send.SessionID, send.RequestID)
@@ -151,10 +159,8 @@ func (e *Host) sendWithCheckoutLocked(send contracts.SendMessage, checkout *gitw
 				return err
 			}
 		}
-		if send.Delivery == contracts.DeliverySteer {
-			if err := run.CheckSteering(send.RunID); err != nil {
-				return err
-			}
+		if err := e.checkDeliveryLocked(send); err != nil {
+			return err
 		}
 		e.state.Queue, err = queue.Append(e.state.Queue, session, send, prompt)
 		if err != nil {

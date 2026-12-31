@@ -47,7 +47,7 @@ func TestActiveTurnSendFollowsTheSetting(t *testing.T) {
 				t.Fatalf("dispatched %d sends, want 1", len(queuedOperations[contracts.SendMessage](a)))
 			}
 			command := queuedOperations[contracts.SendMessage](a)[0]
-			if (tc.delivery == contracts.DeliverySteer) != (command.RunID == "active") {
+			if (tc.working && command.RunID != "active") || (!tc.working && command.RunID != "") {
 				t.Fatalf("delivery=%s, target=%s", tc.delivery, command.RunID)
 			}
 			if got := command.Delivery; got != tc.delivery {

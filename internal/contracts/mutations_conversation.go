@@ -359,14 +359,16 @@ func (c SendMessage) Freeze() Operation { return c.Clone() }
 func (c SendMessage) TargetSessionID() string { return c.SessionID }
 
 func (c SendMessage) Validate() error {
-	if c.Delivery == DeliverySteer {
+	switch c.Delivery {
+	case DeliverySteer, DeliveryFollowUp:
 		if c.SessionID == "" || c.RunID == "" {
 			return ErrRunChanged
 		}
-	} else if c.RunID != "" {
-		return errors.New("only steering can target a run")
-	}
-	if c.Delivery != "" && c.Delivery != DeliveryFollowUp && c.Delivery != DeliverySteer {
+	case "":
+		if c.RunID != "" {
+			return errors.New("a run target requires steering or follow-up delivery")
+		}
+	default:
 		return errors.New("invalid message delivery")
 	}
 	if c.Checkout != nil {

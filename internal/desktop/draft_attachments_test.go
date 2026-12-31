@@ -384,7 +384,8 @@ func TestDraftDiscardPreservesQueuedImage(t *testing.T) {
 	}
 	item := a.attachments[0]
 	desktopExecute(t, core, contracts.SendMessage{
-		SessionID: id, Text: "Queued", Delivery: contracts.DeliveryFollowUp, Attachments: a.attachments,
+		SessionID: id, RunID: contracts.ActiveRunID(desktopSnapshot(t, core, id), id),
+		Text: "Queued", Delivery: contracts.DeliveryFollowUp, Attachments: a.attachments,
 	})
 	if queue := desktopSnapshot(t, core, id).Queue; len(queue) != 1 || len(queue[0].Attachments) != 1 || queue[0].Attachments[0].ID != item.ID {
 		t.Fatalf("missing image in queue: %+v", queue)

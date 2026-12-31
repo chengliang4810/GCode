@@ -17,9 +17,8 @@ import (
 
 // Submission owns one immutable command. Only resubmitting this handle retries it.
 type Submission struct {
-	client        *Client
-	command       contracts.SendMessage
-	followUpRunID string
+	client  *Client
+	command contracts.SendMessage
 
 	// Protected by client.mu, also used by the event subscription.
 	inFlight, attempted, settled bool
@@ -39,11 +38,10 @@ func prepareCommand(s contracts.Snapshot, id, projectID, modelID, text, delivery
 			return send, errors.New("受托会话不能发送普通消息")
 		}
 		send.Delivery = delivery
-		if (delivery == contracts.DeliverySteer || delivery == contracts.DeliveryFollowUp) &&
-			(runID == "" || contracts.ActiveRunID(s, id) != runID) {
-			return send, contracts.ErrRunChanged
-		}
-		if delivery == contracts.DeliverySteer {
+		if delivery == contracts.DeliverySteer || delivery == contracts.DeliveryFollowUp {
+			if contracts.ActiveRunID(s, id) != runID {
+				return send, contracts.ErrRunChanged
+			}
 			send.RunID = runID
 		}
 		if err := send.Validate(); err != nil {
@@ -94,11 +92,7 @@ func (c *Client) PrepareSend(id, projectID, modelID, text, delivery, runID, name
 			return nil, err
 		}
 	}
-	p := &Submission{client: c, command: command}
-	if command.Delivery == contracts.DeliveryFollowUp {
-		p.followUpRunID = runID
-	}
-	return p, nil
+	return &Submission{client: c, command: command}, nil
 }
 
 func (c *Client) observeReceipt(e contracts.Event) {
@@ -136,7 +130,7 @@ func (p *Submission) Submit() error {
 	}
 	// An upload can outlive the run. An explicit retry still needs to
 	// reconcile the original request, even after that run has ended.
-	if !p.attempted && p.followUpRunID != "" && contracts.ActiveRunID(c.client.LocalSnapshot(), id) != p.followUpRunID {
+	if !p.attempted && p.command.RunID != "" && contracts.ActiveRunID(c.client.LocalSnapshot(), id) != p.command.RunID {
 		p.result, p.settled = controlError(contracts.ErrRunChanged), true
 		c.mu.Unlock()
 		return p.result
@@ -158,9 +152,9 @@ func (p *Submission) Submit() error {
 	}
 	var rejected *remote.SendRejected
 	if err == nil || errors.As(err, &rejected) {
-		p.settled, p.result = true, err
+		p.settled, p.result = true, controlError(err)
 		delete(c.pending, id)
-		return err
+		return p.result
 	}
 	return fmt.Errorf("发送结果未确认，重试原草稿将先核对宿主（%w）", err)
 }

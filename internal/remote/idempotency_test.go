@@ -1043,7 +1043,7 @@ func TestRunChangedReceiptsDoNotRetargetCommands(t *testing.T) {
 	if second == "" || second == first {
 		t.Fatal("missing second run")
 	}
-	if err := h.client.SendMessage(ctx, contracts.SendMessage{SessionID: id, Text: "Later", Delivery: contracts.DeliveryFollowUp, RequestID: "queued"}); err != nil {
+	if err := h.client.SendMessage(ctx, contracts.SendMessage{SessionID: id, RunID: second, Text: "Later", Delivery: contracts.DeliveryFollowUp, RequestID: "queued"}); err != nil {
 		t.Fatal(err)
 	}
 	state := snapshot()
@@ -1055,6 +1055,7 @@ func TestRunChangedReceiptsDoNotRetargetCommands(t *testing.T) {
 	steer := contracts.SendMessage{SessionID: id, RunID: first, Delivery: contracts.DeliverySteer, Text: "Only for first", RequestID: "steer"}
 	for i, cmd := range []contracts.Operation{
 		stop, retry, steer,
+		contracts.SendMessage{SessionID: id, RunID: first, Delivery: contracts.DeliveryFollowUp, Text: "Only after first", RequestID: "follow-up"},
 		contracts.SteerQueuedMessage{SessionID: id, ID: row, RunID: first},
 		contracts.RunQueuedMessage{SessionID: id, ID: row},
 	} {
@@ -1134,7 +1135,7 @@ func TestRemotePausedQueueRequiresAnExplicitRelease(t *testing.T) {
 		}
 	}
 	for _, text := range []string{"B", "C"} {
-		check(h.client.SendMessage(ctx, contracts.SendMessage{SessionID: id, RequestID: text, Text: text, Delivery: contracts.DeliveryFollowUp}))
+		check(h.client.SendMessage(ctx, contracts.SendMessage{SessionID: id, RunID: contracts.ActiveRunID(snapshot(), id), RequestID: text, Text: text, Delivery: contracts.DeliveryFollowUp}))
 	}
 	stop := contracts.StopMessage{SessionID: id, RunID: contracts.ActiveRunID(snapshot(), id), QuestionID: question}
 	for range 2 {
