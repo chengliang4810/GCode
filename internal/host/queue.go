@@ -135,8 +135,11 @@ func (e *Host) handoffQueuedLocked(index int) error {
 	return nil
 }
 
-func (e *Host) editQueuedLocked(i int, text string) error {
+func (e *Host) editQueuedLocked(i int, expected, text string) error {
 	row := e.state.Queue[i]
+	if row.Text != expected {
+		return contracts.ErrQueueChanged
+	}
 	if strings.TrimSpace(text) == "" && len(row.Attachments) == 0 && len(row.Annotations) == 0 {
 		return errors.New("message is empty")
 	}

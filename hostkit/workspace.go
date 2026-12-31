@@ -11,6 +11,8 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/htmlrender"
+	"gcode/internal/i18n"
+	"gcode/internal/i18n/service"
 )
 
 // ReadResource reads a host-managed attachment or other resource by opaque reference.
@@ -155,10 +157,20 @@ func (t *Terminal) SendBytes(data []byte) error {
 func (t *Terminal) Fit(cols, rows int) error { return t.stream.Resize(cols, rows) }
 func (t *Terminal) Detach()                  { _ = t.stream.Close() }
 
-func (c *Client) EditQueued(session, id string, text string) error {
+func (c *Client) EditQueued(session, id, expectedText, text string) error {
 	ctx, cancel := context.WithTimeout(c.ctx, 15*time.Second)
 	defer cancel()
-	return c.client.EditQueuedMessage(ctx, contracts.EditQueuedMessage{SessionID: session, ID: id, Text: text})
+	err := c.client.EditQueuedMessage(ctx, contracts.EditQueuedMessage{SessionID: session, ID: id, ExpectedText: &expectedText, Text: text})
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, contracts.ErrQueueChanged) {
+		return errors.New("这条排队消息已在别处修改。草稿已保留，请核对最新内容。")
+	}
+	if message := service.ErrorMessage(i18n.Chinese, err); message != "" {
+		return errors.New(message)
+	}
+	return errors.New("保存结果未确认。草稿已保留，请检查连接并核对队列中的消息。")
 }
 
 func (c *Client) RemoveQueued(session, id string) error {

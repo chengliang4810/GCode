@@ -265,7 +265,7 @@ func TestMobileSendTruncatedReceipt(t *testing.T) {
 		t.Fatal("intentional new queued message was swallowed")
 	}
 	<-bodies
-	if err := phone.EditQueued(id, state.Queue[0].ID, ""); err != nil {
+	if err := phone.EditQueued(id, state.Queue[0].ID, state.Queue[0].Text, ""); err != nil {
 		t.Fatal(err)
 	}
 	if len(bodies) != 1 || uploads.Load() != 4 {

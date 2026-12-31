@@ -89,7 +89,7 @@ func TestPausedQueueSurvivesReopenRetryAndFailedHandoff(t *testing.T) {
 	assertQueue(b+","+d+","+e, 2)
 	send("C")
 	waitIdle(t, core, id)
-	check(core.EditQueuedMessage(ctx, contracts.EditQueuedMessage{SessionID: id, ID: d, Text: "edited D"}))
+	check(core.EditQueuedMessage(ctx, contracts.EditQueuedMessage{SessionID: id, ID: d, ExpectedText: new("D"), Text: "edited D"}))
 	check(core.MoveQueuedMessage(ctx, contracts.MoveQueuedMessage{SessionID: id, Reorder: &contracts.ReorderInput{SourceID: e, TargetID: b}}))
 	reopen()
 	assertQueue(e+","+b+","+d, 3)
@@ -104,9 +104,29 @@ func TestPausedQueueSurvivesReopenRetryAndFailedHandoff(t *testing.T) {
 	assertQueue(e+","+d, 4)
 
 	// Block the real index commit. The input and pause must roll back together.
+	events, err := core.Subscribe(ctx, id)
+	check(err)
+	<-events
 	index := filepath.Join(core.storage.ConfigDirectory(), "index.json")
 	check(os.Rename(index, index+".held"))
 	check(os.Mkdir(index, 0700))
+	if err := core.EditQueuedMessage(ctx, contracts.EditQueuedMessage{SessionID: id, ID: d, ExpectedText: new("edited D"), Text: "unsaved"}); err == nil || errors.Is(err, contracts.ErrQueueChanged) {
+		t.Fatalf("expected queue edit commit failure, got %v", err)
+	}
+	select {
+	case event := <-events:
+		t.Fatalf("failed edit published %s", event.Kind)
+	default:
+	}
+	assertEdited := func() {
+		t.Helper()
+		s, err := core.Snapshot(ctx, id)
+		check(err)
+		if len(s.Queue) != 2 || s.Queue[1].ID != d || s.Queue[1].Text != "edited D" || s.Queue[1].Prompt != "edited D" {
+			t.Fatalf("failed edit replaced the committed message: %+v", s.Queue)
+		}
+	}
+	assertEdited()
 	moveErr := core.MoveQueuedMessage(ctx, contracts.MoveQueuedMessage{Reorder: &contracts.ReorderInput{SourceID: d, TargetID: e}})
 	assertQueue(e+","+d, 4)
 	err = core.ResumeQueue(ctx, resume)
@@ -121,6 +141,7 @@ func TestPausedQueueSurvivesReopenRetryAndFailedHandoff(t *testing.T) {
 	assertQueue(e+","+d, 4)
 	reopen()
 	assertQueue(e+","+d, 4)
+	assertEdited()
 	check(core.ResumeQueue(ctx, resume))
 	state = waitQueueDone(t, core, id)
 	n := len(state.Runs)

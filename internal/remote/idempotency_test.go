@@ -964,7 +964,12 @@ func TestRemoteQueuedEditAndSteering(t *testing.T) {
 		return state.Queue[0]
 	}
 	row := read()
-	edit := contracts.EditQueuedMessage{ID: row.ID, SessionID: sessionID, Text: "Updated follow-up"}
+	edit := contracts.EditQueuedMessage{ID: row.ID, SessionID: sessionID, ExpectedText: &row.Text, Text: "Updated follow-up"}
+	missing := edit
+	missing.ExpectedText = nil
+	if status, _ := host.submit(t, commandSubmission{CommandID: "no-original", Operation: missing}); status != http.StatusBadRequest {
+		t.Fatalf("edit without original text returned HTTP %d", status)
+	}
 	for range 2 {
 		if err := host.client.SubmitWithID(ctx, "edit-once", edit); err != nil {
 			t.Fatal(err)
@@ -975,6 +980,16 @@ func TestRemoteQueuedEditAndSteering(t *testing.T) {
 	if err := host.client.SubmitWithID(ctx, "edit-once", changed); err == nil {
 		t.Fatal("same operation ID accepted a different edit")
 	}
+	status, reply := host.submit(t, commandSubmission{CommandID: "stale-edit", Operation: changed})
+	if status != http.StatusConflict || reply["error"] != queueChangedCode {
+		t.Fatalf("stale queue edit: status=%d reply=%v, current text=%q", status, reply, read().Text)
+	}
+	if err := host.client.SubmitWithID(ctx, "stale-edit", changed); !errors.Is(err, contracts.ErrQueueChanged) {
+		t.Fatalf("replayed stale edit: %v", err)
+	}
+	if err := host.client.EditQueuedMessage(ctx, changed); !errors.Is(err, contracts.ErrQueueChanged) {
+		t.Fatalf("new stale edit: %v", err)
+	}
 	state, err := host.client.Snapshot(ctx, sessionID)
 	if err != nil {
 		t.Fatal(err)
@@ -982,6 +997,7 @@ func TestRemoteQueuedEditAndSteering(t *testing.T) {
 	if err := host.client.SteerQueuedMessage(ctx, contracts.SteerQueuedMessage{ID: row.ID, SessionID: sessionID, RunID: contracts.ActiveRunID(state, sessionID)}); err != nil {
 		t.Fatal(err)
 	}
+	changed.ExpectedText = &edit.Text
 	if err := host.client.EditQueuedMessage(ctx, changed); err == nil {
 		t.Fatal("an active steering message remained editable")
 	}

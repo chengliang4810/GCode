@@ -527,22 +527,29 @@ func (c ResumeQueue) Validate() error {
 }
 
 type EditQueuedMessage struct {
-	ID        string `json:"id,omitempty"`
-	SessionID string `json:"sessionId,omitempty"`
-	Text      string `json:"text,omitempty"`
+	ID           string  `json:"id,omitempty"`
+	SessionID    string  `json:"sessionId,omitempty"`
+	ExpectedText *string `json:"expectedText"`
+	Text         string  `json:"text"`
 }
 
 func (c EditQueuedMessage) Apply(ctx context.Context, to Mutations) error {
 	return to.EditQueuedMessage(ctx, c)
 }
 
-func (c EditQueuedMessage) Freeze() Operation { return c }
+func (c EditQueuedMessage) Freeze() Operation {
+	c.ExpectedText = copyPointer(c.ExpectedText)
+	return c
+}
 
 func (c EditQueuedMessage) TargetSessionID() string { return c.SessionID }
 
 func (c EditQueuedMessage) Validate() error {
 	if c.ID == "" {
 		return errors.New("object ID is required")
+	}
+	if c.ExpectedText == nil {
+		return errors.New("original queued message text is required")
 	}
 	return nil
 }

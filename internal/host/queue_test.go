@@ -94,7 +94,7 @@ func TestQueueMoveReordersWithinTheSession(t *testing.T) {
 	}
 	check(core.MoveQueuedMessage(ctx, contracts.MoveQueuedMessage{SessionID: sessionID, Reorder: &contracts.ReorderInput{SourceID: "c", TargetID: "a"}}), "c,a,b")
 	check(core.MoveQueuedMessage(ctx, contracts.MoveQueuedMessage{Reorder: &contracts.ReorderInput{SourceID: "c", TargetID: "b", After: true}}), "a,b,c")
-	check(core.EditQueuedMessage(ctx, contracts.EditQueuedMessage{ID: "a", Text: "updated"}), "a,b,c")
+	check(core.EditQueuedMessage(ctx, contracts.EditQueuedMessage{ID: "a", ExpectedText: new("A"), Text: "updated"}), "a,b,c")
 	check(core.RemoveQueuedMessage(ctx, contracts.RemoveQueuedMessage{ID: "a"}), "b,c")
 
 	core.mu.Lock()
@@ -140,7 +140,7 @@ func TestQueueActionsRespectExplicitSession(t *testing.T) {
 		contracts.RemoveQueuedMessage{ID: "a", SessionID: other},
 		contracts.SteerQueuedMessage{ID: "a", SessionID: other, RunID: "other-run"},
 		contracts.MoveQueuedMessage{Reorder: &contracts.ReorderInput{SourceID: "b", TargetID: "a"}, SessionID: other},
-		contracts.EditQueuedMessage{ID: "a", SessionID: other, Text: "changed"},
+		contracts.EditQueuedMessage{ID: "a", SessionID: other, ExpectedText: new("A"), Text: "changed"},
 	} {
 		if err := command.Apply(t.Context(), core); err == nil {
 			t.Errorf("%T accepted a queue row from another conversation", command)
@@ -230,7 +230,7 @@ func TestQueueSteeringJoinsTurnAndFollowUpsRunSeparately(t *testing.T) {
 	if len(state.Queue) != 2 || state.Queue[0].Text != "queued one" || state.Queue[1].Text != "queued two" {
 		t.Fatalf("queue = %+v", state.Queue)
 	}
-	if err := core.EditQueuedMessage(ctx, contracts.EditQueuedMessage{ID: state.Queue[0].ID, SessionID: sessionID, Text: "edited one"}); err != nil {
+	if err := core.EditQueuedMessage(ctx, contracts.EditQueuedMessage{ID: state.Queue[0].ID, SessionID: sessionID, ExpectedText: &state.Queue[0].Text, Text: "edited one"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := core.SteerQueuedMessage(ctx, contracts.SteerQueuedMessage{ID: state.Queue[1].ID, SessionID: sessionID, RunID: contracts.ActiveRunID(state, sessionID)}); err != nil {
@@ -333,7 +333,7 @@ func TestStopRestoresSteeringAsEditableFollowUps(t *testing.T) {
 		t.Fatalf("undelivered messages: %+v", state.Queue)
 	}
 	row := state.Queue[1]
-	if err := core.EditQueuedMessage(ctx, contracts.EditQueuedMessage{ID: row.ID, SessionID: sid, Text: "edited"}); err != nil {
+	if err := core.EditQueuedMessage(ctx, contracts.EditQueuedMessage{ID: row.ID, SessionID: sid, ExpectedText: &row.Text, Text: "edited"}); err != nil {
 		t.Fatal(err)
 	}
 	core.mu.Lock()

@@ -151,8 +151,9 @@ func (e *Host) EditQueuedMessage(ctx context.Context, command contracts.EditQueu
 	if err := command.Validate(); err != nil {
 		return err
 	}
+	expected := *command.ExpectedText
 	return e.mutateFollowUp(ctx, command.SessionID, command.ID, func(index int) error {
-		return e.editQueuedLocked(index, command.Text)
+		return e.editQueuedLocked(index, expected, command.Text)
 	})
 }
 

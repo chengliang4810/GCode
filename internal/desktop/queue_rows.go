@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"errors"
 	"gcode/internal/contracts"
 	"gcode/internal/designsystem"
 	"strings"
@@ -112,6 +113,7 @@ type queuedMessageEditor struct {
 	row            contracts.QueuedMessage
 	open, busy     *ui.Signal[bool]
 	draft, failure *ui.Signal[string]
+	review         *ui.Signal[*string]
 }
 
 func (a *App) editQueueRow(row contracts.QueuedMessage) {
@@ -126,6 +128,7 @@ func (a *App) editQueueRow(row contracts.QueuedMessage) {
 	state.row = row
 	state.draft.Set(text)
 	state.failure.Set("")
+	state.review.Set(nil)
 	state.open.Set(true)
 }
 
@@ -134,18 +137,59 @@ func (a *App) queueEditorDialog() {
 	if state.open == nil {
 		state.open, state.busy = ui.NewSignal(false), ui.NewSignal(false)
 		state.draft, state.failure = ui.NewSignal(""), ui.NewSignal("")
+		state.review = ui.NewSignal[*string](nil)
+	}
+	ui.Watch(func() *string {
+		if !state.open.Get() || state.failure.Get() == "" || state.review.Get() != nil {
+			return nil
+		}
+		for _, current := range a.composerQueueRows(state.row.SessionID) {
+			if current.ID == state.row.ID && current.Text != state.row.Text {
+				return new(current.Text)
+			}
+		}
+		return nil
+	}, func(shown, _ *string) {
+		if shown != nil {
+			state.review.Set(shown)
+		}
+	})
+	dismissReview := func() {
+		state.failure.Set("")
+		state.review.Set(nil)
 	}
 	blocked := func() bool {
-		return state.busy.Get() || strings.TrimSpace(state.draft.Get()) == "" && len(state.row.Attachments) == 0 && len(state.row.Annotations) == 0
+		return state.busy.Get() || state.review.Get() != nil ||
+			strings.TrimSpace(state.draft.Get()) == "" && len(state.row.Attachments) == 0 && len(state.row.Annotations) == 0
 	}
 	save := func() {
 		if blocked() {
 			return
 		}
+		state.failure.Set("")
 		state.busy.Set(true)
-		a.dispatch(contracts.EditQueuedMessage{SessionID: state.row.SessionID, ID: state.row.ID, Text: state.draft.Peek()})
+		a.dispatchWithResult(contracts.EditQueuedMessage{
+			SessionID: state.row.SessionID, ID: state.row.ID, ExpectedText: &state.row.Text, Text: state.draft.Peek(),
+		}, func(err error) bool {
+			if !errors.Is(err, contracts.ErrQueueChanged) {
+				return false
+			}
+			state.busy.Set(false)
+			state.failure.Set(a.t("Update failed"))
+			return true
+		})
 	}
-	a.drawSettingsDialogContent("queue-editor", func() string { return a.t("Edit queued message") }, state.open, 600, state.busy.Get, state.failure.Get, func() {
+	feedback := func() string {
+		if shown := state.review.Get(); shown != nil {
+			text := *shown
+			if text == "" {
+				text = `""`
+			}
+			return a.t("Update failed") + " · " + a.t("Current version") + "\n" + text
+		}
+		return state.failure.Get()
+	}
+	a.drawSettingsDialogContent("queue-editor", func() string { return a.t("Edit queued message") }, state.open, 600, state.busy.Get, feedback, func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).OnShortcut(ui.Cmd, ui.KeyS, save).Children(func() {
 			input := designsystem.TextAreaSignal(state.draft).Element.Key("queue-editor-text").Label(tr("Message")).Style(s.Width(s.Fill), s.Height(160)).AutoFocus()
 			retainDialogFocus(input, state.busy.Get)
@@ -156,8 +200,18 @@ func (a *App) queueEditorDialog() {
 	}, func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Spacer().Style(s.Grow(1))
-			textButton(tr("Cancel")).Key("queue-editor-cancel").Disabled(state.busy.Get).OnClick(func() { state.open.Set(false) })
-			primaryButton(tr("Save")).Key("queue-editor-save").Disabled(blocked).OnClick(save)
+			ui.DynamicOn(state.review.Get, func(shown *string) {
+				if shown != nil {
+					textButton(tr("Cancel")).Key("queue-review-cancel").OnClick(dismissReview)
+					primaryButton(tr("Continue")).Key("queue-review-continue").OnClick(func() {
+						state.row.Text = *shown
+						dismissReview()
+					})
+					return
+				}
+				textButton(tr("Cancel")).Key("queue-editor-cancel").Disabled(state.busy.Get).OnClick(func() { state.open.Set(false) })
+				primaryButton(tr("Save")).Key("queue-editor-save").Disabled(blocked).OnClick(save)
+			})
 		})
 	})
 }

@@ -367,8 +367,14 @@ struct QueueCard: View {
     let item: Message
     let queue: [Message]
     let canManage, live: Bool
+    private struct EditFailure {
+        let reason: String
+        let latest: String?
+    }
     @State private var pending = false
     @State private var editing = false
+    @State private var expectedText = ""
+    @State private var editFailure: EditFailure?
     @State private var removing = false
     @State private var draft = ""
     private var key: String { String(item.id.dropFirst(6)) }
@@ -380,7 +386,13 @@ struct QueueCard: View {
         Task {
             defer { pending = false }
             do { try await Task.detached { try work() }.value; editing = false }
-            catch { host.problem = error.localizedDescription }
+            catch {
+                if editing {
+                    let current = host.frame?.Messages?.first { $0.Role == "queue" && $0.id == item.id }?.Text
+                    let latest = current.flatMap { $0.utf8.elementsEqual(expectedText.utf8) ? nil : $0 }
+                    editFailure = EditFailure(reason: error.localizedDescription, latest: latest)
+                } else { host.problem = error.localizedDescription }
+            }
         }
     }
     var body: some View {
@@ -404,7 +416,12 @@ struct QueueCard: View {
                         Button("单独执行") { run { try client.runQueued(session, id_: key) } }
                     }
                     Menu {
-                        Button("编辑") { draft = item.Text; editing = true }
+                        Button("编辑") {
+                            expectedText = item.Text
+                            draft = item.Text
+                            editFailure = nil
+                            editing = true
+                        }
                         if let n = queue.firstIndex(where: { $0.id == item.id }) {
                             if n > 0 {
                                 Button("上移") { run { try client.moveQueued(session, id_: key, target: String(queue[n-1].id.dropFirst(6)), after: false) } }
@@ -434,13 +451,34 @@ struct QueueCard: View {
                 }.padding().navigationTitle("编辑排队消息").toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("取消") { editing = false } }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("保存") {
-                            let text = draft
-                            run { try client.editQueued(session, id_: key, text: text) }
-                        }.disabled(!live || !canManage || !item.canSaveQueuedText(draft))
+                        if live {
+                            Button("保存") {
+                                let expected = expectedText
+                                let text = draft
+                                run { try client.editQueued(session, id_: key, expectedText: expected, text: text) }
+                            }.disabled(!canManage || !item.canSaveQueuedText(draft))
+                        } else {
+                            Button("重新连接") { host.reconnect() }.disabled(host.client !== client)
+                        }
                     }
                 }
             }.disabled(pending).interactiveDismissDisabled(pending)
+            .alert("未能保存排队消息", isPresented: Binding(
+                get: { editFailure != nil }, set: { if !$0 { editFailure = nil } }
+            ), presenting: editFailure) { failure in
+                if let shown = failure.latest {
+                    Button("取消", role: .cancel) {}
+                    Button("基于此版本继续") { expectedText = shown }
+                } else {
+                    Button("好", role: .cancel) {}
+                }
+            } message: { failure in
+                if let shown = failure.latest {
+                    Text(verbatim: failure.reason + "\n\n当前正文\n" + (shown.isEmpty ? "（空）" : shown))
+                } else {
+                    Text(verbatim: failure.reason)
+                }
+            }
         }
     }
 }

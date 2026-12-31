@@ -33,7 +33,7 @@ func TestOperationRouteRoundTrip(t *testing.T) {
 		contracts.ReorderProjectSession{Reorder: input},
 		contracts.ChangeFile{Action: contracts.FileSave, ID: "f", Text: "世界", Version: 3},
 		contracts.UpdateGoal{Action: contracts.GoalPause, SessionID: "s", ID: "g"},
-		contracts.EditQueuedMessage{ID: "queued", SessionID: "s", Text: "edited"},
+		contracts.EditQueuedMessage{ID: "queued", SessionID: "s", ExpectedText: new(""), Text: "edited"},
 		contracts.SteerQueuedMessage{ID: "queued", SessionID: "s", RunID: "r"},
 		contracts.RunQueuedMessage{ID: "queued", SessionID: "s"},
 		contracts.ResumeQueue{SessionID: "s", PauseID: "pause"},

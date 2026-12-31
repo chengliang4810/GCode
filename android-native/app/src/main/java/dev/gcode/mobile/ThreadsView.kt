@@ -226,6 +226,30 @@ private fun ThreadPicker(pager: PagerState, onSwitch: () -> Unit) {
     }, dragPosition = { pager.currentPage + pager.currentPageOffsetFraction })
 }
 
+internal class QueueEdit(original: String) {
+    var expected = original
+        private set
+    var draft by mutableStateOf(original)
+    var notice by mutableStateOf<Notice?>(null)
+        private set
+
+    class Notice(reason: String, val latest: String?) {
+        val message = if (latest == null) reason else "$reason\n\n当前正文\n${latest.ifEmpty { "（空）" }}"
+    }
+
+    fun failed(reason: String, current: String) {
+        notice = Notice(reason, current.takeIf { it != expected })
+    }
+
+    fun dismiss() {
+        notice = null
+    }
+
+    fun continueFrom(shown: String) {
+        expected = shown
+    }
+}
+
 @Composable
 internal fun QueueCard(
     host: Client, session: String, runID: String, pauseID: String, message: JSONObject,
@@ -233,10 +257,10 @@ internal fun QueueCard(
 ) {
     val id = message.getString("ID").removePrefix("queue:")
     val text = message.getString("Text")
+    val currentText by rememberUpdatedState(text)
     val files = remember(message) { message.attachmentNames() }
     val index = queue.indexOf(id)
-    var editing by remember { mutableStateOf(false) }
-    var draft by remember { mutableStateOf("") }
+    var editing by remember(host, session, id) { mutableStateOf<QueueEdit?>(null) }
     var menu by remember(online) { mutableStateOf(false) }
     var removing by remember(online) { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -244,15 +268,17 @@ internal fun QueueCard(
     val ready = canManage && online && index >= 0
     fun submit(work: () -> Unit) {
         if (!ready || busy) return
+        val edit = editing
         busy = true
         tasks.launch {
             try {
                 withContext(Dispatchers.IO) { work() }
-                editing = false
+                editing = null
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                fail(e.message.orEmpty().ifBlank { "电脑未能完成操作，请重试。" })
+                val reason = e.message.orEmpty().ifBlank { "电脑未能完成操作，请重试。" }
+                if (edit != null) edit.failed(reason, currentText) else fail(reason)
             } finally { busy = false }
         }
     }
@@ -281,7 +307,7 @@ internal fun QueueCard(
                         Sym("ellipsis", 17.dp, Theme.Text.detail, contentDescription = "队列操作")
                     }
                     if (menu) IosMenu(true, { menu = false }, buildList {
-                        add(MenuItem("编辑", "pencil") { draft = text; editing = true })
+                        add(MenuItem("编辑", "pencil") { editing = QueueEdit(text) })
                         if (index > 0) add(MenuItem("上移", "arrow.up") {
                             submit { host.moveQueued(session, id, queue[index - 1], false) }
                         })
@@ -296,14 +322,23 @@ internal fun QueueCard(
         if (text.isNotBlank()) Text(text, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp))
         MessageAttachments(files, user = false)
     }
-    if (editing && canManage) {
-        EditorSheet("编辑排队消息", busy, ready, draft.isNotBlank() || files.isNotEmpty(),
-            cancel = { editing = false }, save = {
-                val value = draft
-                submit { host.editQueued(session, id, value) }
+    editing?.let { edit ->
+        EditorSheet("编辑排队消息", busy, ready, edit.draft.isNotBlank() || files.isNotEmpty(),
+            cancel = { editing = null }, save = {
+                val expected = edit.expected
+                val value = edit.draft
+                submit { host.editQueued(session, id, expected, value) }
             }, submit = "保存") {
-            WorkField("消息", draft, lines = 3) { draft = it }
+            WorkField("消息", edit.draft, lines = 3) { edit.draft = it }
             MessageAttachments(files, user = false)
+            edit.notice?.let { notice ->
+                val shown = notice.latest
+                val buttons = if (shown == null) listOf(AlertButton("好")) else listOf(
+                    AlertButton("取消", AlertButton.Role.Cancel),
+                    AlertButton("基于此版本继续") { edit.continueFrom(shown) },
+                )
+                IosAlert("未能保存排队消息", notice.message, buttons, onDismiss = edit::dismiss)
+            }
         }
     }
     if (removing && canManage) {

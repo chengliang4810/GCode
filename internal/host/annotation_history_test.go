@@ -74,7 +74,7 @@ func TestAnnotationHistoryAcrossProtocols(t *testing.T) {
 			if err != nil || len(state.Queue) != 3 {
 				t.Fatalf("expected three pending inputs, got %d, %v", len(state.Queue), err)
 			}
-			if err := core.EditQueuedMessage(ctx, contracts.EditQueuedMessage{SessionID: id, ID: state.Queue[1].ID, Text: "Inspect edited again"}); err != nil {
+			if err := core.EditQueuedMessage(ctx, contracts.EditQueuedMessage{SessionID: id, ID: state.Queue[1].ID, ExpectedText: &state.Queue[1].Text, Text: "Inspect edited again"}); err != nil {
 				t.Fatal(err)
 			}
 			if err := core.SteerQueuedMessage(ctx, contracts.SteerQueuedMessage{SessionID: id, RunID: contracts.ActiveRunID(state, id), ID: state.Queue[2].ID}); err != nil {
