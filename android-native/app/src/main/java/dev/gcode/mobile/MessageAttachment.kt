@@ -81,10 +81,14 @@ private fun PicturePreview(host: Client, title: String, ref: String, close: () -
             key(host, ref, attempt) {
                 var photo by remember { mutableStateOf<Bitmap?>(null) }
                 var failed by remember { mutableStateOf(false) }
-                LaunchedEffect(Unit) {
+                val request = remember { host.prepareResource(ref) }
+                DisposableEffect(request) {
+                    onDispose { request.cancel() }
+                }
+                LaunchedEffect(request) {
                     try {
                         photo = withContext(Dispatchers.IO) {
-                            val bytes = host.readResource(ref)
+                            val bytes = request.load()
                             ensureActive()
                             decodePicture(bytes)
                         }

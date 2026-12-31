@@ -86,10 +86,12 @@ private struct PicturePreview: View {
         }
         .task(id: attempt) {
             failed = false
-            let connection = client
-            let ref = selection.picture.Ref
+            guard let request = client.prepareResource(selection.picture.Ref) else {
+                failed = true
+                return
+            }
             let worker = Task.detached {
-                let data = try connection.readResource(ref)
+                let data = try request.load()
                 try Task.checkCancellation()
                 return try Self.decode(data)
             }
@@ -98,6 +100,7 @@ private struct PicturePreview: View {
                     try await worker.value
                 } onCancel: {
                     worker.cancel()
+                    request.cancel()
                 }
                 if !Task.isCancelled { image = result }
             } catch {

@@ -2,13 +2,16 @@ package hostkit
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"image"
 	"image/png"
 	"net/http"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"gcode/internal/attachmentio"
 	"gcode/internal/contracts"
@@ -97,8 +100,77 @@ func TestAttachmentPictureLoadsOnlyOnDemand(t *testing.T) {
 	if requests.Load() != 0 {
 		t.Fatal("listing pictures downloaded bytes")
 	}
-	data, err := phone.ReadResource(picture.AssetRef)
+	data, err := phone.PrepareResource(picture.AssetRef).Load()
 	if err != nil || !bytes.Equal(data, encoded.Bytes()) || requests.Load() != 1 {
 		t.Fatalf("explicit image read: reads=%d error=%v", requests.Load(), err)
+	}
+}
+
+func TestCancelPictureReadReleasesOnlyItsOwnRequest(t *testing.T) {
+	var requests atomic.Int32
+	started, stopped := make(chan struct{}), make(chan struct{})
+	core, phone := mobileHost(t, func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/v1/resources" && requests.Add(1) == 1 {
+				close(started)
+				select {
+				case <-r.Context().Done():
+					close(stopped)
+				case <-t.Context().Done():
+				}
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	})
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 5, 2))); err != nil {
+		t.Fatal(err)
+	}
+	files, err := core.ImportAttachments(t.Context(), contracts.AttachmentImportRequest{
+		Clipboard: &contracts.ClipboardAttachment{Name: "预览.png", MIME: "image/png", Data: encoded.Bytes()},
+	})
+	if err != nil || len(files) != 1 {
+		t.Fatalf("image import: count=%d err=%v", len(files), err)
+	}
+	ref := files[0].AssetRef
+	discarded := phone.PrepareResource(ref)
+	discarded.Cancel()
+	if _, err := discarded.Load(); !errors.Is(err, context.Canceled) || requests.Load() != 0 {
+		t.Fatalf("cancel before load: %v, requests=%d", err, requests.Load())
+	}
+	first := phone.PrepareResource(ref)
+	defer first.Cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := first.Load()
+		done <- err
+	}()
+	deadline, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	select {
+	case <-started:
+	case <-deadline.Done():
+		t.Fatal("read did not reach host")
+	}
+	next := phone.PrepareResource(ref)
+	defer next.Cancel()
+	first.Cancel()
+	select {
+	case <-stopped:
+	case <-deadline.Done():
+		t.Fatal("dismissed preview still holds a request")
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("closed preview: %v", err)
+		}
+	case <-deadline.Done():
+		t.Fatal("reader did not exit on cancellation")
+	}
+	data, err := next.Load()
+	if err != nil || !bytes.Equal(data, encoded.Bytes()) || requests.Load() != 2 {
+		t.Fatalf("independent image read: requests=%d error=%v", requests.Load(), err)
 	}
 }

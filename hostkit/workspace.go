@@ -13,20 +13,32 @@ import (
 	"gcode/internal/htmlrender"
 	"gcode/internal/i18n"
 	"gcode/internal/i18n/service"
+	"gcode/internal/remote"
 )
 
-// ReadResource reads a host-managed attachment or other resource by opaque reference.
-func (c *Client) ReadResource(ref string) ([]byte, error) {
+// ResourceRequest belongs to one presentation, even for identical references.
+type ResourceRequest struct {
+	client *remote.Client
+	ref    string
+	ctx    context.Context
+	cancel context.CancelFunc
+}
+
+func (c *Client) PrepareResource(ref string) *ResourceRequest {
 	ctx, cancel := context.WithTimeout(c.ctx, 20*time.Second)
-	defer cancel()
-	return c.client.ReadResource(ctx, ref)
+	return &ResourceRequest{client: c.client, ref: ref, ctx: ctx, cancel: cancel}
+}
+
+func (r *ResourceRequest) Cancel() { r.cancel() }
+
+func (r *ResourceRequest) Load() ([]byte, error) {
+	defer r.cancel()
+	return r.client.ReadResource(r.ctx, r.ref)
 }
 
 // VisualPage is used only for published visuals. Project HTML previews stay static.
 func (c *Client) VisualPage(ref string, dark bool) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(c.ctx, 20*time.Second)
-	defer cancel()
-	data, err := c.client.ReadResource(ctx, ref)
+	data, err := c.PrepareResource(ref).Load()
 	if err != nil {
 		return nil, err
 	}
