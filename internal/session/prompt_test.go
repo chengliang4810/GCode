@@ -16,7 +16,7 @@ import (
 )
 
 func TestPromptToolGuidance(t *testing.T) {
-	req := model.Request{Tools: []model.Tool{{Name: "shell"}, {Name: "bash_output"}, {Name: "kill_shell"}, {Name: "task_status"}}}
+	req := model.Request{Tools: []model.Tool{{Name: "shell"}, {Name: "task_status"}}}
 	Prompt{}.Apply(&req, "")
 	for _, token := range []string{"bash_output", "kill_shell", "task_status", "/<skill-name>", "# Skills"} {
 		if strings.Contains(req.System, token) {

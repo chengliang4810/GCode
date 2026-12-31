@@ -16,7 +16,7 @@ import (
 var customSubagentTools = slices.Concat(
 	[]string{"read", "grep", "glob", "skill", "shell", "write", "edit", "web_search", "web_fetch"},
 	contracts.BrowserToolNames(),
-	[]string{"request_user_input", "update_plan", "send_message", "task_status", "bash_output", "kill_shell", "task_output", "task_stop"},
+	[]string{"request_user_input", "update_plan", "send_message", "task_status", "task_output", "task_stop"},
 )
 
 func (a *App) customSubagentToolbar() func() string {

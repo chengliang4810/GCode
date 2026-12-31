@@ -218,7 +218,7 @@ func Sidebar() SidebarTokens {
 	controls := Controls()
 	leading := controls.IconSize
 	return SidebarTokens{
-		PaddingX: 8, NavigationPaddingY: 12,
+		PaddingX: 8, NavigationPaddingY: 0,
 		RowHeight: 32, HeaderHeight: 28, RowPaddingX: conversationRowPaddingX,
 		RowRadius: 8, RowGap: 2, IconSize: 16, ConversationLeadingWidth: leading,
 		FooterGap:                 8,

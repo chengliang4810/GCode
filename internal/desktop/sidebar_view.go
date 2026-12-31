@@ -234,7 +234,7 @@ func (a *App) sidebarView() {
 				})
 			}
 		})
-		ui.Row().Key("sidebar-footer").Role(ui.RoleGroup).Label(tr("Sidebar actions")).Style(style.Height(54), style.Padding(10, 12), style.Gap(design.Sidebar().FooterGap), style.Align(style.Center)).Children(func() {
+		ui.Row().Key("sidebar-footer").Role(ui.RoleGroup).Label(tr("Sidebar actions")).Style(style.Height(54), style.Padding(10, 12, 0, 12), style.Gap(design.Sidebar().FooterGap), style.Align(style.Center)).Children(func() {
 			// Keep the pressed action mounted when a panel finishes closing.
 			press := func(down bool) {
 				a.sidebarUI.footerPressed = down
@@ -275,6 +275,9 @@ func (a *App) sidebarNavigation() {
 	c := ui.Current()
 	s := design.Sidebar()
 	bar := c.TitleBar()
+	rowContent := func(children func()) {
+		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(8), style.Align(style.Center)).Children(children)
+	}
 	ui.Column().Key("sidebar-primary-navigation").Style(style.Width(style.Fill), style.Dynamic(func() style.Attr {
 		return style.Padding(s.NavigationPaddingY, s.PaddingX, s.NavigationPaddingY, sidebarLeftInset(bar.Get()))
 	})).Children(func() {
@@ -288,8 +291,10 @@ func (a *App) sidebarNavigation() {
 			}
 		}
 		newConversation.Children(func() {
-			icon("add-circle", s.IconSize)
-			ui.Text(label).Key("sidebar-new-conversation-label").Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true)).TooltipTruncated()
+			rowContent(func() {
+				icon("add-circle", s.IconSize)
+				ui.Text(label).Key("sidebar-new-conversation-label").Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true)).TooltipTruncated()
+			})
 		})
 		for _, page := range []struct{ route, label, glyph string }{
 			{"boards", "Boards", "checklist"},
@@ -297,8 +302,10 @@ func (a *App) sidebarNavigation() {
 			{"automations", "Automations", "action-play"},
 		} {
 			controlSidebarRow(tr(page.label), a.route == page.route).Key("sidebar-" + page.route).OnClick(func() { a.navigate(page.route) }).Children(func() {
-				icon(page.glyph, s.IconSize)
-				ui.Text(tr(page.label)).Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true)).TooltipTruncated()
+				rowContent(func() {
+					icon(page.glyph, s.IconSize)
+					ui.Text(tr(page.label)).Key("sidebar-"+page.route+"-label").Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true)).TooltipTruncated()
+				})
 			})
 		}
 	})

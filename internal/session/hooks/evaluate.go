@@ -77,7 +77,7 @@ func Evaluator(options Options, session contracts.Session) agent.HookEvaluator {
 			if contracts.ToolKindFor(tool.Definition().Name) == contracts.ToolBrowser {
 				continue
 			}
-			if !slices.Contains([]string{"skill", "subagent", "send_message", "request_user_input", "task_status", "bash_output", "kill_shell", "task_stop", "task_output"}, tool.Definition().Name) {
+			if !slices.Contains([]string{"skill", "subagent", "send_message", "request_user_input", "task_status", "task_stop", "task_output"}, tool.Definition().Name) {
 				tools = append(tools, tool)
 			}
 		}

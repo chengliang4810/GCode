@@ -38,6 +38,36 @@ func executeOwned(t *testing.T, tool Tool, args map[string]any) model.ToolOutput
 	return out
 }
 
+func backgroundOutput(t *testing.T, owner *BackgroundTasks, id string, wait bool) model.ToolOutput {
+	t.Helper()
+	task, err := owner.find(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wait {
+		select {
+		case <-task.done:
+		case <-time.After(10 * time.Second):
+			t.Fatal("background task did not complete")
+		}
+	}
+	snapshot := task.snapshot()
+	data := map[string]any{"retrieval_status": "success", "task": snapshot}
+	if snapshot["status"] == "running" {
+		data["retrieval_status"] = "not_ready"
+	}
+	return model.ToolOutput{Data: data, OutputFile: task.output.OutputPath()}
+}
+
+func backgroundOwner(tools []Tool) *BackgroundTasks {
+	for _, tool := range tools {
+		if shell, ok := tool.(shellTool); ok {
+			return shell.owner
+		}
+	}
+	return nil
+}
+
 func testTools(t *testing.T) []Tool {
 	t.Helper()
 	tools, tasks := NewToolSet(t.Context(), RunToolOptions{})
@@ -86,7 +116,7 @@ func TestBackgroundShellSelectionIsPerTurn(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "complete"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	result := executeOwned(t, ownedTool(t, second, "bash_output"), map[string]any{"task_id": id, "timeout": 10})
+	result := backgroundOutput(t, backgroundOwner(second), id, true)
 	task := result.Data.(map[string]any)["task"].(map[string]any)
 	if task["output"] != "session:old" || task["status"] != "completed" || len(owner.List()) != 1 {
 		t.Fatalf("previous task: %s", result.Text)
@@ -203,15 +233,14 @@ func TestBackgroundTaskRunsAndCanBeRetrieved(t *testing.T) {
 	defer taskSet.Close()
 	out := executeOwned(t, ownedTool(t, tools, "shell"), map[string]any{"description": "Run test command", "command": "sleep 0.1; printf 'background result'; printf 'warning' >&2", "run_in_background": true})
 	id := out.Data.(map[string]any)["backgroundTaskId"].(string)
-	result := executeOwned(t, ownedTool(t, tools, "bash_output"), map[string]any{"task_id": id, "block": true, "timeout": 10})
+	result := backgroundOutput(t, backgroundOwner(tools), id, true)
 	data := result.Data.(map[string]any)
 	task := data["task"].(map[string]any)
 	if data["retrieval_status"] != "success" || task["status"] != "completed" || task["exit_code"] != 0 || !strings.Contains(task["output"].(string), "background result") {
 		t.Fatalf("bad task result: %s", result.Text)
 	}
-	output := ownedTool(t, tools, "bash_output")
 	for range 64 {
-		polled := executeOwned(t, output, map[string]any{"task_id": id, "timeout": 0})
+		polled := backgroundOutput(t, backgroundOwner(tools), id, false)
 		if polled.Data.(map[string]any)["retrieval_status"] != "success" {
 			t.Fatalf("zero-wait poll of a completed task: %s", polled.Text)
 		}
@@ -242,7 +271,7 @@ func TestShellPromotionPreservesProcessAndOutput(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "release"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	result := executeOwned(t, ownedTool(t, tools, "bash_output"), map[string]any{"task_id": id, "timeout": 10})
+	result := backgroundOutput(t, backgroundOwner(tools), id, true)
 	task := result.Data.(map[string]any)["task"].(map[string]any)
 	if task["status"] != "completed" || task["output"] != "before after" {
 		t.Fatalf("unexpected task result: %s", result.Text)
@@ -322,10 +351,9 @@ func TestBackgroundTaskPreservesCompleteOutputBeyondMemoryLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := started.Data.(map[string]any)["backgroundTaskId"].(string)
-	raw, _ := json.Marshal(map[string]any{"task_id": id, "block": true, "timeout": 30})
-	result, err := ownedTool(t, tools, "bash_output").Execute(t.Context(), directory, raw)
-	if err != nil || result.OutputFile != path {
-		t.Fatalf("background output did not retain its durable file: %v %+v", err, result)
+	result := backgroundOutput(t, backgroundOwner(tools), id, true)
+	if result.OutputFile != path {
+		t.Fatalf("background output did not retain its durable file: %+v", result)
 	}
 	full, err := os.ReadFile(path)
 	if err != nil || string(full) != strings.Repeat("0123456789\n", 12000)+"TAIL-END" {
@@ -336,7 +364,7 @@ func TestBackgroundTaskPreservesCompleteOutputBeyondMemoryLimit(t *testing.T) {
 func TestBackgroundOwnerAdmitsNewWorkAfterCompletedHistoryFills(t *testing.T) {
 	tools, taskSet := NewToolSet(t.Context(), RunToolOptions{})
 	defer taskSet.Close()
-	shell, output := ownedTool(t, tools, "shell"), ownedTool(t, tools, "bash_output")
+	shell, output := ownedTool(t, tools, "shell"), backgroundOwner(tools)
 	running := executeOwned(t, shell, map[string]any{"description": "Run test command", "command": "sleep 120", "run_in_background": true})
 	runningID := running.Data.(map[string]any)["backgroundTaskId"].(string)
 	first, last := "", ""
@@ -346,21 +374,20 @@ func TestBackgroundOwnerAdmitsNewWorkAfterCompletedHistoryFills(t *testing.T) {
 		if first == "" {
 			first = last
 		}
-		result := executeOwned(t, output, map[string]any{"task_id": last, "timeout": 10})
+		result := backgroundOutput(t, output, last, true)
 		if result.Data.(map[string]any)["task"].(map[string]any)["status"] != "completed" {
 			t.Fatalf("task did not complete: %s", result.Text)
 		}
 	}
-	latest := executeOwned(t, output, map[string]any{"task_id": last, "block": false})
+	latest := backgroundOutput(t, output, last, false)
 	if latest.Data.(map[string]any)["task"].(map[string]any)["output"] != "done" {
 		t.Fatalf("latest completed result was lost: %s", latest.Text)
 	}
-	active := executeOwned(t, output, map[string]any{"task_id": runningID, "block": false})
+	active := backgroundOutput(t, output, runningID, false)
 	if active.Data.(map[string]any)["task"].(map[string]any)["status"] != "running" {
 		t.Fatalf("history eviction removed active work: %s", active.Text)
 	}
-	raw, _ := json.Marshal(map[string]any{"task_id": first, "block": false})
-	if _, err := output.Execute(context.Background(), "", raw); err == nil || !strings.Contains(err.Error(), "expired") {
+	if _, err := output.find(first); err == nil || !strings.Contains(err.Error(), "expired") {
 		t.Fatalf("old result did not expire explicitly: %v", err)
 	}
 	owner := shell.(shellTool).owner
@@ -374,12 +401,11 @@ func TestBackgroundOwnerAdmitsNewWorkAfterCompletedHistoryFills(t *testing.T) {
 func TestBackgroundTasksAreScopedAndCleanupStopsOnlyOwnedProcess(t *testing.T) {
 	tools, taskSet := NewToolSet(t.Context(), RunToolOptions{})
 	defer taskSet.Close()
-	other, otherTasks := NewToolSet(t.Context(), RunToolOptions{})
+	_, otherTasks := NewToolSet(t.Context(), RunToolOptions{})
 	defer otherTasks.Close()
 	started := executeOwned(t, ownedTool(t, tools, "shell"), map[string]any{"description": "Run test command", "command": "printf started; sleep 30", "run_in_background": true})
 	id := started.Data.(map[string]any)["backgroundTaskId"].(string)
-	raw, _ := json.Marshal(map[string]any{"task_id": id})
-	if _, err := ownedTool(t, other, "kill_shell").Execute(context.Background(), "", raw); err == nil {
+	if err := otherTasks.Stop(id); err == nil {
 		t.Fatal("another run could stop this task")
 	}
 	begin := time.Now()
@@ -388,11 +414,11 @@ func TestBackgroundTasksAreScopedAndCleanupStopsOnlyOwnedProcess(t *testing.T) {
 	if time.Since(begin) > 5*time.Second {
 		t.Fatal("cleanup failed to join owned process")
 	}
-	result := executeOwned(t, ownedTool(t, tools, "bash_output"), map[string]any{"task_id": id, "block": false})
+	result := backgroundOutput(t, backgroundOwner(tools), id, false)
 	if result.Data.(map[string]any)["task"].(map[string]any)["status"] != "killed" {
 		t.Fatalf("cleanup task status: %s", result.Text)
 	}
-	raw, _ = json.Marshal(map[string]any{"description": "Run test command", "command": "printf invalid", "run_in_background": true})
+	raw, _ := json.Marshal(map[string]any{"description": "Run test command", "command": "printf invalid", "run_in_background": true})
 	if _, err := ownedTool(t, tools, "shell").Execute(context.Background(), "", raw); err == nil {
 		t.Fatal("closed owner accepted task")
 	}
@@ -403,16 +429,14 @@ func TestBackgroundTaskStopAndNonblockingOutput(t *testing.T) {
 	defer taskSet.Close()
 	started := executeOwned(t, ownedTool(t, tools, "shell"), map[string]any{"description": "Run test command", "command": "sleep 30", "run_in_background": true})
 	id := started.Data.(map[string]any)["backgroundTaskId"].(string)
-	out := executeOwned(t, ownedTool(t, tools, "bash_output"), map[string]any{"task_id": id, "block": false})
+	out := backgroundOutput(t, backgroundOwner(tools), id, false)
 	if out.Data.(map[string]any)["retrieval_status"] != "not_ready" {
 		t.Fatalf("nonblocking output: %s", out.Text)
 	}
-	waited := executeOwned(t, ownedTool(t, tools, "bash_output"), map[string]any{"task_id": id, "block": true, "timeout": 1})
-	if waited.Data.(map[string]any)["retrieval_status"] != "timeout" {
-		t.Fatalf("bounded wait: %s", waited.Text)
+	if err := taskSet.Stop(id); err != nil {
+		t.Fatal(err)
 	}
-	executeOwned(t, ownedTool(t, tools, "kill_shell"), map[string]any{"task_id": id})
-	out = executeOwned(t, ownedTool(t, tools, "bash_output"), map[string]any{"task_id": id})
+	out = backgroundOutput(t, backgroundOwner(tools), id, true)
 	if out.Data.(map[string]any)["task"].(map[string]any)["status"] != "killed" {
 		t.Fatalf("stop did not finish: %s", out.Text)
 	}
@@ -429,12 +453,12 @@ func TestBackgroundTaskOwnerCancellationDoesNotAffectAnotherOwner(t *testing.T) 
 	second := executeOwned(t, ownedTool(t, other, "shell"), map[string]any{"description": "Run test command", "command": "sleep 0.2; printf alive", "run_in_background": true})
 	cancel()
 	id := first.Data.(map[string]any)["backgroundTaskId"].(string)
-	out := executeOwned(t, ownedTool(t, tools, "bash_output"), map[string]any{"task_id": id, "timeout": 10})
+	out := backgroundOutput(t, backgroundOwner(tools), id, true)
 	if out.Data.(map[string]any)["task"].(map[string]any)["status"] != "killed" {
 		t.Fatalf("owner cancellation: %s", out.Text)
 	}
 	id = second.Data.(map[string]any)["backgroundTaskId"].(string)
-	out = executeOwned(t, ownedTool(t, other, "bash_output"), map[string]any{"task_id": id, "timeout": 10})
+	out = backgroundOutput(t, backgroundOwner(other), id, true)
 	if out.Data.(map[string]any)["task"].(map[string]any)["status"] != "completed" {
 		t.Fatalf("other owner stopped: %s", out.Text)
 	}

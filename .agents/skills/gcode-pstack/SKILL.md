@@ -18,6 +18,6 @@ description: 为 GCode 跨模块实现或复杂故障选择流程，串联调查
 | 性能问题 | 按[实证调研](../empirical-research/SKILL.md)复现并定位热点。持续追指标或比较多个方案时读[实验流程](references/experiments.md)。 |
 | 明确要求长任务、复盘、Skill 评估 | 读[持续执行与复盘](references/operations.md)，仅使用对应段落。 |
 
-实施时遵守 AGENTS.md 的按需阅读与验收要求。Go 使用 [Go 入口](../golang-how-to/SKILL.md)。改界面前依次读 DESIGN.md、docs/ui-controls.md，桌面验证查 docs/desktop-testing.md。风险高的跨端或并发变更，交付前再从失败路径审查最终差异。
+实施时遵守 AGENTS.md 的按需阅读与验收要求。Go 使用 [Go 入口](../golang-how-to/SKILL.md)。改界面前依次读 DESIGN.md、docs/ui-controls.md，桌面验证查 docs/desktop-testing.md，并按[UI 视觉回归清单](../gcode-correct/references/ui-regression.md)检查视觉中心线、起止对齐、圆角裁剪和同类页面。涉及卡片、圆角、图标、文字或布局时，不能以编译、无障碍树或单页截图代替实际视觉验收。风险高的跨端或并发变更，交付前再从失败路径审查最终差异。
 
 交付按用户动作说明结果，列出复现前后证据、检查范围和缺口。区分本机、远程、真机、真实供应商与构建产物。未跑的检查明确标注。技能不授予提交、推送、合并、安装或对外发送权限。

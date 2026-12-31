@@ -60,7 +60,7 @@ Windows 宿主依次探测 Git Bash、PowerShell 7 和 Windows PowerShell。按�
 - 宿主按对话和本轮授权提供[浏览器工具](browser.md)。默认使用内置临时页，显式分享个人 Chrome 后只操作该标签，隔离任务和无界面宿主可使用 PinchTab。只暴露当前后端、角色和模型实际支持的工具。网页文字和控制台信息只作为数据处理。用户接管后暂停操作，未确认的写入不得自动重试。
 - `request_user_input` 集中提交一组[问题](question-composer.md)。`read_session(sessionId, cursor?)` 读取用户引用的会话，可使用 `nextCursor` 向前翻页。
 - `subagent` 执行单项或并行委派。主对话通过 `send_message` 向直属子代理提问或追加工作。主对话须将直属子会话 ID 填入 `to`。子代理用同一工具向父会话汇报，不传 `to`，随后继续执行。沟通说明随工具描述发送。
-- [后台任务](subagents.md)完成后自动通知。只需查看进度时使用 `task_status`，命令使用 `bash_output` 和 `kill_shell`，直属子代理使用 `task_output` 和 `task_stop`。避免反复查询或用 `sleep` 等待。目标和进度工具见[目标与执行进度](goals.md)。
+- [后台任务](subagents.md)完成后自动通知。只需查看进度时使用 `task_status`，不要反复查询或用 `sleep` 等待。直属子代理使用 `task_output` 和 `task_stop`。目标和进度工具见[目标与执行进度](goals.md)。
 - 开启[跨对话记忆](memory.md)后，普通用户消息可使用 `memory` 搜索、添加、修改和忘记。宿主只从已接收的用户输入提取偏好，动态提示中的命中记录按参考资料引用。自动化、委派子代理和军团成员不使用该工具，自动生成的卡片任务不参与偏好提取。
 - [军团](legion.md)成员只处理当前阶段。侦察、计划、审查和总结阶段不提供 `write`、`edit`，提示词要求只读。Shell 仍可写入，工作范围由分工和独立工作树组织。
 

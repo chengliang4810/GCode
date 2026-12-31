@@ -236,7 +236,7 @@ func TestDesktopLocalSemanticToolLabels(t *testing.T) {
 				return nil
 			})
 			app.capture("semantic-tool-labels")
-			for _, name := range []string{"task_status", "kill_shell", "get_goal", "glob", "grep", "web_search", "mcp__files__read_text", "subagent"} {
+			for _, name := range []string{"task_status", "get_goal", "glob", "grep", "web_search", "mcp__files__read_text", "subagent"} {
 				tool := tools[name]
 				toggle := "activity-item-toggle:" + groupID + ":" + tool.ID
 				app.act(toggle, "press", "")

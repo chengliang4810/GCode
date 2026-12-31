@@ -21,11 +21,16 @@ func TestCoreToolSchemas(t *testing.T) {
 	tools, taskSet := NewToolSet(t.Context(), RunToolOptions{})
 	defer taskSet.Close()
 	for name, want := range map[string][]string{
-		"grep": {"pattern"}, "glob": {"pattern"}, "read": {"path"}, "write": {"path", "content"}, "edit": {"path", "edits"}, "shell": {"command"}, "web_search": {"query"}, "web_fetch": {"url"}, "bash_output": {"task_id"}, "kill_shell": {"task_id"},
+		"grep": {"pattern"}, "glob": {"pattern"}, "read": {"path"}, "write": {"path", "content"}, "edit": {"path", "edits"}, "shell": {"command"}, "web_search": {"query"}, "web_fetch": {"url"},
 	} {
 		def := ownedTool(t, tools, name).Definition()
 		if !slices.Equal(def.Parameters["required"].([]string), want) || def.Parameters["additionalProperties"] != false || len(def.Description) > 120 {
 			t.Errorf("schema for %q = %+v", name, def)
+		}
+	}
+	for _, tool := range tools {
+		if name := tool.Definition().Name; name == "bash_output" || name == "kill_shell" {
+			t.Fatalf("removed tool is still registered: %s", name)
 		}
 	}
 }

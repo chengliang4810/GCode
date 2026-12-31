@@ -103,7 +103,6 @@ func (r *BackgroundTasks) Tools(envFile string) []Tool {
 		searchTool{name: "grep", openOutput: r.openOutput}, searchTool{name: "glob", openOutput: r.openOutput},
 		shellTool{owner: r, env: env},
 		webSearchTool{endpoint: webSearchEndpoint}, webFetchTool{},
-		bashOutputTool{r}, killShellTool{r},
 	}
 }
 
@@ -518,98 +517,4 @@ func (t *backgroundTask) snapshot() map[string]any {
 		data["error"] = t.err.Error()
 	}
 	return data
-}
-
-type bashOutputTool struct{ owner *BackgroundTasks }
-
-func (bashOutputTool) Concurrent() bool { return true }
-func (bashOutputTool) Definition() model.Tool {
-	return toolDefinition("bash_output", "Read detailed output from a background shell task. Do not poll.", map[string]any{
-		"task_id": map[string]any{"type": "string", "minLength": 1, "description": "Background task ID returned by shell."},
-		"block":   map[string]any{"type": "boolean", "default": true, "description": "Set false for an immediate snapshot."},
-		"timeout": map[string]any{"type": "integer", "minimum": 0, "maximum": 600, "default": 30, "description": "Wait in seconds"},
-	}, "task_id")
-}
-func (t bashOutputTool) Execute(ctx context.Context, _ string, raw json.RawMessage) (model.ToolOutput, error) {
-	var args struct {
-		ID      string `json:"task_id"`
-		Block   *bool  `json:"block"`
-		Timeout *int   `json:"timeout"`
-	}
-	if err := decodeToolInput(raw, &args); err != nil {
-		return model.ToolOutput{}, err
-	}
-	timeout := 30
-	if args.Timeout != nil {
-		timeout = *args.Timeout
-	}
-	if timeout < 0 || timeout > 600 {
-		return model.ToolOutput{}, errors.New("timeout must be 0..600 seconds")
-	}
-	task, err := t.owner.find(args.ID)
-	if err != nil {
-		return model.ToolOutput{}, err
-	}
-	if err := ctx.Err(); err != nil {
-		return model.ToolOutput{}, err
-	}
-	block := args.Block == nil || *args.Block
-	if block && timeout > 0 {
-		timer := time.NewTimer(time.Duration(timeout) * time.Second)
-		defer timer.Stop()
-		select {
-		case <-ctx.Done():
-			return model.ToolOutput{}, ctx.Err()
-		case <-task.done:
-		case <-timer.C:
-		}
-	}
-	snapshot := task.snapshot()
-	retrieval := "success"
-	if snapshot["status"] == "running" {
-		retrieval = "not_ready"
-		if block {
-			retrieval = "timeout"
-		}
-	}
-	data := map[string]any{"retrieval_status": retrieval, "task": snapshot}
-	output, err := json.Marshal(data)
-	return model.ToolOutput{Text: string(output), Data: data, OutputFile: task.output.OutputPath()}, err
-}
-
-type killShellTool struct{ owner *BackgroundTasks }
-
-func (killShellTool) Concurrent() bool { return true }
-func (killShellTool) Definition() model.Tool {
-	return toolDefinition("kill_shell", "Stop a background shell and its child processes.", map[string]any{
-		"task_id": map[string]any{"type": "string", "minLength": 1, "description": "Background task ID returned by shell."},
-	}, "task_id")
-}
-func (t killShellTool) Execute(ctx context.Context, _ string, raw json.RawMessage) (model.ToolOutput, error) {
-	var args struct {
-		ID string `json:"task_id"`
-	}
-	if err := decodeToolInput(raw, &args); err != nil {
-		return model.ToolOutput{}, err
-	}
-	if err := ctx.Err(); err != nil {
-		return model.ToolOutput{}, err
-	}
-	task, err := t.owner.find(args.ID)
-	if err != nil {
-		return model.ToolOutput{}, err
-	}
-	task.cancel()
-	select {
-	case <-ctx.Done():
-		return model.ToolOutput{}, ctx.Err()
-	case <-task.done:
-	}
-	snapshot := task.snapshot()
-	data := map[string]any{
-		"task_id": task.id, "message": "Task stopped",
-		"description": snapshot["description"], "command": snapshot["command"], "status": snapshot["status"],
-	}
-	output, err := json.Marshal(data)
-	return model.ToolOutput{Text: string(output), Data: data}, err
 }

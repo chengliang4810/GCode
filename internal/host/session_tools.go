@@ -78,37 +78,26 @@ func (e *Host) sessionRuntimeTools(session contracts.Session, loaded resources.R
 }
 
 func (e *Host) wrapSessionTools(sessionID string, tools []agent.Tool) []agent.Tool {
-	for i, inner := range tools {
-		def := inner.Definition()
-		if def.Name != "bash_output" && def.Name != "kill_shell" {
-			continue
-		}
-		if def.Name == "bash_output" {
-			tools[i] = sessionTool{definition: def, execute: func(ctx context.Context, raw json.RawMessage) (model.ToolOutput, error) {
-				result, err := inner.Execute(ctx, "", raw)
-				data, _ := result.Data.(map[string]any)
-				if err != nil || data["retrieval_status"] != "success" {
-					return result, err
-				}
-				task, _ := data["task"].(map[string]any)
-				id, _ := task["task_id"].(string)
-				if id == "" {
-					return result, errors.New("missing shell task ID")
-				}
-				e.mu.Lock()
-				if owner := e.sessionTools[sessionID]; owner != nil {
-					delete(owner.goals, id)
-				}
-				e.consumeNotificationLocked(sessionID, "background-result-"+id)
-				e.mu.Unlock()
-				return result, err
-			}}
-			def.Name, def.Description = "task_output", "Retrieve a delegated subagent's result. Do not poll."
-		} else {
-			def.Name, def.Description = "task_stop", "Request cancellation of a delegated subagent."
-		}
-		tools = append(tools, e.sessionTaskTool(sessionID, def))
-	}
+	tools = append(tools,
+		e.sessionTaskTool(sessionID, model.Tool{
+			Name: "task_output", Description: "Retrieve a delegated subagent's result. Do not poll.",
+			Parameters: map[string]any{
+				"type": "object", "properties": map[string]any{
+					"task_id": map[string]any{"type": "string", "minLength": 1},
+					"block":   map[string]any{"type": "boolean", "default": true},
+					"timeout": map[string]any{"type": "integer", "minimum": 0, "maximum": 600, "default": 30},
+				}, "required": []string{"task_id"}, "additionalProperties": false,
+			},
+		}),
+		e.sessionTaskTool(sessionID, model.Tool{
+			Name: "task_stop", Description: "Request cancellation of a delegated subagent.",
+			Parameters: map[string]any{
+				"type": "object", "properties": map[string]any{
+					"task_id": map[string]any{"type": "string", "minLength": 1},
+				}, "required": []string{"task_id"}, "additionalProperties": false,
+			},
+		}),
+	)
 	return append(tools, e.taskStatusTool(sessionID))
 }
 

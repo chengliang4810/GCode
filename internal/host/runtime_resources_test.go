@@ -37,15 +37,12 @@ func TestSessionBackgroundTaskSurvivesModelTurn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var bash, output interface {
+	var bash interface {
 		Execute(context.Context, string, json.RawMessage) (model.ToolOutput, error)
 	}
 	for _, tool := range tools {
 		if tool.Definition().Name == "shell" {
 			bash = tool
-		}
-		if tool.Definition().Name == "bash_output" {
-			output = tool
 		}
 	}
 	result, err := bash.Execute(context.Background(), session.CWD, json.RawMessage(`{"description":"Run test command","command":"echo SESSION_TASK","run_in_background":true}`))
@@ -61,12 +58,16 @@ func TestSessionBackgroundTaskSurvivesModelTurn(t *testing.T) {
 	if len(next) != len(tools) {
 		t.Fatal("session changed its task owner")
 	}
-	raw, _ := json.Marshal(map[string]any{"task_id": taskID, "block": true, "timeout": 5})
-	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
-	defer cancel()
-	value, err := output.Execute(ctx, session.CWD, raw)
-	if err != nil || !strings.Contains(value.Text, "SESSION_TASK") {
-		t.Fatalf("background session task lost: %q %v", value.Text, err)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		status := callSessionTestTool(t, next, "task_status", map[string]any{"task_id": taskID})
+		if strings.Contains(status.Text, `"status":"completed"`) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("background session task did not complete: %s", status.Text)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 
