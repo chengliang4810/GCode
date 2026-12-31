@@ -15,16 +15,34 @@ type Reply struct {
 	ID    string
 	Index int
 	text  [2]streamtext.Buffer
+	prior [2]replyText
+	start int
+}
+
+type replyText struct {
+	index      int
+	text       string
+	finishedAt time.Time
 }
 
 func (r *Reply) Start(id string, index int) {
 	*r = Reply{ID: id, Index: index}
 }
 
-// Continue reuses the assistant message for another model round in the same turn.
-// The stream buffers are round-local, while the message blocks remain the turn's
-// single transcript bubble.
-func (r *Reply) Continue() {
+// Only streamed text can be rolled back. A tool or subagent may receive
+// independent updates while the next model response is in flight.
+func (r *Reply) Continue(message *contracts.Message) {
+	r.start = len(message.Blocks)
+	for i, kind := range [...]string{"reasoning", "text"} {
+		r.prior[i] = replyText{index: -1}
+		for j := range message.Blocks {
+			b := &message.Blocks[j]
+			if b.Kind == kind {
+				r.prior[i] = replyText{index: j, text: b.Text, finishedAt: b.FinishedAt}
+				break
+			}
+		}
+	}
 	r.text = [2]streamtext.Buffer{}
 }
 
@@ -44,7 +62,16 @@ func (r *Reply) Current(messages []contracts.Message) *contracts.Message {
 
 func (r *Reply) Retry(message *contracts.Message) {
 	r.text = [2]streamtext.Buffer{}
-	message.Blocks = nil
+	for _, prior := range r.prior {
+		if prior.index >= 0 && prior.index < r.start {
+			b := &message.Blocks[prior.index]
+			b.Text, b.FinishedAt = prior.text, prior.finishedAt
+		}
+	}
+	tail := slices.DeleteFunc(message.Blocks[r.start:], func(b contracts.Block) bool {
+		return b.Kind == "reasoning" || b.Kind == "text"
+	})
+	message.Blocks = message.Blocks[:r.start+len(tail)]
 	message.Streaming = true
 }
 

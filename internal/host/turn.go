@@ -36,6 +36,7 @@ type turn struct {
 	boardTask     bool
 	browser       browserRoute
 	pendingHTML   string
+	toolIDs       map[string]string
 }
 
 func (t *turn) tools(ctx context.Context, loaded resources.Runtime, skills *turnSkills) (sessions.Prompt, []agent.Tool, error) {
@@ -208,6 +209,26 @@ func (t *turn) execute(ctx context.Context, history []model.Message) error {
 }
 
 func (t *turn) emit(event agent.Event) error {
+	// Providers may reuse call IDs across rounds. Only the host's view of
+	// the event needs a turn-wide ID. Starts precede all concurrent updates.
+	switch tool := event.(type) {
+	case agent.ToolStarted:
+		if t.toolIDs == nil {
+			t.toolIDs = make(map[string]string)
+		}
+		id := tool.Call.ID
+		if _, exists := t.toolIDs[id]; exists {
+			tool.Call.ID = contracts.NewID("tool")
+		}
+		t.toolIDs[id] = tool.Call.ID
+		event = tool
+	case agent.ToolInputChanged:
+		tool.Call.ID = t.toolIDs[tool.Call.ID]
+		event = tool
+	case agent.ToolEnded:
+		tool.Call.ID = t.toolIDs[tool.Call.ID]
+		event = tool
+	}
 	err := t.live.core.applyAgentEvent(t.session.ID, t.live.run.ID, event)
 	if ended, ok := event.(agent.ToolEnded); ok && ended.Call.Name == "html_render" {
 		return t.finishHTML(ended, err)

@@ -392,65 +392,127 @@ func TestLiveModelChangesApplyAtUserInputBoundaries(t *testing.T) {
 				mu.Lock()
 				captured, capturedPaths, capturedKeys := append([]map[string]any(nil), requests...), append([]string(nil), paths...), append([]string(nil), keys...)
 				mu.Unlock()
-				wantCalls, boundary := 3, 2
-				if change == "steer" && len(captured) >= 2 {
-					raw, _ := json.Marshal(captured[1])
-					if !strings.Contains(string(raw), "Keep going") {
-						t.Fatal("steering was not included in the active turn")
+				type selection struct {
+					turn, modelID string
+					protocol      model.Protocol
+					effort, key   string
+					window        int
+					cost          float64
+				}
+				active := selection{
+					turn: state.Runs[0].ID, modelID: "goal/model", protocol: protocol, effort: "low",
+					key: "old-fixture-key", window: 1000000, cost: 5e-6,
+				}
+				next := selection{
+					turn: state.Runs[1].ID, modelID: wantModel, protocol: nextProtocol, effort: "high",
+					key: wantKey, window: 1000000, cost: 5e-6,
+				}
+				switch change {
+				case "model", "provider", "steer", "follow-up":
+					next.window, next.cost = 200000, 10e-6
+				case "provider-config":
+					next.window, next.cost = 300000, 15e-6
+				}
+				if active.turn == "" || next.turn == "" || active.turn == next.turn {
+					t.Fatal("expected two distinct turns")
+				}
+				rounds := [...]selection{active, active, next}
+				if len(captured) != len(rounds) {
+					t.Fatalf("requests=%d, want %d", len(captured), len(rounds))
+				}
+				replies := liveModelRoundReplies(t, state.Messages[sid], change)
+				core.mu.Lock()
+				disk, err := core.journal.Read(state.Sessions[0], core.journal.Records[sid])
+				core.mu.Unlock()
+				if err != nil {
+					t.Fatal(err)
+				}
+				saved := liveModelRoundReplies(t, disk.Messages, change)
+				var replyIDs []string
+				for _, message := range disk.History {
+					if message.Role == "assistant" {
+						replyIDs = append(replyIDs, message.ReplyID)
 					}
 				}
-				if len(captured) != wantCalls {
-					t.Fatalf("requests=%d, want %d", len(captured), wantCalls)
+				if len(replyIDs) != len(rounds) || len(disk.Attempts) != len(rounds) {
+					t.Fatalf("persisted assistant rounds=%d attempts=%d, want %d each", len(replyIDs), len(disk.Attempts), len(rounds))
 				}
-				if requestEffort(captured[0], protocol) != "low" || captured[0]["model"] != "model" || !strings.Contains(capturedKeys[0], "old-fixture-key") {
-					t.Fatalf("first request was changed: %+v", captured[0])
-				}
-				for i, body := range captured {
-					expectedProtocol, expectedModel, expectedEffort, expectedKey := nextProtocol, wantModel, "high", wantKey
-					if i < boundary {
-						expectedProtocol, expectedModel, expectedEffort, expectedKey = protocol, "goal/model", "low", "old-fixture-key"
-					}
-					wantID := strings.TrimPrefix(strings.TrimPrefix(expectedModel, "goal/"), "target/")
-					if body["model"] != wantID || requestEffort(body, expectedProtocol) != expectedEffort || !strings.Contains(capturedKeys[i], expectedKey) {
-						t.Fatalf("request %d used the wrong task settings: %+v", i, body)
+				for i, want := range rounds {
+					body := captured[i]
+					providerID, modelID, _ := strings.Cut(want.modelID, "/")
+					if body["model"] != modelID || requestEffort(body, want.protocol) != want.effort || !strings.Contains(capturedKeys[i], want.key) {
+						t.Fatalf("request %d used the wrong task settings for %s (%s)", i+1, want.modelID, want.effort)
 					}
 					encoded, _ := json.Marshal(body)
-					if i > 0 && (!strings.Contains(string(encoded), "Write live.txt") || !strings.Contains(string(encoded), "live-write") || !strings.Contains(string(encoded), "Wrote")) {
+					payload := string(encoded)
+					if i > 0 && (!strings.Contains(payload, "Write live.txt") || !strings.Contains(payload, "live-write") || !strings.Contains(payload, "Wrote")) {
 						t.Fatal("model/provider switch lost the earlier user message or tool exchange")
 					}
-					path := map[model.Protocol]string{model.Chat: "/v1/chat/completions", model.Responses: "/v1/responses", model.Messages: "/v1/messages"}[expectedProtocol]
+					if i == 1 && strings.Contains(payload, "Keep going") != (change == "steer") {
+						t.Fatal("only steering should reach the active turn")
+					}
+					if i == 2 && change == "follow-up" && !strings.Contains(payload, "Keep going") {
+						t.Fatal("the next turn lost the queued input")
+					}
+					path := map[model.Protocol]string{model.Chat: "/v1/chat/completions", model.Responses: "/v1/responses", model.Messages: "/v1/messages"}[want.protocol]
 					if capturedPaths[i] != path {
 						t.Fatalf("request used %s, want %s", capturedPaths[i], path)
 					}
-				}
-				var replies []contracts.Message
-				for _, message := range state.Messages[sid] {
-					if message.Role == "assistant" {
-						replies = append(replies, message)
+					reply, stored := replies[i], saved[i]
+					if replyIDs[i] != reply.ID || stored.ID != reply.ID || stored.TurnID != reply.TurnID || stored.ModelID != reply.ModelID || stored.Usage != reply.Usage {
+						t.Fatalf("round %d persisted reply or history differs from the snapshot", i+1)
 					}
-				}
-				if len(replies) != wantCalls || replies[0].ModelID != "goal/model" || replies[boundary].ModelID != wantModel ||
-					replies[0].TurnID == replies[boundary].TurnID {
-					t.Fatalf("reply model attribution is incorrect: %+v", replies)
-				}
-				attempts := committedAttempts(t, core, sid)
-				if len(attempts) != wantCalls || attempts[boundary].ModelID != captured[boundary]["model"] ||
-					attempts[0].TurnID == attempts[boundary].TurnID {
-					t.Fatalf("accounting used the old model: %+v", attempts)
-				}
-				wantWindow, wantCost := 1000000, float64(5)/1_000_000
-				switch change {
-				case "model", "provider", "steer", "follow-up":
-					wantWindow, wantCost = 200000, float64(10)/1_000_000
-				case "provider-config":
-					wantWindow, wantCost = 300000, float64(15)/1_000_000
-				}
-				if replies[0].Usage.ContextLimit != 1000000 || replies[boundary].Usage.ContextLimit != wantWindow || replies[boundary].Usage.Cost.Amount != wantCost {
-					t.Fatalf("reply retained stale limits/prices: %+v", replies)
+					if reply.TurnID != want.turn || reply.ModelID != want.modelID {
+						t.Fatalf("round %d reply model=%s, want %s, correct turn=%t", i+1, reply.ModelID, want.modelID, reply.TurnID == want.turn)
+					}
+					if reply.Usage.ContextLimit != want.window || reply.Usage.Cost.Amount != want.cost {
+						t.Fatalf("round %d reply window=%d cost=%g, want %d and %g", i+1, reply.Usage.ContextLimit, reply.Usage.Cost.Amount, want.window, want.cost)
+					}
+					attempt := disk.Attempts[i]
+					if attempt.Failed || attempt.TurnID != want.turn || attempt.ProviderID != providerID || attempt.ModelID != body["model"] {
+						t.Fatalf("attempt %d model=%s/%s, want %s, correct turn=%t failed=%t", i+1, attempt.ProviderID, attempt.ModelID, want.modelID, attempt.TurnID == want.turn, attempt.Failed)
+					}
+					if !attempt.Usage.Known || attempt.Usage.Input != 5 || attempt.Usage.Output != 3 || attempt.Cost.Amount != want.cost {
+						t.Fatalf("attempt %d usage=%+v cost=%g, want 5 input, 3 output and %g", i+1, attempt.Usage, attempt.Cost.Amount, want.cost)
+					}
 				}
 			})
 		}
 	}
+}
+
+func liveModelRoundReplies(t *testing.T, messages []contracts.Message, change string) [3]contracts.Message {
+	t.Helper()
+	inputs := []string{"Write live.txt", "Next task"}
+	switch change {
+	case "steer":
+		inputs = []string{"Write live.txt", "Keep going", "Next task"}
+	case "follow-up":
+		inputs[1] = "Keep going"
+	}
+	if len(messages) != 2*len(inputs) {
+		t.Fatalf("messages=%d, want %d user/reply pairs", len(messages), len(inputs))
+	}
+	seen := make(map[string]bool)
+	for i, text := range inputs {
+		user, reply := messages[2*i], messages[2*i+1]
+		if user.Role != "user" || contracts.MessageText(user) != text || reply.Role != "assistant" || reply.ID == "" || seen[reply.ID] {
+			t.Fatalf("missing input or distinct assistant reply at pair %d", i+1)
+		}
+		seen[reply.ID] = true
+	}
+	// The tool round and its answer share a reply unless steering intervenes.
+	first, answer, next := messages[1], messages[len(messages)-3], messages[len(messages)-1]
+	if len(first.Blocks) == 0 || first.Blocks[0].Tool == nil || first.Blocks[0].Tool.ID != "live-write" || first.Blocks[0].Tool.Status != "completed" {
+		t.Fatal("the first reply lost the completed write")
+	}
+	if change == "steer" && (messages[2].TurnID != first.TurnID || contracts.MessageText(first) != "") {
+		t.Fatal("steering must separate the write and the answer within the active turn")
+	}
+	if contracts.MessageText(answer) != "Done." || contracts.MessageText(next) != "Done." {
+		t.Fatal("missing final text for the active or next turn")
+	}
+	return [3]contracts.Message{first, answer, next}
 }
 
 func requestEffort(body map[string]any, protocol model.Protocol) string {

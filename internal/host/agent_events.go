@@ -68,9 +68,9 @@ func (e *Host) applyAgentEventLocked(sessionID, runID string, event agent.Event,
 	}
 	messages := e.state.Messages[sessionID]
 	if _, ok := event.(agent.MessageStarted); ok {
-		if message := run.Reply.Current(messages); message != nil && message.TurnID == runID && message.Role == "assistant" {
+		if message := run.Reply.Current(messages); message != nil && run.Reply.Index == len(messages)-1 && message.TurnID == runID && message.Role == "assistant" {
 			message.Streaming = true
-			run.Reply.Continue()
+			run.Reply.Continue(message)
 			changed := *message
 			e.publishLocked(contracts.Event{Kind: contracts.EventMessageChanged, SessionID: sessionID, RunID: runID, Message: &changed})
 			return nil

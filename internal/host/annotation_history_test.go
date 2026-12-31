@@ -14,6 +14,7 @@ import (
 )
 
 func TestAnnotationHistoryAcrossProtocols(t *testing.T) {
+	const answer = "Checked."
 	for _, protocol := range []model.Protocol{model.Chat, model.Responses, model.Messages} {
 		t.Run(string(protocol), func(t *testing.T) {
 			ctx := t.Context()
@@ -35,7 +36,7 @@ func TestAnnotationHistoryAcrossProtocols(t *testing.T) {
 						return
 					}
 				}
-				goalResponse(w, protocol, "Checked.", nil, true)
+				goalResponse(w, protocol, answer, nil, true)
 			}))
 			t.Cleanup(server.Close)
 			home, repo := t.TempDir(), temporaryGitRepository(t)
@@ -99,12 +100,27 @@ func TestAnnotationHistoryAcrossProtocols(t *testing.T) {
 			}
 
 			order := []string{"checkout", "steer", "follow", "edited", "direct"}
-			if len(requests) != len(order) || len(disk.History) != 2*len(order) || len(disk.Context) != len(disk.History) || len(state.Messages[id]) != len(disk.History) {
-				t.Fatalf("unexpected request/display/history/context sizes: %d/%d/%d/%d", len(requests), len(state.Messages[id]), len(disk.History), len(disk.Context))
+			messages := state.Messages[id]
+			if len(requests) != len(order) || len(disk.History) != 2*len(order) || len(disk.Context) != len(disk.History) || len(messages) != len(disk.History) {
+				t.Fatalf("unexpected request/display/history/context sizes: %d/%d/%d/%d", len(requests), len(messages), len(disk.History), len(disk.Context))
 			}
+			view := requireHistoryNode(t, core, id, messages[len(messages)-1].ID, 2*len(order))
 			for i, key := range order {
 				body := <-requests
-				display := state.Messages[id][2*i]
+				display, reply := messages[2*i], messages[2*i+1]
+				if display.Role != "user" || reply.Role != "assistant" || contracts.MessageText(reply) != answer ||
+					view.Nodes[2*i].ID != display.ID || view.Nodes[2*i+1].ID != reply.ID || view.Nodes[2*i+1].ParentID != display.ID {
+					t.Errorf("%s lost its request and reply pair in the session tree", key)
+				}
+				if key == "steer" && (reply.TurnID == "" || reply.TurnID != messages[1].TurnID || reply.ID == messages[1].ID) {
+					t.Error("steering must start a distinct reply within the checkout run")
+				}
+				for name, rows := range map[string][]model.Message{"history": disk.History, "context": disk.Context} {
+					row := rows[2*i+1]
+					if row.Role != "assistant" || row.ReplyID != reply.ID || row.Text != answer {
+						t.Errorf("%s %s lost the link to the displayed reply", key, name)
+					}
+				}
 				text := "Inspect " + key
 				if key == "edited" {
 					text += " again"

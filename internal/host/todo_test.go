@@ -193,10 +193,18 @@ func applyTestFrame(t *testing.T, view *contracts.Snapshot, event contracts.Even
 }
 
 func TestPlanProgressRestartAndBranch(t *testing.T) {
+	const prompt, answer = "Run the checks", "Working."
+	call := model.Call{
+		ID: "progress-call", Name: "update_plan",
+		Arguments: `{"explanation":"Local check","plan":[{"step":"Build","status":"completed"},{"step":"Verify","status":"in_progress"}]}`,
+	}
 	var calls atomic.Int32
 	first, _ := goalTestCore(t, model.Chat, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Messages []struct{ Role, Content string }
+			Messages []struct {
+				Role, Content string
+				CallID        string `json:"tool_call_id"`
+			}
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Error(err)
@@ -205,36 +213,55 @@ func TestPlanProgressRestartAndBranch(t *testing.T) {
 		}
 		switch calls.Add(1) {
 		case 1:
-			goalResponse(w, model.Chat, "", &model.Call{ID: "progress-call", Name: "update_plan", Arguments: `{"explanation":"Local check","plan":[{"step":"Build","status":"completed"},{"step":"Verify","status":"in_progress"}]}`}, true)
+			goalResponse(w, model.Chat, "", &call, true)
 		case 2:
-			last := body.Messages[len(body.Messages)-1]
-			if last.Role != "tool" || last.Content != "Plan updated" {
-				t.Errorf("progress output: %+v", last)
+			if len(body.Messages) == 0 {
+				t.Error("missing progress result")
+				http.Error(w, "invalid", 400)
+				return
 			}
-			goalResponse(w, model.Chat, "Working.", nil, true)
+			last := body.Messages[len(body.Messages)-1]
+			if last.Role != "tool" || last.CallID != call.ID || last.Content != "Plan updated" {
+				t.Error("second request lost the matching progress result")
+			}
+			goalResponse(w, model.Chat, answer, nil, true)
 		default:
 			http.Error(w, "unexpected call", 400)
 		}
 	}))
 	ctx := t.Context()
-	sendGoal(t, first, "Run the checks")
+	sendGoal(t, first, prompt)
 	state, err := first.Snapshot(ctx)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || len(state.Sessions) != 1 {
+		t.Fatalf("expected one parent session, got %d: %v", len(state.Sessions), err)
 	}
 	id := state.Sessions[0].ID
 	verify := func(s contracts.Snapshot) string {
 		t.Helper()
-		key, plan := contracts.LatestProgress(s.Messages[id])
-		if key == "" || plan == nil || plan.Summary() != "1/2" || plan.Plan[1].Text != "Verify" || plan.Explanation != "Local check" {
+		messages := s.Messages[id]
+		if len(messages) != 2 || messages[0].Role != "user" || messages[1].Role != "assistant" {
+			t.Fatalf("expected a request and one aggregated reply, got %d messages", len(messages))
+		}
+		blocks := messages[1].Blocks
+		if len(blocks) != 2 || blocks[0].Kind != "tool" || blocks[0].Tool == nil || blocks[0].Tool.ID != call.ID || blocks[0].Tool.Name != call.Name ||
+			blocks[1].Kind != "text" || blocks[1].Text != answer {
+			t.Fatal("expected the plan call and final answer in the same reply, in order")
+		}
+		key, plan := contracts.LatestProgress(messages)
+		if key == "" || plan == nil || len(plan.Plan) != 2 || plan.Summary() != "1/2" || plan.Explanation != "Local check" ||
+			plan.Plan[0].Text != "Build" || plan.Plan[0].Status != "completed" ||
+			plan.Plan[1].Text != "Verify" || plan.Plan[1].Status != "in_progress" {
 			t.Fatalf("plan on %s: %+v", key, plan)
 		}
-		if got := len(todoLists(s.Messages[id])); got != 1 {
+		if got := len(todoLists(messages)); got != 1 {
 			t.Fatalf("received %d lists", got)
 		}
 		return key
 	}
 	key := verify(waitRunSettled(t, first, id))
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("got %d requests, want two model rounds", got)
+	}
 	directory := first.storage.ConfigDirectory()
 	if err := first.Close(); err != nil {
 		t.Fatal(err)
@@ -252,8 +279,8 @@ func TestPlanProgressRestartAndBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 	state, err = next.Snapshot(ctx)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || len(state.Sessions) != 2 || state.Sessions[0].ID == id {
+		t.Fatalf("expected a separate branch after restart, got %d sessions: %v", len(state.Sessions), err)
 	}
 	branch := state.Sessions[0].ID
 	state, err = next.Snapshot(ctx, id, branch)
@@ -266,19 +293,40 @@ func TestPlanProgressRestartAndBranch(t *testing.T) {
 	if _, p := contracts.LatestProgress(state.Messages[branch]); p != nil {
 		t.Fatal("branch retained parent progress")
 	}
-	parent := state.Messages[id]
-	requireHistoryNode(t, next, id, parent[len(parent)-1].ID, 3)
-	child := state.Messages[branch]
-	if len(child) != 2 {
-		t.Errorf("plan-only reply left %d display messages, want request and final answer", len(child))
+	parent, child := state.Messages[id], state.Messages[branch]
+	if len(child) != 2 || child[0].ID == parent[0].ID || child[1].ID == parent[1].ID ||
+		len(child[1].Blocks) != 1 || child[1].Blocks[0].Kind != "text" || child[1].Blocks[0].Text != answer {
+		t.Fatal("branch must keep only the request and final answer with new message IDs")
 	}
-	view := requireHistoryNode(t, next, branch, child[len(child)-1].ID, 2)
-	if view.Nodes[1].ParentID != child[0].ID || view.Nodes[1].Text != "Working." {
-		t.Fatalf("unexpected branch path: %+v", view)
-	}
-	for _, node := range view.Nodes {
-		if err := next.SwitchSessionNode(ctx, branch, node.ID); err != nil {
-			t.Fatalf("cannot select %q: %v", node.Text, err)
+	for _, sid := range []string{id, branch} {
+		messages := state.Messages[sid]
+		view := requireHistoryNode(t, next, sid, messages[1].ID, 2)
+		if view.Nodes[0].ID != messages[0].ID || view.Nodes[0].Role != "user" || view.Nodes[0].Text != prompt ||
+			view.Nodes[1].ID != messages[1].ID || view.Nodes[1].ParentID != messages[0].ID || view.Nodes[1].Role != "assistant" || view.Nodes[1].Text != answer {
+			t.Fatalf("unexpected history path (branch=%t)", sid == branch)
+		}
+		for _, node := range view.Nodes {
+			if err := next.SwitchSessionNode(ctx, sid, node.ID); err != nil {
+				t.Fatalf("cannot select %q: %v", node.Text, err)
+			}
+			requireHistoryNode(t, next, sid, node.ID, 2)
+		}
+		transcript := readTestTranscript(t, next, sid)
+		for name, rows := range map[string][]model.Message{"history": transcript.History, "context": transcript.Context} {
+			if sid == id {
+				if len(rows) != 4 || rows[1].Role != "assistant" || rows[1].ReplyID != messages[1].ID ||
+					len(rows[1].Calls) != 1 || rows[1].Calls[0] != call || rows[2].Role != "tool" ||
+					rows[2].CallID != call.ID || rows[2].IsError || rows[2].Text != "Plan updated" {
+					t.Fatalf("parent %s lost the plan call or its result across %d records", name, len(rows))
+				}
+			} else if len(rows) != 2 {
+				t.Fatalf("branch %s has %d records, want just the request and answer", name, len(rows))
+			}
+			input, final := rows[0], rows[len(rows)-1]
+			if input.Role != "user" || input.SourceText != prompt || len(input.InputIDs) != 1 || input.InputIDs[0] != messages[0].ID ||
+				final.Role != "assistant" || final.ReplyID != messages[1].ID || final.Text != answer || len(final.Calls) != 0 {
+				t.Fatalf("%s lost the request or final reply linkage (branch=%t)", name, sid == branch)
+			}
 		}
 	}
 }
