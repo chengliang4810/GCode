@@ -174,7 +174,8 @@ enum MarkdownSplitter {
                 }
                 return body.replacing(detailsTag, with: "")
             }
-            add(.details(summary: title ?? ""), linked(joined.trimmingCharacters(in: .whitespacesAndNewlines)))
+            let label = title ?? ""
+            add(.details(summary: label.isEmpty ? "详情" : label), linked(joined.trimmingCharacters(in: .whitespacesAndNewlines)))
         }
         func detailsDepth(_ line: Substring) -> Int {
             line.matches(of: detailsTag).reduce(0) { $0 + ($1.output.hasPrefix("</") ? -1 : 1) }

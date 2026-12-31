@@ -284,6 +284,41 @@ struct WorkAgent: Decodable, Identifiable {
     func supports(role: String?) -> Bool { role != "engineer" || !ReadOnly }
 }
 
+struct HistoryPages {
+    struct Page: Decodable {
+        let Messages: [Message]
+        let Next: String
+    }
+
+    enum Phase: Equatable {
+        case loading(String)
+        case more(String)
+        case failed(String, String)
+        case complete
+    }
+
+    private(set) var rows: [Message] = []
+    private(set) var phase: Phase = .loading("")
+
+    mutating func requestNext() {
+        switch phase {
+        case .more(let after), .failed(let after, _): phase = .loading(after)
+        case .loading, .complete: break
+        }
+    }
+
+    mutating func append(_ page: Page, after: String) {
+        guard phase == .loading(after) else { return }
+        rows.append(contentsOf: page.Messages)
+        phase = page.Next.isEmpty ? .complete : .more(page.Next)
+    }
+
+    mutating func fail(_ message: String, after: String) {
+        guard phase == .loading(after) else { return }
+        phase = .failed(after, message)
+    }
+}
+
 struct MessagePicture: Decodable {
     let Ref: String
     let Width, Height: Int

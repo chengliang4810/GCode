@@ -195,34 +195,39 @@ struct ProjectFiles: View {
 }
 
 struct MessageHistory: View {
-    struct Page: Decodable { let Messages: [Message]; let Next: String; let Total: Int }
     let client: HostkitClient
     let session: String
-    @State private var rows = [Message]()
+    @State private var history = HistoryPages()
     @State private var picture: PictureSelection?
-    @State private var cursor = ""
-    @State private var next = ""
-    @State private var failure = ""
-    @State private var loading = true
     var body: some View {
         List {
-            ForEach(rows) { message in
+            ForEach(history.rows) { message in
                 MessageContent(client: client, item: message, preview: { picture = $0 }).textSelection(.enabled)
             }
-            if loading { ProgressView() }
-            else if !failure.isEmpty { Text(failure) }
-            else if !next.isEmpty { Button("下一页") { cursor = next } }
+            switch history.phase {
+            case .loading:
+                ProgressView()
+            case .more:
+                Button("下一页") { history.requestNext() }
+            case .failed(_, let message):
+                Text(message)
+                Button("重试") { history.requestNext() }
+            case .complete:
+                EmptyView()
+            }
         }
-        .picturePreview($picture, client: client, session: session, rows: rows)
-        .navigationTitle("历史消息").task(id: cursor) {
-            loading = true
-            defer { loading = false }
-            let c = client, id = session, after = cursor
+        .picturePreview($picture, client: client, session: session, rows: history.rows)
+        .navigationTitle("历史消息").task(id: history.phase) {
+            guard case .loading(let after) = history.phase else { return }
+            let c = client, id = session
             do {
-                let page = try await Task.detached { try JSONDecoder().decode(Page.self, from: c.history(id, after: after)) }.value
-                rows += page.Messages
-                next = page.Next
-            } catch { failure = error.localizedDescription }
+                let page = try await Task.detached {
+                    try JSONDecoder().decode(HistoryPages.Page.self, from: c.history(id, after: after))
+                }.value
+                if !Task.isCancelled { history.append(page, after: after) }
+            } catch {
+                if !Task.isCancelled { history.fail(error.localizedDescription, after: after) }
+            }
         }
     }
 }

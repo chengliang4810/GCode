@@ -2,6 +2,35 @@ import Foundation
 import XCTest
 
 final class ChatTests: XCTestCase {
+    func testHistoryAppliesEachRequestedPageOnceAndRetriesTheSameCursor() throws {
+        let first = #"{"Messages":[{"ID":"a","Role":"user","Text":"问题"}],"Next":"a","Total":2}"#
+        let last = #"{"Messages":[{"ID":"b","Role":"assistant","Text":"答复"}],"Next":"","Total":2}"#
+        let page = try JSONDecoder().decode(HistoryPages.Page.self, from: Data(first.utf8))
+        let end = try JSONDecoder().decode(HistoryPages.Page.self, from: Data(last.utf8))
+        var history = HistoryPages()
+        XCTAssertEqual(history.phase, .loading(""))
+        history.fail("连接中断", after: "")
+        XCTAssertEqual(history.phase, .failed("", "连接中断"))
+        history.requestNext()
+        history.append(page, after: "")
+        history.append(page, after: "")
+        XCTAssertEqual(history.rows.map(\.id), ["a"])
+        XCTAssertEqual(history.phase, .more("a"))
+        history.requestNext()
+        history.requestNext()
+        history.fail("超时", after: "a")
+        XCTAssertEqual(history.rows.map(\.id), ["a"])
+        history.requestNext()
+        history.append(page, after: "")
+        history.fail("旧错误", after: "")
+        XCTAssertEqual(history.phase, .loading("a"))
+        history.append(end, after: "a")
+        history.requestNext()
+        history.append(end, after: "a")
+        XCTAssertEqual(history.rows.map(\.id), ["a", "b"])
+        XCTAssertEqual(history.phase, .complete)
+    }
+
     func testOnlyAttachmentPicturesOfferPreview() throws {
         let raw = #"""
         {"SessionID":"s","Offline":false,"Error":"","CanControl":false,

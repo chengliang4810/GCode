@@ -71,6 +71,15 @@ final class MarkdownBlocksTests: XCTestCase {
         XCTAssertEqual(MarkdownSplitter.split("~~~\n~~~").map(\.text), [""])
     }
 
+    func testDetailsWithoutASummaryStillHaveADisclosureLabel() {
+        for summary in ["", "<summary>  </summary>", "<summary><b></b></summary>"] {
+            let source = "<details>\(summary)核对完成</details>"
+            XCTAssertEqual(MarkdownSplitter.split(source), [
+                MarkdownBlock(id: 0, text: "核对完成", kind: .details(summary: "详情"))
+            ])
+        }
+    }
+
     func testSummaryIsPlainTextAndTagsInsideCodeAreLiteral() {
         let code = "~~~~\n~~~\n<summary>保留</summary>\n</details>\n**示例。**后续\n~~~~"
         let source = "<details><summary> <b>标题</b> </summary>\n\(code)\n</details>"
