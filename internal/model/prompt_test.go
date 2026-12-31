@@ -40,10 +40,10 @@ func TestRequestOutputLimit(t *testing.T) {
 		t.Run(string(protocol), func(t *testing.T) {
 			large := Model{MaxOutput: 384_000}
 			small := Model{MaxOutput: 4_096}
-			if large.RequestOutputLimit(protocol, false) != 64_000 ||
-				large.RequestOutputLimit(protocol, true) != 16_000 ||
-				small.RequestOutputLimit(protocol, false) != 4_096 ||
-				small.RequestOutputLimit(protocol, true) != 4_096 {
+			if large.RequestOutputLimit(protocol) != 64_000 ||
+				BoundedSummaryOutputLimit(128000, large.RequestOutputLimit(protocol)) != 4096 ||
+				small.RequestOutputLimit(protocol) != 4_096 ||
+				BoundedSummaryOutputLimit(8000, small.RequestOutputLimit(protocol)) != 2000 {
 				t.Fatal("request budgets do not respect the mode and configured ceiling")
 			}
 		})

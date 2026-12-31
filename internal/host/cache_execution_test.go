@@ -16,6 +16,25 @@ import (
 	"gcode/internal/storage"
 )
 
+func checkCompactionPrefix(t *testing.T, protocol model.Protocol, before, after map[string]any) {
+	t.Helper()
+	for _, key := range []string{"tools", "system", "model", "prompt_cache_key", "thinking", "output_config", "reasoning", "reasoning_effort", "max_tokens", "max_completion_tokens", "max_output_tokens"} {
+		if !reflect.DeepEqual(before[key], after[key]) {
+			t.Errorf("compaction changed %s", key)
+		}
+	}
+	if protocol == model.Messages {
+		return
+	}
+	field := "messages"
+	if protocol == model.Responses {
+		field = "input"
+	}
+	if !reflect.DeepEqual(before[field].([]any)[0], after[field].([]any)[0]) {
+		t.Error("compaction changed the system prefix")
+	}
+}
+
 func TestCacheStableToolOutputAndManualSummaryAcrossProtocols(t *testing.T) {
 	for _, protocol := range []model.Protocol{model.Chat, model.Responses, model.Messages} {
 		t.Run(string(protocol), func(t *testing.T) {
@@ -89,17 +108,7 @@ func TestCacheStableToolOutputAndManualSummaryAcrossProtocols(t *testing.T) {
 					t.Fatalf("request %d used the wrong cache key for %s", i, protocol)
 				}
 			}
-			// A summary request carries no tool definitions: a fold must not be
-			// able to call a tool. Every other cache-critical field stays the
-			// same, so the summary still reuses the conversation's prefix.
-			if tools, _ := summary["tools"].([]any); len(tools) != 0 {
-				t.Fatalf("summary carried tool definitions: %v", tools)
-			}
-			for _, field := range []string{"model", "system", "instructions", "reasoning", "reasoning_effort", "thinking", "output_config"} {
-				if !reflect.DeepEqual(before[field], summary[field]) {
-					t.Fatalf("summary changed cache-critical %s", field)
-				}
-			}
+			checkCompactionPrefix(t, protocol, before, summary)
 		})
 	}
 }

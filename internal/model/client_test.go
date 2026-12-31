@@ -365,7 +365,7 @@ func TestGatewayCancelsAnInFlightStream(t *testing.T) {
 	}
 }
 
-func TestAutomaticSummaryUsesSameRetryAndLeavesNormalModelSettingsIntact(t *testing.T) {
+func TestBoundedSummaryUsesSameRetryAndLeavesNormalModelSettingsIntact(t *testing.T) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -402,7 +402,7 @@ func TestAutomaticSummaryUsesSameRetryAndLeavesNormalModelSettingsIntact(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, req := range []Request{{Effort: "max", ContextChange: "summary", AutomaticSummary: true}, {Effort: "max"}} {
+	for _, req := range []Request{{Effort: "max", ContextChange: "summary", BoundedSummary: true}, {Effort: "max"}} {
 		if _, err = gateway.Stream(ctx, req, func(d Delta) error {
 			if d.Retry != nil {
 				retries++
@@ -417,7 +417,7 @@ func TestAutomaticSummaryUsesSameRetryAndLeavesNormalModelSettingsIntact(t *test
 	}
 }
 
-func TestAutomaticSummarySelectsConfiguredEffort(t *testing.T) {
+func TestBoundedSummarySelectsConfiguredEffort(t *testing.T) {
 	for _, tc := range []struct {
 		name, current, want string
 		levels              []string
@@ -427,7 +427,7 @@ func TestAutomaticSummarySelectsConfiguredEffort(t *testing.T) {
 		{"only higher levels", "max", "medium", []string{"max", "high", "medium"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := (Model{ReasoningLevels: tc.levels}).automaticSummaryEffort(tc.current); got != tc.want {
+			if got := (Model{ReasoningLevels: tc.levels}).boundedSummaryEffort(tc.current); got != tc.want {
 				t.Errorf("effort=%q want %q", got, tc.want)
 			}
 		})

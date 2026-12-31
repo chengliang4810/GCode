@@ -92,20 +92,12 @@ func (m Model) OutputLimit(protocol Protocol) int {
 
 // RequestOutputLimit keeps the configured capability separate from the
 // amount a single request is allowed to generate.
-func (m Model) RequestOutputLimit(protocol Protocol, summary bool) int {
-	limit := m.OutputLimit(protocol)
-	if summary {
-		const summaryLimit = 16_000
-		if limit <= 0 {
-			return summaryLimit
-		}
-		return min(limit, summaryLimit)
-	}
-	return min(limit, 64_000)
+func (m Model) RequestOutputLimit(protocol Protocol) int {
+	return min(m.OutputLimit(protocol), 64_000)
 }
 
-// AutomaticSummaryOutputLimit reserves room for input even on small windows.
-func AutomaticSummaryOutputLimit(window, maxOutput int) int {
+// BoundedSummaryOutputLimit reserves room for input even on small windows.
+func BoundedSummaryOutputLimit(window, maxOutput int) int {
 	limit := 4096
 	if maxOutput > 0 {
 		limit = min(limit, maxOutput)
@@ -116,7 +108,7 @@ func AutomaticSummaryOutputLimit(window, maxOutput int) int {
 	return limit
 }
 
-func (m Model) automaticSummaryEffort(current string) string {
+func (m Model) boundedSummaryEffort(current string) string {
 	if (current == "none" || current == "minimal") && slices.Contains(m.ReasoningLevels, current) {
 		return current
 	}

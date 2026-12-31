@@ -241,10 +241,10 @@ func (g *Gateway) StreamWithAttempts(ctx context.Context, input Request, emit fu
 		}
 	}
 	target := g.target
-	target.model.MaxOutput = target.model.RequestOutputLimit(g.provider.Protocol, input.ContextChange == "summary")
-	if input.AutomaticSummary {
-		input.Effort = target.model.automaticSummaryEffort(input.Effort)
-		target.model.MaxOutput = AutomaticSummaryOutputLimit(target.model.ContextWindow, target.model.MaxOutput)
+	target.model.MaxOutput = target.model.RequestOutputLimit(g.provider.Protocol)
+	if input.BoundedSummary {
+		input.Effort = target.model.boundedSummaryEffort(input.Effort)
+		target.model.MaxOutput = BoundedSummaryOutputLimit(target.model.ContextWindow, target.model.MaxOutput)
 	}
 	if n := input.MaxOutputTokens; n > 0 && (target.model.MaxOutput == 0 || target.model.MaxOutput > n) {
 		target.model.MaxOutput = n

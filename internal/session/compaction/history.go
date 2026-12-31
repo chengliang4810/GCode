@@ -12,10 +12,10 @@ import (
 )
 
 type segment struct {
-	previous  string
-	completed []model.Message
-	partial   []model.Message
-	result    []model.Message
+	previous bool
+	prefix   []model.Message
+	partial  bool
+	result   []model.Message
 }
 
 func boundary(h []model.Message, at int) bool {
@@ -30,8 +30,7 @@ func prepare(h []model.Message, keep int) (segment, bool) {
 	var s segment
 	start := 0
 	if len(h) > 0 && h[0].Summary {
-		s.previous = strings.TrimPrefix(h[0].Text, "Earlier conversation summary:\n")
-		s.previous = strings.TrimSuffix(s.previous, fileList("read-files", h[0].ReadFiles)+fileList("modified-files", h[0].ModifiedFiles))
+		s.previous = true
 		start++
 	}
 	for start < len(h) && progress.IsSnapshot(h[start]) {
@@ -89,17 +88,8 @@ func prepare(h []model.Message, keep int) (segment, bool) {
 	if cut <= start || (cut-start == 1 && pinned == start) {
 		return s, false
 	}
-	split := cut
-	if cut < len(h) && !user(h[cut]) {
-		for i := cut - 1; i >= start; i-- {
-			if user(h[i]) {
-				split = i
-				break
-			}
-		}
-	}
-	s.completed = h[start:split]
-	s.partial = h[split:cut]
+	s.prefix = h[:cut:cut]
+	s.partial = cut < len(h) && !user(h[cut])
 
 	summary := model.Message{Role: "user", Summary: true}
 	for i, m := range h[:cut] {

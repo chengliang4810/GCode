@@ -43,11 +43,11 @@ func TestCompactionRetainsImagesInputsProgressAndFileOperations(t *testing.T) {
 			t.Error(err)
 		}
 		var req map[string]any
-		if json.Unmarshal(data, &req) != nil || req["tools"] != nil {
-			t.Error("summary included tools")
+		if json.Unmarshal(data, &req) != nil || (calls.Load() == 0 && req["tools"] == nil) {
+			t.Error("summary lost tool schemas")
 		}
 		raw := string(data)
-		if !strings.Contains(raw, "do not call tools") || strings.Contains(raw, "data:image/") || strings.Contains(raw, "hidden thought") {
+		if !strings.Contains(raw, "do not call tools") || (calls.Load() == 0 && !strings.Contains(raw, "data:image/")) || strings.Contains(raw, "hidden thought") {
 			t.Error("invalid summary source")
 		}
 		if calls.Add(1) == 2 && (!strings.Contains(raw, "prior finding") || !strings.Contains(raw, "Update the previous summary")) {
@@ -126,7 +126,7 @@ func TestSummaryRejectsToolExecutionAndCancellation(t *testing.T) {
 		fmt.Fprintln(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"bad","type":"function","function":{"name":"write","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`)
 		fmt.Fprint(w, "\n"+"data: [DONE]\n\n")
 	})
-	req := model.Request{History: []model.Message{{Role: "user", Text: "go", UserInput: true}, {Role: "assistant", Text: "done"}}}
+	req := model.Request{Tools: []model.Tool{{Name: "write"}}, History: []model.Message{{Role: "user", Text: "go", UserInput: true}, {Role: "assistant", Text: "done"}}}
 	got, err := Compact(t.Context(), client, req, Limits{}, false)
 	if err == nil || got != nil || !strings.Contains(err.Error(), "tool") {
 		t.Fatalf("tool attempt: %v %v", got, err)
@@ -136,6 +136,44 @@ func TestSummaryRejectsToolExecutionAndCancellation(t *testing.T) {
 	got, err = Compact(ctx, client, req, Limits{}, false)
 	if !errors.Is(err, context.Canceled) || got != nil {
 		t.Fatalf("canceled: %v %v", got, err)
+	}
+}
+
+func TestSummaryRetriesOnlyContextOverflowWithBoundedInput(t *testing.T) {
+	var calls atomic.Int32
+	client := gateway(t, func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Messages []struct{ Role, Content string }
+			Tools    []json.RawMessage
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			return
+		}
+		m := body.Messages
+		switch calls.Add(1) {
+		case 1:
+			if len(body.Tools) != 1 || len(m) != 4 || m[0].Content != "rules" || m[1].Content != "old input" || m[2].Role != "assistant" || m[2].Content != "completed" || !strings.Contains(m[3].Content, "do not call tools") {
+				t.Errorf("bad shared prefix: %+v", body)
+			}
+			http.Error(w, `{"error":{"code":"context_length_exceeded","message":"context too large"}}`, http.StatusBadRequest)
+		case 2:
+			if len(body.Tools) != 0 || len(m) != 2 || !strings.Contains(m[1].Content, "old input") || strings.Contains(m[1].Content, "keep verbatim") {
+				t.Errorf("bad bounded request: %+v", body)
+			}
+			respond(w, "recovered")
+		default:
+			t.Error("unbounded retries")
+		}
+	})
+	req := model.Request{System: "rules", Tools: []model.Tool{{Name: "read"}}, History: []model.Message{
+		{Role: "user", Text: "old input", UserInput: true},
+		{Role: "assistant", Text: "completed"},
+		{Role: "user", Text: "keep verbatim", UserInput: true},
+	}}
+	view, err := Compact(t.Context(), client, req, Limits{Window: 64000}, true)
+	if err != nil || calls.Load() != 2 || len(view) != 2 || !strings.Contains(view[0].Text, "recovered") || view[1].Text != "keep verbatim" || req.History[2].Text != "keep verbatim" {
+		t.Fatalf("history=%v calls=%d err=%v", view, calls.Load(), err)
 	}
 }
 
@@ -149,15 +187,9 @@ func TestCompactionSplitsAtCompleteToolBatchAndKeepsRecentTokens(t *testing.T) {
 	var calls atomic.Int32
 	client := gateway(t, func(w http.ResponseWriter, r *http.Request) {
 		data, _ := io.ReadAll(r.Body)
-		if calls.Add(1) == 1 {
-			if !strings.Contains(string(data), "original request") || strings.Contains(string(data), "current request") {
-				t.Error("turns merged")
-			}
-			respond(w, "first summary")
-			return
-		}
-		if !strings.Contains(string(data), "current request") || strings.Contains(string(data), "first answer") {
-			t.Error("wrong partial turn")
+		calls.Add(1)
+		if !strings.Contains(string(data), "original request") || !strings.Contains(string(data), "current request") || !strings.Contains(string(data), "final turn is incomplete") {
+			t.Error("missing complete prefix or partial-turn instruction")
 		}
 		respond(w, "progress summary")
 	})
@@ -165,7 +197,7 @@ func TestCompactionSplitsAtCompleteToolBatchAndKeepsRecentTokens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if calls.Load() != 2 || len(view) < 5 || !strings.Contains(view[0].Text, "first summary") || !strings.Contains(view[0].Text, "progress summary") || !slices.Equal(view[1].InputIDs, []string{"current"}) {
+	if calls.Load() != 1 || len(view) < 5 || !strings.Contains(view[0].Text, "progress summary") || !slices.Equal(view[1].InputIDs, []string{"current"}) {
 		t.Fatal("missing turn boundary")
 	}
 	tail := view[2:]

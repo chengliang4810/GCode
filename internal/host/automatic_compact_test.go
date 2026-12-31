@@ -18,14 +18,20 @@ func TestAutoCompactPreservesLatestInputAndRetriesOverflowOnce(t *testing.T) {
 		for _, mode := range []string{"predict", "overflow", "twice", "summary-failed"} {
 			t.Run(fmt.Sprintf("%s/%s", protocol, mode), func(t *testing.T) {
 				var attempts, summaries atomic.Int32
+				var first atomic.Value
 				core, _ := goalTestCore(t, protocol, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					body := subagentRequest(t, r)
 					data, _ := json.Marshal(body)
 					raw := string(data)
+					if initial := first.Load(); initial == nil {
+						first.Store(body)
+					} else {
+						checkCompactionPrefix(t, protocol, initial.(map[string]any), body)
+					}
 					if strings.Contains(raw, "Summarize this coding conversation") {
 						summaries.Add(1)
-						if !strings.Contains(raw, "original request") || body["tools"] != nil {
-							t.Error("summary lost prior evidence or contained tools")
+						if !strings.Contains(raw, "original request") || body["tools"] == nil {
+							t.Error("summary lost prior evidence or tool schemas")
 						}
 						if mode == "summary-failed" {
 							http.Error(w, "summary unavailable", http.StatusBadRequest)

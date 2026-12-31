@@ -67,7 +67,7 @@ type sessionModel struct {
 
 func (m sessionModel) contextLimits() compaction.Limits {
 	t := m.target
-	return compaction.Limits{Window: t.model.ContextWindow, MaxOutput: t.model.RequestOutputLimit(t.provider.Protocol, false), ModelKey: model.ContextKey(t.provider, t.model, t.effort)}
+	return compaction.Limits{Window: t.model.ContextWindow, MaxOutput: t.model.RequestOutputLimit(t.provider.Protocol), ModelKey: model.ContextKey(t.provider, t.model, t.effort)}
 }
 
 func (m sessionModel) Stream(ctx context.Context, request model.Request, emit func(model.Delta) error) (model.Result, error) {
@@ -101,7 +101,8 @@ func (m sessionModel) Stream(ctx context.Context, request model.Request, emit fu
 	}
 	tracking := m.trackReply && emit != nil
 	var replyID string
-	if tracking || (request.ContextChange == "summary" && !request.AutomaticSummary) {
+	sharedPrefix := tracking || (request.ContextChange == "summary" && !request.BoundedSummary)
+	if sharedPrefix {
 		request.CacheRoot = cmp.Or(e.journal.Transcripts[session.ID].Prompt.CacheRoot, session.ID)
 	}
 	if tracking {
@@ -132,7 +133,7 @@ func (m sessionModel) Stream(ctx context.Context, request model.Request, emit fu
 		}
 	}
 	wire := request
-	if tracking && slices.ContainsFunc(request.Tools, func(d model.Tool) bool { return d.Name == "skill" }) {
+	if sharedPrefix && slices.ContainsFunc(request.Tools, func(d model.Tool) bool { return d.Name == "skill" }) {
 		wire.History = skillMessages(request.History)
 	}
 	result, err := m.streamAttempts(ctx, gateway, wire, emit)
