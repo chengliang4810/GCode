@@ -123,6 +123,11 @@ enum ComposerAction: Equatable {
     case retry, resume(String)
 }
 
+enum ReadingAnchor: Hashable {
+    case message(String)
+    case end(String)
+}
+
 @Observable
 final class ChatInput<Submission> {
     let composerID = UUID()
@@ -148,17 +153,18 @@ final class ChatInput<Submission> {
     var busy: Bool { pending || stopping || readingFile }
     var hasDraft: Bool { hasInput || unconfirmed != nil }
 
-    func readingTarget(in messages: [Message]) -> String? {
-        if let readingID, messages.contains(where: { $0.id == readingID }) { return readingID }
-        return messages.last?.id
+    func readingTarget(in messages: [Message]) -> ReadingAnchor? {
+        if let readingID, messages.contains(where: { $0.id == readingID }) { return .message(readingID) }
+        return messages.last.map { .end($0.id) }
     }
 
-    func recordReading(_ row: String?, in messages: [Message]) {
-        guard let row, let latest = messages.last?.id else { return }
-        if row == latest {
-            readLatest()
-        } else if row != readingID, messages.contains(where: { $0.id == row }) {
-            readingID = row
+    func recordReading(_ anchor: ReadingAnchor?, in messages: [Message]) {
+        guard let anchor else { return }
+        switch anchor {
+        case .end(let id):
+            if messages.last?.id == id { readLatest() }
+        case .message(let id):
+            if id != readingID, messages.contains(where: { $0.id == id }) { readingID = id }
         }
     }
 
@@ -296,6 +302,8 @@ struct Message: Decodable, Identifiable {
     let ID, Role, Text: String
     let Detail: String?
     var id: String { self.ID }
+
+    var readingAnchor: ReadingAnchor { .message(id) }
 
     var imagePreview: MessagePicture? {
         guard Role == "attachment", let Picture, !Picture.Ref.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,

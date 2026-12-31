@@ -633,7 +633,7 @@ struct Chat: View {
         VStack(spacing: 6) {
             ScrollView {
                 LazyVStack(spacing: Theme.Spacing.messageGap) {
-                    ForEach(rows) { item in
+                    ForEach(rows, id: \.readingAnchor) { item in
                         if item.Role == "queue" {
                             QueueCard(host: host, client: client, session: id, runID: session?.RunID, pauseID: session?.QueuePauseID,
                                       item: item, queue: queued, canManage: projection?.canCompose(id) == true,
@@ -654,13 +654,16 @@ struct Chat: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
+                    if let latest = rows.last {
+                        Color.clear.frame(height: 1).accessibilityHidden(true).id(ReadingAnchor.end(latest.id))
+                    }
                 }
                 .scrollTargetLayout()
-                .padding(Theme.Spacing.gutter).readableColumn()
+                .padding([.horizontal, .top], Theme.Spacing.gutter).readableColumn()
             }
             .defaultScrollAnchor(.bottom)
             .picturePreview($picture, client: client, session: id, rows: rows)
-            .scrollPosition(id: Binding<String?>(
+            .scrollPosition(id: Binding<ReadingAnchor?>(
                 get: { input.readingTarget(in: rows) },
                 set: { row in
                     guard current, host.frame?.SessionID == id else { return }
@@ -695,7 +698,7 @@ struct Chat: View {
                 }
             }
             .overlay(alignment: .bottomTrailing) {
-                if input.readingTarget(in: rows) != rows.last?.id {
+                if case .message? = input.readingTarget(in: rows) {
                     ScrollToLatestButton { input.readLatest() }.padding(8)
                 }
             }
