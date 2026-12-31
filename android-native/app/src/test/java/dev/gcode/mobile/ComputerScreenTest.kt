@@ -1,5 +1,6 @@
 package dev.gcode.mobile
 
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import org.junit.Test
 import org.json.JSONObject
 
@@ -108,14 +109,14 @@ class ComputerScreenTest {
         val second = ComputerScreen()
         first.selected = "shared"
         second.selected = "shared"
-        first.projectDrafts.current.text.value = "未发送"
+        first.projectDrafts.current.editor.setTextAndPlaceCursorAtEnd("未发送")
         first.drafts["shared"] = ChatDraft()
         val draft = first.drafts.getValue("shared")
         draft.readingFile.value = true
         draft.save(first.sessionID, first.drafts)
         draft.file.value = ChatAttachment("note.txt", byteArrayOf(1))
         check(first.drafts.getValue("shared").file.value != null)
-        check(second.drafts.isEmpty() && second.projectDrafts.current.text.value.isEmpty())
+        check(second.drafts.isEmpty() && second.projectDrafts.current.editor.text.isEmpty())
     }
 
     @Test fun notificationClosesOverlaysAndRoutesToWorkOrChat() {

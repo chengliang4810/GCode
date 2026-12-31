@@ -140,6 +140,12 @@ internal fun ComposerButton(action: ComposerAction, enabled: Boolean, ripple: Se
     }
 }
 
+internal fun composerScrollOffset(offset: Int, height: Int, top: Int, bottom: Int): Int {
+    val last = top.coerceAtLeast(0)
+    val first = (bottom - height).coerceIn(0, last)
+    return offset.coerceIn(first, last)
+}
+
 private fun lerp(a: Int, b: Int, t: Float) = (a + (b - a) * t).roundToInt()
 
 // 单行和多行共用同一个输入框，切换布局时保留输入法的组合文本和光标。

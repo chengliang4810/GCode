@@ -1,5 +1,6 @@
 package dev.gcode.mobile
 
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import org.json.JSONObject
 import org.junit.Test
 
@@ -116,7 +117,7 @@ class WorkCommandsTest {
     @Test fun reopeningQueuedDraftRetainsTheSubmissionEvenIfTheResponseArrivesAfterLeaving() {
         val drafts = mutableMapOf<String, ChatDraft<java.util.UUID>>()
         val page = ChatDraft<java.util.UUID>()
-        page.text.value = "排队"
+        page.editor.setTextAndPlaceCursorAtEnd("排队")
         page.followUp.value = true
         page.file.value = ChatAttachment("a.txt", byteArrayOf(3))
         val sent = page.intent("session", "", "")
@@ -129,7 +130,7 @@ class WorkCommandsTest {
         check(restored.unconfirmed.value?.retryFor(current)?.submission == command)
         page.save("", drafts)
         check("" !in drafts)
-        restored.text.value = ""
+        restored.editor.setTextAndPlaceCursorAtEnd("")
         check(restored.hasInput)
         restored.file.value = null
         restored.save("session", drafts)
@@ -142,13 +143,13 @@ class WorkCommandsTest {
     @Test fun projectDraftKeepsInputAndResetsModelOnlyWhenProjectChanges() {
         val draft = ChatDraft<java.util.UUID>()
         draft.selectProject("p")
-        draft.text.value = "尚未发送"
+        draft.editor.setTextAndPlaceCursorAtEnd("尚未发送")
         draft.model.value = "p/model"
         draft.selectProject("p")
         check(draft.model.value == "p/model")
         draft.selectProject("q")
         check(draft.project.value == "q" && draft.model.value.isEmpty())
-        check(draft.text.value == "尚未发送")
+        check(draft.editor.text.toString() == "尚未发送")
     }
 
     @Test fun swipeWithinProjectUsesListOrderAndAnUnsentPage() {

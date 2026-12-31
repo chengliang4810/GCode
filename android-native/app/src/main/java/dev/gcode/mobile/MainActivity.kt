@@ -353,7 +353,6 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
     val project by page.project
     var model by page.model
     val catalog = remember(snapshot, project) { snapshot.catalog(project) }
-    var draft by page.text
     var followUp by page.followUp
     var file by page.file
     var readingFile by page.readingFile
@@ -709,9 +708,9 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
                 AlertButton("稍后", AlertButton.Role.Cancel),
             ), onDismiss = { reviewing = false })
         }
-        ComposerSurface(draft, editing, running) {
+        ComposerSurface(page.editor.text.toString(), editing, running) {
             key(page) {
-                LocalDictation(draft, { draft = it }, onFocus = { editing = it }) {
+                LocalDictation(page.editor, onFocus = { editing = it }) {
                     AttachmentButton(fileName.takeIf { compactFile }, readingFile, busy,
                         pick = { picker.launch(arrayOf("*/*")) }, remove = { file = null })
                     if (running) DeliveryButton(followUp, !busy) { followUp = !followUp }

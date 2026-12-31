@@ -7,16 +7,21 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.TextRange
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -69,10 +74,9 @@ private suspend fun capture(stop: AtomicBoolean): FloatArray {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun LocalDictation(draft: String, change: (String) -> Unit, onFocus: (Boolean) -> Unit, leading: @Composable () -> Unit) {
+internal fun LocalDictation(editor: TextFieldState, onFocus: (Boolean) -> Unit, leading: @Composable () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val current by rememberUpdatedState { text: String -> change(draft + text) }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
@@ -101,7 +105,8 @@ internal fun LocalDictation(draft: String, change: (String) -> Unit, onFocus: (B
                 val samples = withContext(Dispatchers.IO) { capture(flag) }
                 stop = null
                 val result = withContext(Dispatchers.Default) { recognize(context.assets, samples) }
-                if (result.isBlank()) notice("未识别到语音") else current(result)
+                if (result.isBlank()) notice("未识别到语音")
+                else editor.setTextAndPlaceCursorAtEnd(editor.text.toString() + result)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -142,23 +147,32 @@ internal fun LocalDictation(draft: String, change: (String) -> Unit, onFocus: (B
         val style = IosFont.body.copy(color = Theme.Text.primary)
         val lineHeight = with(LocalDensity.current) { style.lineHeight.toDp() }
         val lines = ((maxHeight - padding * 2) / lineHeight).toInt().coerceIn(1, 6)
-        var editor by remember { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
-        val value = if (editor.text == draft) editor else TextFieldValue(draft, TextRange(draft.length))
-        SideEffect { if (editor.text != draft) editor = value }
-        BasicTextField(value, { next ->
-            editor = next
-            if (next.text != draft) change(next.text)
-        }, Modifier.fillMaxWidth().focusRequester(focus)
-            .onFocusChanged {
-                if (it.isFocused && !focused) editor = TextFieldValue(draft, TextRange(draft.length))
-                focused = it.isFocused
-                onFocus(focused)
-            }.padding(horizontal = Theme.Spacing.inline, vertical = padding),
-            maxLines = lines, textStyle = style,
+        val scroll = rememberScrollState()
+        var viewport by remember { mutableStateOf(IntSize.Zero) }
+        var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+        LaunchedEffect(editor, focused, viewport) {
+            if (!focused || viewport.height == 0 || scroll.maxValue == 0) return@LaunchedEffect
+            val text = layout ?: return@LaunchedEffect
+            val caret = text.getCursorRect(editor.selection.end.coerceAtMost(text.layoutInput.text.length))
+            val target = composerScrollOffset(scroll.value, viewport.height, caret.top.toInt(), kotlin.math.ceil(caret.bottom).toInt())
+            if (target != scroll.value) scroll.scrollTo(target)
+        }
+        BasicTextField(
+            state = editor,
+            modifier = Modifier.fillMaxWidth().focusRequester(focus)
+                .onFocusChanged {
+                    focused = it.isFocused
+                    onFocus(focused)
+                }.padding(horizontal = Theme.Spacing.inline, vertical = padding)
+                .onSizeChanged { viewport = it },
+            scrollState = scroll,
+            onTextLayout = { result -> layout = result() },
+            lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = lines),
+            textStyle = style,
             cursorBrush = SolidColor(Theme.accent),
-            decorationBox = { inner ->
+            decorator = { inner ->
                 Box {
-                    if (draft.isEmpty()) T(when {
+                    if (editor.text.isEmpty()) T(when {
                         holding -> "松开转文字"
                         job != null && stop == null -> "正在转文字…"
                         focused -> "发送消息"
@@ -171,7 +185,6 @@ internal fun LocalDictation(draft: String, change: (String) -> Unit, onFocus: (B
             Box(Modifier.matchParentSize().pointerInput(Unit) {
                 detectTapGestures(
                     onTap = {
-                        editor = TextFieldValue(draft, TextRange(draft.length))
                         focus.requestFocus()
                         keyboard?.show()
                     },

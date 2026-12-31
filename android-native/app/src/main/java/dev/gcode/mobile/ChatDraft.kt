@@ -1,5 +1,7 @@
 package dev.gcode.mobile
 
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -14,14 +16,14 @@ internal class ChatAttachment(val name: String, val bytes: ByteArray) {
 internal class ChatDraft<T> {
     val project = mutableStateOf("")
     val model = mutableStateOf("")
-    val text = mutableStateOf("")
+    val editor = TextFieldState()
     val followUp = mutableStateOf(false)
     val file = mutableStateOf<ChatAttachment?>(null)
     val readingFile = mutableStateOf(false)
     val unconfirmed = mutableStateOf<PreparedSend<T>?>(null)
     var submitting by mutableStateOf(false)
     var issue by mutableStateOf("")
-    val hasInput get() = text.value.isNotBlank() || file.value != null
+    val hasInput get() = editor.text.isNotBlank() || file.value != null
     val hasDraft get() = hasInput || unconfirmed.value != null
     val inFlight get() = readingFile.value || submitting || unconfirmed.value != null
     val keep get() = hasInput || inFlight
@@ -31,8 +33,8 @@ internal class ChatDraft<T> {
         unconfirmed.value = null
         if (readingFile.value || file.value?.id != sent.attachment) return false
         file.value = null
-        if (text.value != sent.text) return false
-        text.value = ""
+        if (!editor.text.contentEquals(sent.text)) return false
+        editor.clearText()
         return true
     }
 
@@ -48,7 +50,7 @@ internal class ChatDraft<T> {
     }
 
     fun intent(session: String, project: String, model: String) = SendIntent(
-        this, session, project, model, text.value, if (followUp.value) "follow-up" else "steer", file.value?.id,
+        this, session, project, model, editor.text.toString(), if (followUp.value) "follow-up" else "steer", file.value?.id,
     )
 }
 
