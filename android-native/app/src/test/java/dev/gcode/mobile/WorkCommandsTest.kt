@@ -133,6 +133,9 @@ class WorkCommandsTest {
         check(restored.hasInput)
         restored.file.value = null
         restored.save("session", drafts)
+        check(drafts["session"] === page && restored.hasDraft)
+        restored.unconfirmed.value = null
+        restored.save("session", drafts)
         check(drafts.isEmpty())
     }
 

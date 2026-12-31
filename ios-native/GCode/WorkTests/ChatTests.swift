@@ -213,6 +213,41 @@ final class ChatTests: XCTestCase {
         XCTAssertFalse(book.hasDraft(in: "s"))
     }
 
+    func testChangedDeliveryAndEmptyDraftStillOfferTheUnconfirmedSend() throws {
+        let book = ChatDrafts<UUID>()
+        let page = book.session("s")
+        page.draft = "追加输入"
+        page.followUp = true
+        let original = PreparedSend(intent: page.intent, modelID: "", submission: UUID())
+        page.unconfirmed = original
+        page.followUp = false
+        XCTAssertEqual(page.action(in: nil), .retry)
+        page.draft = ""
+        XCTAssertTrue(book.hasDraft(in: "s"))
+        let reopened = book.page("s").input
+        XCTAssertEqual(reopened.action(in: nil), .retry)
+        XCTAssertEqual(reopened.unconfirmed?.id, original.id)
+        XCTAssertTrue(original.reviewText.contains("追加输入"))
+        reopened.draft = "新内容"
+        XCTAssertFalse(reopened.confirm(original.intent))
+        XCTAssertEqual(reopened.draft, "新内容")
+        XCTAssertNil(reopened.unconfirmed)
+    }
+
+    func testSendingWhileEditingConsumesTheSentFileOnly() {
+        let page = ChatDrafts<UUID>().current
+        page.draft = "原文"
+        page.attachment = ChatAttachment(name: "note.txt", data: Data([1]))
+        let sent = page.intent
+        page.draft = "下一份"
+        XCTAssertFalse(page.confirm(sent))
+        XCTAssertNil(page.attachment)
+        XCTAssertEqual(page.draft, "下一份")
+        page.attachment = ChatAttachment(name: "note.txt", data: Data([2]))
+        XCTAssertFalse(page.confirm(sent))
+        XCTAssertEqual(page.attachment?.data, Data([2]))
+    }
+
     func testReopenedPageRetainsPendingSendButOwnsItsOwnNavigation() throws {
         let book = ChatDrafts<UUID>()
         let first = book.page("")

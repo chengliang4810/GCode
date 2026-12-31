@@ -594,6 +594,7 @@ struct Chat: View {
     let back: () -> Void
     @State private var importing = false
     @State private var switchingProject: String?
+    @State private var reviewing: PreparedSend<HostkitSubmission>?
     private var answering: AnswerPath.Page? { host.answers.sheet(in: tab, for: id) }
     private var projection: Frame? { answering?.parent ?? host.frame }
 
@@ -752,6 +753,22 @@ struct Chat: View {
             get: { current && !input.problem.isEmpty },
             set: { if !$0 { input.problem = "" } }
         )) { Button("好", role: .cancel) {} } message: { Text(input.problem) }
+        .alert("发送结果待确认", isPresented: Binding(
+            get: { current && reviewing != nil },
+            set: { if !$0 { reviewing = nil } }
+        ), presenting: reviewing) { original in
+            Button("核对并重试") {
+                guard input.unconfirmed?.id == original.id else { return }
+                submit(.retry)
+            }.disabled(!live || input.busy)
+            Button("已确认收到", role: .destructive) {
+                guard current, !input.busy, input.unconfirmed?.id == original.id else { return }
+                _ = input.confirm(original.intent)
+            }
+            Button("稍后", role: .cancel) {}
+        } message: { original in
+            Text(original.reviewText)
+        }
         .alert("保留当前草稿并切换项目？", isPresented: Binding(
             get: { switchingProject != nil }, set: { if !$0 { switchingProject = nil } }
         ), presenting: switchingProject) { project in
@@ -820,8 +837,8 @@ struct Chat: View {
             return
         }
 
-        let sent = input.intent, file = input.attachment, returnToList = back
-        let previous = input.retry
+        let previous = input.unconfirmed
+        let sent = previous?.intent ?? input.intent, file = input.attachment, returnToList = back
         Task {
             defer { page.pending = false }
             var operation = previous
@@ -845,7 +862,12 @@ struct Chat: View {
                 if let operation {
                     page.unconfirmed = operation.submission.pending() ? operation : nil
                 }
-                page.problem = error.localizedDescription
+                if let original = page.unconfirmed, current {
+                    editing = false
+                    reviewing = original
+                } else {
+                    page.problem = error.localizedDescription
+                }
             }
         }
     }
@@ -855,7 +877,10 @@ struct Chat: View {
         case .resume:
             ComposerButton(title: "继续执行", symbol: "play.circle.fill") { submit(action) }
         case .retry:
-            ComposerButton(title: "核对并重试发送", symbol: "arrow.clockwise.circle") { submit(action) }
+            ComposerButton(title: "核对并重试发送", symbol: "arrow.clockwise.circle") {
+                editing = false
+                reviewing = input.unconfirmed
+            }
         case .send(_, let model, let run):
             let delivery = input.followUp ? "排队" : "插话"
             ComposerButton(title: run == nil ? "发送" : delivery, symbol: "arrow.up.circle.fill") {

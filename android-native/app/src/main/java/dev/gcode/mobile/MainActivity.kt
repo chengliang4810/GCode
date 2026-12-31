@@ -364,7 +364,8 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
     }
     fun currentIntent() = page.intent(draftID, project, model)
     val intent = currentIntent()
-    val retry = unconfirmed?.retryFor(intent)
+    val pending = unconfirmed
+    val retry = pending?.retryFor(intent)
     val selectedModel = retry?.modelID ?: if (draftID.isEmpty()) catalog.selection(model) else ""
     val resolver = LocalContext.current.contentResolver
     val list = key(id) { rememberLazyListState() }
@@ -463,7 +464,7 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
         }
         if (activeSession == null) {
             pages.SaveableStateProvider("threads") {
-                ThreadList(host, threads, snapshot.rows("Projects"), canControl, !offline, selection, { drafts[it]?.hasInput == true },
+                ThreadList(host, threads, snapshot.rows("Projects"), canControl, !offline, selection, { drafts[it]?.hasDraft == true },
                     searching, { searching = false }, { selected = it }, { error = it })
             }
             return@Column
@@ -644,7 +645,58 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
             }
         }
         var editing by remember(page) { mutableStateOf(false) }
-        val actions = composerActions(running, page.hasInput, retry != null, resumeID)
+        val actions = composerActions(running, page.hasInput, pending != null, resumeID)
+        var reviewing by remember(page) { mutableStateOf(false) }
+        val inputMethod = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+        val ready = !busy && !offline && snapshot.optString("SessionID") == id
+        fun perform(action: ComposerAction) {
+            val sending = action == ComposerAction.Send || action == ComposerAction.Retry
+            if (!ready || busy || !isCurrentPage() || unconfirmed !== pending) return
+            if (sending && (readingFile || currentIntent() != intent)) return
+            if (sending) ripple.fire()
+            busy = true
+            page.submitting = sending
+            tasks.launch {
+                var operation = pending
+                try {
+                    when (action) {
+                        ComposerAction.Stop -> withContext(Dispatchers.IO) { host.stop(id, runID, "") }
+                        ComposerAction.Resume -> withContext(Dispatchers.IO) { host.resume(id, resumeID) }
+                        else -> {
+                            val send = pending ?: withContext(Dispatchers.IO) {
+                                val submission = host.prepareSend(intent.session, intent.project, selectedModel, intent.text,
+                                    if (running) intent.delivery else "", runID, attachment?.name.orEmpty(), attachment?.bytes)
+                                PreparedSend(intent, selectedModel, submission)
+                            }
+                            operation = send
+                            withContext(Dispatchers.IO) { send.submission.submit() }
+                            if (page.confirm(send.intent) && isCurrentPage() && id.isEmpty()) selected = null
+                        }
+                    }
+                    page.issue = ""
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (sending) unconfirmed = operation?.takeIf { it.submission.pending() }
+                    if (sending && unconfirmed != null && isCurrentPage()) {
+                        inputMethod?.hide()
+                        reviewing = true
+                    } else page.issue = e.message ?: "请稍后重试"
+                } finally {
+                    page.submitting = false
+                    busy = false
+                }
+            }
+        }
+        if (reviewing && pending != null) {
+            IosAlert("发送结果待确认", pending.reviewText, listOf(
+                AlertButton("核对并重试") { perform(ComposerAction.Retry) },
+                AlertButton("已确认收到", AlertButton.Role.Destructive) {
+                    if (!busy && isCurrentPage() && unconfirmed === pending) page.confirm(pending.intent)
+                },
+                AlertButton("稍后", AlertButton.Role.Cancel),
+            ), onDismiss = { reviewing = false })
+        }
         ComposerSurface(draft, editing, running) {
             key(page) {
                 LocalDictation(draft, { draft = it }, onFocus = { editing = it }) {
@@ -655,45 +707,17 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
             }
             for (action in actions) key(action) {
                 val sending = action == ComposerAction.Send || action == ComposerAction.Retry
-                val enabled = !busy && !offline && snapshot.optString("SessionID") == id && when (action) {
+                val enabled = ready && when (action) {
                     ComposerAction.Stop -> runID.isNotEmpty()
                     ComposerAction.Resume -> !readingFile
-                    else -> !readingFile && page.hasInput && (id.isNotEmpty() || selectedModel.isNotEmpty())
+                    ComposerAction.Retry -> !readingFile
+                    ComposerAction.Send -> !readingFile && page.hasInput && (id.isNotEmpty() || selectedModel.isNotEmpty())
                 }
                 ComposerButton(action, enabled, if (sending) ripple else null) {
-                    if (busy || !enabled || !isCurrentPage() || (sending && currentIntent() != intent)) return@ComposerButton
-                    if (sending) ripple.fire()
-                    busy = true
-                    tasks.launch {
-                        var operation = retry
-                        try {
-                            when (action) {
-                                ComposerAction.Stop -> withContext(Dispatchers.IO) { host.stop(id, runID, "") }
-                                ComposerAction.Resume -> withContext(Dispatchers.IO) { host.resume(id, resumeID) }
-                                else -> {
-                                    val send = retry ?: withContext(Dispatchers.IO) {
-                                        val submission = host.prepareSend(intent.session, intent.project, selectedModel, intent.text,
-                                            if (running) intent.delivery else "", runID, attachment?.name.orEmpty(), attachment?.bytes)
-                                        PreparedSend(intent, selectedModel, submission)
-                                    }
-                                    operation = send
-                                    withContext(Dispatchers.IO) { send.submission.submit() }
-                                    unconfirmed = null
-                                    if (!readingFile && currentIntent() == intent) {
-                                        draft = ""
-                                        file = null
-                                        if (isCurrentPage() && id.isEmpty()) selected = null
-                                    }
-                                }
-                            }
-                            page.issue = ""
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            if (sending) unconfirmed = operation?.takeIf { it.submission.pending() }
-                            page.issue = e.message ?: "请稍后重试"
-                        } finally { busy = false }
-                    }
+                    if (action == ComposerAction.Retry) {
+                        inputMethod?.hide()
+                        reviewing = true
+                    } else perform(action)
                 }
             }
         }

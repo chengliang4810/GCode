@@ -86,12 +86,49 @@ class ConversationInteractionTest {
 
     @Test fun stopRemainsAvailableBesideADraftAndResumeRequiresAnEmptyComposer() {
         check(composerActions(true, false, false, "") == listOf(Stop))
+        check(composerActions(true, false, true, "") == listOf(Retry, Stop))
+        check(composerActions(false, false, true, "run") == listOf(Retry))
         check(composerActions(true, true, false, "") == listOf(Send, Stop))
         check(composerActions(true, true, true, "") == listOf(Retry, Stop))
         check(composerActions(false, false, false, "run") == listOf(Resume))
         check(composerActions(false, true, false, "run") == listOf(Send))
         check(composerActions(false, true, true, "run") == listOf(Retry))
         check(composerActions(false, false, false, "") == listOf(Send))
+    }
+
+    @Test fun confirmationConsumesTheSentFileButPreservesLaterTextAndReplacement() {
+        val page = ChatDraft<String>()
+        page.text.value = "原文"
+        page.file.value = ChatAttachment("a.txt", byteArrayOf(1))
+        val sent = page.intent("", "", "")
+        page.text.value = "新稿"
+        check(!page.confirm(sent))
+        check(page.text.value == "新稿" && page.file.value == null)
+        page.file.value = ChatAttachment("a.txt", byteArrayOf(2))
+        check(!page.confirm(sent) && page.file.value?.bytes?.single() == 2.toByte())
+        check(page.confirm(page.intent("", "", "")) && !page.hasDraft)
+    }
+
+    @Test fun pendingSendStaysWithItsDraftAfterChangingDeliveryOrClearingTheField() {
+        val drafts = mutableMapOf<String, ChatDraft<String>>()
+        val page = ChatDraft<String>()
+        page.text.value = "排队中"
+        page.followUp.value = true
+        val sent = page.intent("id", "", "")
+        page.submitting = true
+        page.text.value = ""
+        page.save("id", drafts)
+        check(drafts["id"] === page)
+        page.unconfirmed.value = PreparedSend(sent, "", "previous")
+        page.submitting = false
+        page.followUp.value = false
+        page.save("id", drafts)
+        val reopened = drafts.getValue("id")
+        check(!reopened.hasInput && reopened.hasDraft && reopened.unconfirmed.value?.submission == "previous")
+        check(reopened.unconfirmed.value!!.reviewText.contains(sent.text))
+        reopened.text.value = sent.text
+        check(!ChatDraft<String>().confirm(sent))
+        check(reopened.confirm(sent) && !reopened.keep)
     }
 
     @Test fun recencyUsesLocalDayBoundariesAndChineseLabels() {

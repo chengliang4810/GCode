@@ -66,6 +66,11 @@ internal data class SendIntent(
 
 internal class PreparedSend<T>(val intent: SendIntent, val modelID: String, val submission: T) {
     fun retryFor(current: SendIntent) = takeIf { intent == current }
+    val reviewText get() = listOfNotNull(
+        intent.text.trim().takeIf(String::isNotEmpty)?.take(160),
+        intent.attachment?.name,
+        "电脑未收到时才会重试原消息。当前修改会保留。",
+    ).joinToString("\n")
 }
 
 internal fun JSONObject.canCompose(id: String, session: JSONObject?) =

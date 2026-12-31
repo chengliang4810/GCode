@@ -62,11 +62,18 @@ struct SendIntent: Equatable {
 }
 
 struct PreparedSend<Submission> {
+    let id = UUID()
     let intent: SendIntent
     let modelID: String
     let submission: Submission
 
     func retry(for current: SendIntent) -> Self? { current == intent ? self : nil }
+
+    var reviewText: String {
+        let text = intent.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return [text.isEmpty ? nil : String(text.prefix(160)), intent.attachment?.name,
+                "电脑未收到时才会重试原消息。当前修改会保留。"].compactMap { $0 }.joined(separator: "\n")
+    }
 }
 
 struct ChatAttachment {
@@ -147,7 +154,7 @@ final class ChatInput<Submission> {
     var retry: PreparedSend<Submission>? { unconfirmed?.retry(for: intent) }
 
     func action(in frame: Frame?) -> ComposerAction {
-        if retry != nil { return .retry }
+        if unconfirmed != nil { return .retry }
         if !hasInput, let runID = frame?.resumeTarget(in: session) { return .resume(runID) }
         let modelID = session.isEmpty ? frame?.catalog(project).selection(model) ?? "" : ""
         let row = frame?.Sessions?.first { $0.id == session }
@@ -176,9 +183,10 @@ final class ChatInput<Submission> {
     func confirm(_ sent: SendIntent) -> Bool {
         guard sent.composer == composerID, sent.session == session, sent.project == project else { return false }
         unconfirmed = nil
-        guard intent == sent, !readingFile else { return false }
-        draft = ""
+        guard !readingFile, attachment?.id == sent.attachment else { return false }
         attachment = nil
+        guard draft == sent.text else { return false }
+        draft = ""
         return true
     }
 }

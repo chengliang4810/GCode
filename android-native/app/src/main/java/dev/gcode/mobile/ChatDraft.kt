@@ -19,8 +19,21 @@ internal class ChatDraft<T> {
     val file = mutableStateOf<ChatAttachment?>(null)
     val readingFile = mutableStateOf(false)
     val unconfirmed = mutableStateOf<PreparedSend<T>?>(null)
+    var submitting by mutableStateOf(false)
     var issue by mutableStateOf("")
     val hasInput get() = text.value.isNotBlank() || file.value != null
+    val hasDraft get() = hasInput || unconfirmed.value != null
+    val keep get() = hasDraft || readingFile.value || submitting
+
+    fun confirm(sent: SendIntent): Boolean {
+        if (sent.composer !== this || sent.project != project.value) return false
+        unconfirmed.value = null
+        if (readingFile.value || file.value?.id != sent.attachment) return false
+        file.value = null
+        if (text.value != sent.text) return false
+        text.value = ""
+        return true
+    }
 
     fun selectProject(id: String) {
         if (project.value == id) return
@@ -30,7 +43,7 @@ internal class ChatDraft<T> {
 
     fun save(session: String, drafts: MutableMap<String, ChatDraft<T>>) {
         if (session.isEmpty()) return
-        if (hasInput || readingFile.value) drafts[session] = this else drafts.remove(session)
+        if (keep) drafts[session] = this else drafts.remove(session, this)
     }
 
     fun intent(session: String, project: String, model: String) = SendIntent(
@@ -45,7 +58,7 @@ internal class ProjectDrafts<T> {
 
     fun open(project: String) {
         if (current.project.value == project) return
-        if (current.hasInput || current.readingFile.value) saved[current.project.value] = current
+        if (current.keep) saved[current.project.value] = current
         current = saved.remove(project) ?: ChatDraft<T>().also { it.selectProject(project) }
     }
 
@@ -66,7 +79,7 @@ internal enum class ComposerAction(val symbol: String, val label: String) {
 }
 
 internal fun composerActions(running: Boolean, hasInput: Boolean, retry: Boolean, resumeID: String): List<ComposerAction> {
-    val send = if (retry) ComposerAction.Retry else ComposerAction.Send
-    if (running) return if (hasInput) listOf(send, ComposerAction.Stop) else listOf(ComposerAction.Stop)
-    return if (!hasInput && resumeID.isNotBlank()) listOf(ComposerAction.Resume) else listOf(send)
+    if (retry) return if (running) listOf(ComposerAction.Retry, ComposerAction.Stop) else listOf(ComposerAction.Retry)
+    if (running) return if (hasInput) listOf(ComposerAction.Send, ComposerAction.Stop) else listOf(ComposerAction.Stop)
+    return if (!hasInput && resumeID.isNotBlank()) listOf(ComposerAction.Resume) else listOf(ComposerAction.Send)
 }
