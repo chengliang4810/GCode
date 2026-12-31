@@ -33,17 +33,16 @@ func TestPromptToolGuidance(t *testing.T) {
 	}
 }
 
-func TestPromptLanguageUsesConfiguredOverrideOrInterfaceLanguage(t *testing.T) {
+func TestPromptLanguageFollowsInterfaceLanguage(t *testing.T) {
 	for _, tc := range []struct {
-		name, interfaceLanguage, override, want string
+		name, interfaceLanguage, want string
 	}{
-		{"default Chinese", "zh-CN", "", "Always respond in 中文."},
-		{"default English", "en", "", "Always respond in English."},
-		{"custom language", "zh-CN", "日本語", "Always respond in 日本語."},
+		{"Chinese", "zh-CN", "Always respond in 中文. Use 中文"},
+		{"English", "en", "Always respond in English. Use English"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := model.Request{Tools: []model.Tool{{Name: "read"}}}
-			Prompt{Language: tc.interfaceLanguage, PromptLanguage: tc.override}.Apply(&req, "")
+			Prompt{Language: tc.interfaceLanguage}.Apply(&req, "")
 			if !strings.Contains(req.System, tc.want) {
 				t.Fatalf("missing language instruction %q in %s", tc.want, req.System)
 			}

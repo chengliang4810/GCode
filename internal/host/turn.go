@@ -43,7 +43,7 @@ func (t *turn) tools(ctx context.Context, loaded resources.Runtime, skills *turn
 	child := run.Subagent
 	root := e.storage.ConfigDirectory()
 	target := t.live.target
-	prompt := sessions.Prompt{Shell: e.shellRuntime().Name, Directory: session.CWD, Language: run.General.Language, PromptLanguage: run.General.PromptLanguage}
+	prompt := sessions.Prompt{Shell: e.shellRuntime().Name, Directory: session.CWD, Language: run.General.Language}
 	if child != nil {
 		prompt.Child = &child.Profile
 	} else if t.assignedAgent != "" {

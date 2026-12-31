@@ -29,20 +29,19 @@ func markdownPrompt(name string) string {
 }
 
 type Prompt struct {
-	Shell          string
-	Directory      string
-	Language       string
-	PromptLanguage string
-	Instructions   []resources.Instruction
-	GitRepository  *bool
-	Skills         string
-	StartDate      string
-	Frozen         model.Prompt
-	Child          *contracts.SubagentProfile
-	ReadOnlyRole   bool
-	Memory         memory.Prompt
-	Delegates      []contracts.SubagentProfile
-	Browser        browser.Engine
+	Shell         string
+	Directory     string
+	Language      string
+	Instructions  []resources.Instruction
+	GitRepository *bool
+	Skills        string
+	StartDate     string
+	Frozen        model.Prompt
+	Child         *contracts.SubagentProfile
+	ReadOnlyRole  bool
+	Memory        memory.Prompt
+	Delegates     []contracts.SubagentProfile
+	Browser       browser.Engine
 }
 
 func (p Prompt) ReadOnly() bool {
@@ -191,15 +190,11 @@ func (p Prompt) Apply(req *model.Request, goal string) {
 
 	}
 	b.dynamic = true
-	language := strings.TrimSpace(p.PromptLanguage)
-	if language == "" {
-		if strings.EqualFold(strings.TrimSpace(p.Language), "en") || strings.HasPrefix(strings.ToLower(strings.TrimSpace(p.Language)), "en-") {
-			language = "English"
-		} else {
-			language = "中文"
-		}
+	language := "中文"
+	if strings.EqualFold(strings.TrimSpace(p.Language), "en") || strings.HasPrefix(strings.ToLower(strings.TrimSpace(p.Language)), "en-") {
+		language = "English"
 	}
-	b.markdown("language", language)
+	b.markdown("language", language, language)
 	if p.Memory.Rules != "" {
 		b.add("memory_rules", "memory/instructions", "# Memory\n\n"+p.Memory.Rules)
 	}
