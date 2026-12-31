@@ -452,6 +452,7 @@ func checkBackgroundNotifications(t *testing.T, compact bool) {
 	var childID string
 	awaitTurn := func(text string, turns int) {
 		t.Helper()
+		expandRequested := false
 		app.await(text, func() error {
 			state, err := readCommittedSnapshot(data)
 			if err != nil {
@@ -477,6 +478,7 @@ func checkBackgroundNotifications(t *testing.T, compact bool) {
 				want, label = "completed", "Completed"
 			}
 			users, agents := 0, 0
+			var groupID, itemID string
 			for _, msg := range state.Messages[id] {
 				for _, b := range msg.Blocks {
 					if a := b.Subagent; a != nil {
@@ -486,6 +488,13 @@ func checkBackgroundNotifications(t *testing.T, compact bool) {
 							return fmt.Errorf("persisted agent = %+v", a)
 						}
 					}
+					if tool := b.Tool; tool != nil && tool.Name == "send_message" {
+						if tool.TaskID != childID || tool.Status != "completed" {
+							return fmt.Errorf("coordinator message to %q is %q, want completed delivery to %q", tool.TaskID, tool.Status, childID)
+						}
+						groupID = msg.ID + ":activity:" + b.ID
+						itemID = groupID + ":" + b.ID
+					}
 				}
 				if msg.Role == "user" {
 					users++
@@ -494,6 +503,9 @@ func checkBackgroundNotifications(t *testing.T, compact bool) {
 			if users != 1 || agents != 1 {
 				return fmt.Errorf("%d user messages and %d agents after one submission", users, agents)
 			}
+			if groupID == "" {
+				return fmt.Errorf("missing persisted coordinator message tool")
+			}
 			tree, err := app.client.tree()
 			if err != nil {
 				return err
@@ -501,18 +513,25 @@ func checkBackgroundNotifications(t *testing.T, compact bool) {
 			if !activityTreeContains(tree, text) {
 				return fmt.Errorf("main conversation has not rendered %q", text)
 			}
-			if turns == 1 && !activityTreeContains(tree, "Message agent: Ask for progress") {
-				for _, node := range tree.Nodes {
-					var key string
-					if json.Unmarshal(node.Key, &key) == nil && strings.HasPrefix(key, "activity-toggle:") && (compact || strings.HasSuffix(key, ":invoke-send_message")) {
-						if slices.Contains(node.States, "expanded") {
-							return fmt.Errorf("missing coordinator message label")
-						}
-						app.act(key, "press", "")
-						return fmt.Errorf("opening activity")
-					}
+			toggle := "activity-toggle:" + groupID
+			group, err := tree.findKey(toggle)
+			if err != nil {
+				return err
+			}
+			if !slices.Contains(group.States, "expanded") {
+				if turns == 1 && !expandRequested {
+					app.act(toggle, "press", "")
+					expandRequested = true
 				}
-				return fmt.Errorf("missing message tool record")
+				return fmt.Errorf("coordinator message group %q is collapsed", groupID)
+			}
+			item, err := tree.findKey("activity-item-toggle:" + itemID)
+			if err != nil {
+				return err
+			}
+			const wantLabel = "Message agent: Ask for progress"
+			if item.Label != wantLabel {
+				return fmt.Errorf("coordinator message label = %q, want %q", item.Label, wantLabel)
 			}
 			node, err := tree.findKey("transcript-agent:" + childID)
 			if err != nil {
