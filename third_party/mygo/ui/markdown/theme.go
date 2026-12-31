@@ -70,7 +70,9 @@ type Theme struct {
 	// QuoteBar colors the bar along block quotes, QuoteBarWidth DIPs
 	// wide (3), and QuoteText their text.
 	QuoteBar, QuoteText Color
-	QuoteBarWidth       float32
+	// QuoteBackground replaces the side bar with a tinted inset when set.
+	QuoteBackground Color
+	QuoteBarWidth   float32
 	// Alerts color the bar, icon and title of GitHub's alerts, by kind:
 	// Note, Tip, Important, Warning and Caution, GitHub's colors by
 	// default, in light or dark as the window theme is.

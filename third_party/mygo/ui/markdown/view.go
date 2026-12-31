@@ -1485,6 +1485,10 @@ func (st *viewState) content(c *ui.Context, r *blockRow) {
 			st.alert(c, r)
 			return
 		}
+		if th.QuoteBackground.IsSet() {
+			ui.Column().Style(style.MinWidth(0), style.Background(th.QuoteBackground), style.Radius(8), style.Padding(th.em(.6), th.em(.85)), style.TextColor(th.QuoteText)).Children(func() { st.blocks(c, r) })
+			return
+		}
 		ui.Row().Style(style.Align(style.Stretch)).Children(func() {
 			ui.Box().Style(style.Width(th.QuoteBarWidth), style.Background(th.QuoteBar), style.NoShrink(true))
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Padding(0, 0, 0, th.em(0.85)), style.TextColor(th.QuoteText)).Children(func() {
