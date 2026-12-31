@@ -82,6 +82,7 @@ final class Connection: ObservableObject, Identifiable {
 
     private var showingWork = false
     private var subscription: MobileSubscription = .alerts
+    @Published private(set) var liveSubscription: MobileSubscription?
     var current: Frame? { showingWork ? workFrame : frame }
 
     func reconnect() {
@@ -92,6 +93,7 @@ final class Connection: ObservableObject, Identifiable {
     func subscribe(_ target: MobileSubscription) {
         guard let host = client else { return }
         subscription = target
+        liveSubscription = nil
         watchedSession = nil
         if target != .memory && target != .alerts { workFrame?.Memory = nil }
         let token: Int64
@@ -111,8 +113,9 @@ final class Connection: ObservableObject, Identifiable {
                         return try AlertSnapshot.decode(Data(raw.utf8), lightweight: target == .alerts)
                     }.value
                     guard revision == token, client === host else { return }
-                    guard let value else { online = false; problem = "连接已断开"; return }
+                    guard let value else { liveSubscription = nil; online = false; problem = "连接已断开"; return }
                     online = !value.Offline && value.Error.isEmpty
+                    if !online { liveSubscription = nil }
                     if !value.Error.isEmpty { problem = value.Error; return }
                     if online { devices?.receive(value.Alerts ?? [], on: self) }
                     guard var value = value.frame else { continue }
@@ -128,8 +131,11 @@ final class Connection: ObservableObject, Identifiable {
                         showingWork = true
                         workFrame = value
                     }
+                    let live = target.accepts(value) ? target : nil
+                    if liveSubscription != live { liveSubscription = live }
                 } catch {
                     guard revision == token, client === host else { return }
+                    liveSubscription = nil
                     online = false
                     problem = error.localizedDescription
                     return
@@ -141,6 +147,7 @@ final class Connection: ObservableObject, Identifiable {
     func forget() {
         client?.close()
         client = nil
+        liveSubscription = nil
         frame = nil
         workFrame = nil
         watchedSession = nil
@@ -201,7 +208,7 @@ struct HostView: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var title = ""
     private var canEditThreads: Bool {
-        devices.active == host.id && host.online && host.frame?.CanControl == true && host.frame?.Offline == false
+        devices.active == host.id && host.liveSubscription == .session("") && host.frame?.CanControl == true
     }
 
     private func pin(_ row: Entry, on client: HostkitClient) {
@@ -376,7 +383,7 @@ struct HostView: View {
                         .tabItem { Label("我的", systemImage: "person.circle") }
                         .tag(MobileTab.profile)
                 }
-                .environment(\.canControlComputer, host.current?.CanControl == true)
+                .environment(\.canControlComputer, host.liveSubscription == subscription && host.current?.CanControl == true)
                 .fullScreenCover(isPresented: $screen) { RemoteDesktop(client: client) }
                 .onChange(of: subscription, initial: true) { _, target in host.subscribe(target) }
                 .onChange(of: visibleSession, initial: true) { _, id in host.visibleSession = id }
@@ -487,16 +494,16 @@ struct HostView: View {
                         }.navigationTitle("设备管理")
                     } label: {
                         LabeledContent {
-                            Text(host.current?.Offline == false && host.problem.isEmpty ? "已连接" : "离线")
+                            Text(host.online ? "已连接" : "离线")
                         } label: {
                             Label("当前电脑", systemImage: "desktopcomputer")
                         }
                     }
                     NavigationLink { NotificationSettings() } label: { Label("通知", systemImage: "bell") }
                     if host.current?.CanControl == true {
-                        Button { screen = true } label: {
+                        Button { if host.liveSubscription == subscription { screen = true } } label: {
                             Label("远程桌面", systemImage: "display.2")
-                        }
+                        }.disabled(host.liveSubscription != subscription)
                     }
                 }
                 if host.current?.CanManageMemory == true {
@@ -615,7 +622,7 @@ struct Chat: View {
             && devices.tab == tab && answering == nil
             && (!id.isEmpty || host.drafts.current === input)
     }
-    private var live: Bool { current && host.online && host.frame?.SessionID == id && host.frame?.Offline == false }
+    private var live: Bool { current && host.liveSubscription == .session(id) && host.frame?.SessionID == id }
     private var selectedModel: String { input.retry?.modelID ?? (id.isEmpty ? catalog.selection(input.model) : "") }
     private var messages: [Message] { projection?.SessionID == id ? projection?.Messages ?? [] : [] }
 

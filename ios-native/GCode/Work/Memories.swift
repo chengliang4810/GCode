@@ -39,7 +39,7 @@ struct MemoriesPage: View {
     }
 
     private func writable(_ id: String) -> Bool {
-        memory.enabled && (id.isEmpty || frame.Projects?.contains { $0.id == id } == true)
+        host.liveSubscription == .memory && memory.enabled && (id.isEmpty || frame.Projects?.contains { $0.id == id } == true)
     }
 
     private var clearTitle: String {
@@ -52,8 +52,9 @@ struct MemoriesPage: View {
         List {
             Section {
                 Toggle("跨对话使用记忆", isOn: setting(.toggle, memory.enabled))
+                    .disabled(host.liveSubscription != .memory)
                 Toggle("自动记录偏好", isOn: setting(.toggleCapture, memory.autoCapture))
-                    .disabled(!memory.enabled)
+                    .disabled(!memory.enabled || host.liveSubscription != .memory)
             } footer: {
                 Text("相关记忆可能随对话发送给模型。关闭后保留已有记忆。")
             }
@@ -155,6 +156,7 @@ private struct MemoryEditor: View {
     }
 
     private var unavailable: String? {
+        guard host.liveSubscription == .memory else { return "连接中断，恢复连接后可提交。" }
         guard let memory = host.workFrame?.visibleMemory, memory.enabled else { return "记忆已关闭" }
         if !project.isEmpty && host.workFrame?.Projects?.contains(where: { $0.id == project }) != true {
             return "项目已被移除"

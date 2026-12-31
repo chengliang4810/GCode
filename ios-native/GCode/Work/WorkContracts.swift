@@ -14,6 +14,15 @@ enum MobileTab: Hashable {
 
 enum MobileSubscription: Equatable {
     case session(String), work, memory, alerts
+
+    func accepts(_ frame: Frame) -> Bool {
+        guard !frame.Offline, frame.Error.isEmpty else { return false }
+        switch self {
+        case .session(let id): return frame.SessionID == id
+        case .work, .memory: return frame.SessionID.isEmpty
+        case .alerts: return false
+        }
+    }
 }
 
 struct AnswerPath {

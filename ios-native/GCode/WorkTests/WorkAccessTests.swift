@@ -2,6 +2,23 @@ import Foundation
 import XCTest
 
 final class WorkAccessTests: XCTestCase {
+    func testOnlyTheRequestedOnlineSubscriptionCanSubmit() throws {
+        let raw = #"{"SessionID":"parent","CanControl":true,"Offline":false,"Error":""}"#
+        var frame = try JSONDecoder().decode(Frame.self, from: Data(raw.utf8))
+        XCTAssertTrue(MobileSubscription.session("parent").accepts(frame))
+        XCTAssertFalse(MobileSubscription.session("other").accepts(frame))
+        XCTAssertFalse(MobileSubscription.work.accepts(frame))
+        frame.SessionID = ""
+        XCTAssertTrue(MobileSubscription.work.accepts(frame))
+        XCTAssertTrue(MobileSubscription.memory.accepts(frame))
+        XCTAssertFalse(MobileSubscription.alerts.accepts(frame))
+        frame.Offline = true
+        XCTAssertFalse(MobileSubscription.session("").accepts(frame))
+        frame.Offline = false
+        frame.Error = "断开"
+        XCTAssertFalse(MobileSubscription.memory.accepts(frame))
+    }
+
     func testReadOnlyKeepsCardHistoryAndLegionReports() throws {
         let raw = #"""
         {"SessionID":"","CanControl":false,"Offline":false,"Error":"",

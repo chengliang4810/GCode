@@ -3,7 +3,7 @@ import Hostkit
 
 extension Connection {
     var canEditWork: Bool {
-        client != nil && online && problem.isEmpty && workFrame?.canEditWork == true
+        client != nil && liveSubscription == .work && workFrame?.canEditWork == true
     }
 }
 
@@ -15,7 +15,7 @@ enum WorkEdit {
     @MainActor func isAllowed(on host: Connection) -> Bool {
         switch self {
         case .board, .legion: host.canEditWork
-        case .memory: host.workFrame?.visibleMemory != nil
+        case .memory: host.liveSubscription == .memory && host.workFrame?.visibleMemory != nil
         }
     }
 
@@ -142,7 +142,7 @@ final class WorkSubmit: ObservableObject {
 
     func run(_ command: WorkEdit, on host: Connection, success: @escaping () -> Void = {}) {
         guard !busy else { return }
-        guard let client = host.client, host.workFrame?.Offline == false, host.problem.isEmpty else {
+        guard let client = host.client, host.liveSubscription == .work || host.liveSubscription == .memory else {
             error = "请先重新连接宿主"
             return
         }

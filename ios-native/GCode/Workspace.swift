@@ -93,7 +93,7 @@ struct ProjectFiles: View {
                 let value = name, isFolder = folder
                 if let ref = target?.ref { change { try client.renameFile(ref, name: value) } }
                 else { change { try client.createFile(project, directory: path, name: value, folder: isFolder) } }
-            }.disabled(name.isEmpty)
+            }.disabled(!canControl || name.isEmpty)
             Button("取消", role: .cancel) {}
         }
         .confirmDeletion("永久删除 " + (target?.name ?? "") + "？", isPresented: $removal) {
@@ -224,6 +224,7 @@ struct MessageHistory: View {
 
 struct Terminals: View {
     @ObservedObject var host: Connection
+    @Environment(\.canControlComputer) private var canControl
     let client: HostkitClient
     @State private var project = ""
     @State private var ending: String?
@@ -239,20 +240,22 @@ struct Terminals: View {
                 NavigationLink(term.Title.isEmpty ? term.id : term.Title) {
                     TerminalSession(client: client, id: term.id).navigationTitle(term.Title)
                         .browserLinks(client, choices: (host.frame?.Sessions ?? []).filter { !$0.Archived && !$0.id.isEmpty })
-                }.swipeActions { Button("结束", role: .destructive) { ending = term.id } }
+                }.disabled(!canControl)
+                .swipeActions { Button("结束", role: .destructive) { ending = term.id }.disabled(!canControl) }
             }
         }.navigationTitle("终端")
         .toolbar {
             Button("新建") {
                 let pid = project
                 run { try client.createTerminal(pid, sessionID: "") }
-            }
+            }.disabled(!canControl)
         }
         .confirmationDialog("结束宿主上的终端进程？", isPresented: Binding(get: { ending != nil }, set: { if !$0 { ending = nil } }), presenting: ending) { id in
-            Button("结束", role: .destructive) { run { try client.endTerminal(id) } }
+            Button("结束", role: .destructive) { run { try client.endTerminal(id) } }.disabled(!canControl)
         }
     }
     private func run(_ body: @escaping () throws -> Void) {
+        guard canControl, host.client === client else { return }
         Task {
             errorMessage = ""
             do { try await Task.detached { try body() }.value }
