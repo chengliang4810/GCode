@@ -2,7 +2,9 @@
 package contracts
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -455,6 +457,31 @@ type GeneralSettings struct {
 	ThreadNamingModel      string `json:"threadNamingModel"`
 	SubagentConcurrency    int    `json:"subagentConcurrency"`
 }
+
+// UnmarshalJSON drops the promptLanguage setting introduced by an older build.
+// It is no longer a setting, but existing profiles must remain loadable after
+// the field is removed from the configuration model.
+func (g *GeneralSettings) UnmarshalJSON(data []byte) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	delete(fields, "promptLanguage")
+	clean, err := json.Marshal(fields)
+	if err != nil {
+		return err
+	}
+	type plain GeneralSettings
+	var next plain
+	decoder := json.NewDecoder(bytes.NewReader(clean))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&next); err != nil {
+		return err
+	}
+	*g = GeneralSettings(next)
+	return nil
+}
+
 type NotificationSettings struct {
 	Errors      bool `json:"errors"`
 	Enabled     bool `json:"enabled"`

@@ -1,9 +1,27 @@
 package contracts
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
+
+func TestGeneralSettingsDropsRemovedPromptLanguage(t *testing.T) {
+	var settings GeneralSettings
+	if err := json.Unmarshal([]byte(`{"language":"zh-CN","promptLanguage":"日本語"}`), &settings); err != nil {
+		t.Fatal(err)
+	}
+	if settings.Language != "zh-CN" {
+		t.Fatalf("language = %q", settings.Language)
+	}
+	encoded, err := json.Marshal(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "promptLanguage") {
+		t.Fatalf("removed setting was written again: %s", encoded)
+	}
+}
 
 func TestInitialTitleStopsAtRuneBoundary(t *testing.T) {
 	s := Session{TitlePlaceholder: true}

@@ -270,6 +270,20 @@ func TestRowOfNarrationAndFailedCommand(t *testing.T) {
 	}
 }
 
+func TestLayoutRowsKeepSubagentsOutsideActivityGroups(t *testing.T) {
+	message := contracts.Message{ID: "entry", Blocks: []contracts.Block{
+		toolBlock("read", contracts.ToolReadFile, nil),
+		{ID: "agent", Subagent: &contracts.Subagent{ID: "agent", Name: "Explore", Task: "Inspect the implementation", Status: "running"}},
+		toolBlock("write", contracts.ToolWriteFile, nil),
+	}}
+	for _, compact := range []bool{false, true} {
+		rows := LayoutRows(message, compact)
+		if len(rows) != 3 || len(rows[0].Activity) != 1 || rows[1].Block == nil || rows[1].Block.Subagent == nil || len(rows[2].Activity) != 1 {
+			t.Fatalf("compact=%t grouped subagent with tools: %+v", compact, rows)
+		}
+	}
+}
+
 func TestLayoutRowsWithoutAReplyKeepsOnlyActivity(t *testing.T) {
 	for _, mode := range []struct {
 		name    string

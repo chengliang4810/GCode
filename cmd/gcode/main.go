@@ -42,7 +42,7 @@ type desktopLaunch struct {
 	hostRelay                           desktopHostRelayOptions
 }
 
-func parseDesktopLaunch() desktopLaunch {
+func parseDesktopLaunch() (desktopLaunch, error) {
 	var options desktopLaunch
 	flag.StringVar(&options.route, "route", "chat", "Initial route: chat, chat/<id>, settings/<section>")
 	flag.StringVar(&options.stateDir, "data-dir", "", "Fixed configuration/profile directory (default "+storage.DefaultDirectory+"); runtime root is selected in settings")
@@ -57,15 +57,15 @@ func parseDesktopLaunch() desktopLaunch {
 	options.hostRelay.addFlags()
 	flag.Parse()
 	if err := options.hostRelay.validate(); err != nil {
-		log.Fatal(err)
+		return options, err
 	}
 	if options.width < 900 || options.height < 600 {
-		log.Fatal("window minimum is 900x600")
+		return options, errors.New("window minimum is 900x600")
 	}
 	if options.local && options.connect != "" {
-		log.Fatal("--local and --connect are mutually exclusive")
+		return options, errors.New("--local and --connect are mutually exclusive")
 	}
-	return options
+	return options, nil
 }
 
 func (options desktopLaunch) connectToHost(manager *appconfig.Connections) error {
@@ -120,33 +120,33 @@ func (options desktopLaunch) configureAppearance(backend contracts.Service) erro
 	return nil
 }
 
-func runDesktop(options desktopLaunch) {
+func runDesktop(options desktopLaunch) error {
 	updater.SetHTTPClient(githubaccess.Client())
 	shutdown := newShutdownDeadline(desktopShutdownTimeout, forceDesktopShutdown)
 	defer shutdown.Stop()
 	mygo.App.SetName("GCode")
 	if enforceSingleInstance() && !mygo.App.RequestSingleInstanceLock() {
-		return
+		return nil
 	}
 	if err := assets.RegisterFonts(); err != nil {
-		log.Fatal(err)
+		return fmt.Errorf("register fonts: %w", err)
 	}
 	store, err := storage.Open(storage.Options{Directory: options.stateDir})
 	if err != nil {
-		log.Fatal(err)
+		return fmt.Errorf("open storage: %w", err)
 	}
 	defer store.Close()
 	stopLogging, err := applog.StartRuntime(store, os.Stderr)
 	if err != nil {
-		log.Fatal(err)
+		return fmt.Errorf("start runtime logging: %w", err)
 	}
 	defer stopLogging()
 	connectionManager, err := appconfig.OpenConnections(store)
 	if err != nil {
-		log.Fatal(err)
+		return fmt.Errorf("open connections: %w", err)
 	}
 	if err := options.connectToHost(connectionManager); err != nil {
-		log.Fatal(err)
+		return fmt.Errorf("configure host connection: %w", err)
 	}
 	hostRelay := options.hostRelay
 	localCore, err := gcodehost.Open(gcodehost.Options{
@@ -154,7 +154,7 @@ func runDesktop(options desktopLaunch) {
 		CredentialPaths: []string{hostRelay.privateKey, hostRelay.passwordFile, hostRelay.pairCodeFile, options.tokenFile},
 	})
 	if err != nil {
-		log.Fatal(err)
+		return fmt.Errorf("open local host: %w", err)
 	}
 	var backend contracts.Service = localCore
 	cfg := connectionManager.Credentials()
@@ -163,16 +163,16 @@ func runDesktop(options desktopLaunch) {
 		connectionManager.Activate(cfg.URL)
 		backend, err = openRemoteBackend(cfg.URL, cfg.Token, cfg.RelayPassword)
 		if err != nil {
-			log.Fatal(err)
+			return fmt.Errorf("open remote host: %w", err)
 		}
 	}
 	sharing, err := openDesktopSharing(store, localCore, hostRelay)
 	if err != nil {
-		log.Fatal(err)
+		return fmt.Errorf("open desktop sharing: %w", err)
 	}
 	stopPerformance := applog.StartPerformance()
 	if err := options.configureAppearance(backend); err != nil {
-		log.Fatal(err)
+		return fmt.Errorf("configure appearance: %w", err)
 	}
 	mygo.Use(updater.Plugin)
 	localDrafts := desktop.OpenMessageDrafts(filepath.Join(store.Directory(), "desktop-message-drafts.json"))
@@ -200,7 +200,7 @@ func runDesktop(options desktopLaunch) {
 		app, err = desktop.NewWithOptions(localCore, selection.viewOptions(nil, false))
 	}
 	if err != nil {
-		log.Fatal(err)
+		return fmt.Errorf("create desktop app: %w", err)
 	}
 	finishClose := sync.OnceFunc(func() {
 		stopPerformance()
@@ -213,7 +213,7 @@ func runDesktop(options desktopLaunch) {
 	})
 	defer finishClose()
 	if err := configureNativeDirectories(store.ConfigDirectory(), store.Directory()); err != nil {
-		log.Fatal(err)
+		return fmt.Errorf("configure native directories: %w", err)
 	}
 	mygo.App.SetLanguages("zh-Hans", "en")
 	mygo.App.SetLocale(i18n.Native(app.Snapshot().Settings.General.Language))
@@ -278,6 +278,7 @@ func runDesktop(options desktopLaunch) {
 		window.Update(func() { app.OpenRoute(options.route) })
 	})
 	if err := mygo.App.Run(); err != nil {
-		log.Fatal(err)
+		return fmt.Errorf("run desktop application: %w", err)
 	}
+	return nil
 }

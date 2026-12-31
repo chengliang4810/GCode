@@ -96,6 +96,7 @@ func LayoutRows(message contracts.Message, compact bool) []LayoutRow {
 			Compact:  compact,
 		})
 		work = nil
+		groupPosition = -1
 	}
 	// This deliberately uses the source's trailing text-run boundary, not the
 	// last tool position: a generated image may follow a final text reply.
@@ -126,10 +127,14 @@ func LayoutRows(message contracts.Message, compact bool) []LayoutRow {
 			}
 			block = &contracts.Block{ID: block.ID, Kind: "error", Text: block.Tool.Output}
 		}
+		if block.Subagent != nil {
+			flush()
+			rows = append(rows, LayoutRow{ID: message.ID + ":" + block.ID, Block: block})
+			continue
+		}
 		ordinary := block.Tool != nil || block.Hook != nil || block.Kind == "reasoning"
 		note := compact && block.Kind == "text" && (replyStart < 0 || i < replyStart)
-		spawn := compact && block.Subagent != nil
-		if ordinary || note || spawn {
+		if ordinary || note {
 			if (block.Kind == "text" || block.Kind == "reasoning") && strings.TrimSpace(block.Text) == "" {
 				continue
 			}

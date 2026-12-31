@@ -29,7 +29,10 @@ func main() {
 	scale := flag.Float64("scale", 1, "Scale for headless captures")
 	exit := flag.Bool("exit-after-capture", false, "Exit after native capture")
 	delay := flag.Duration("capture-delay", 2*time.Second, "Wait before a native capture")
-	options := parseDesktopLaunch()
+	options, err := parseDesktopLaunch()
+	if err != nil {
+		log.Fatal(err)
+	}
 	if options.stateDir == "" {
 		log.Fatal("E2E requires an isolated --data-dir")
 	}
@@ -62,7 +65,9 @@ func main() {
 			}()
 		})
 	}
-	runDesktop(options)
+	if err := runDesktop(options); err != nil {
+		log.Fatal(err)
+	}
 }
 
 func captureLocalView(options desktopLaunch, path string, scale float32) error {

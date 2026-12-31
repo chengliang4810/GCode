@@ -21,6 +21,13 @@ func (r *Reply) Start(id string, index int) {
 	*r = Reply{ID: id, Index: index}
 }
 
+// Continue reuses the assistant message for another model round in the same turn.
+// The stream buffers are round-local, while the message blocks remain the turn's
+// single transcript bubble.
+func (r *Reply) Continue() {
+	r.text = [2]streamtext.Buffer{}
+}
+
 func (r *Reply) Current(messages []contracts.Message) *contracts.Message {
 	if r.ID == "" {
 		return nil

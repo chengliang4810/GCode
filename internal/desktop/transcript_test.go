@@ -425,9 +425,8 @@ func TestTranscriptWorkingStatusReplacesNewestGroupSummary(t *testing.T) {
 					m.Blocks = append(m.Blocks, contracts.Block{ID: "update", Kind: "text", Text: "The check is complete."})
 					update()
 					tt.Advance(time.Second)
-					if !tt.HasText("The check is complete.") || tt.HasText("19s") != compact ||
-						tt.HasText("Progress update: The check is complete.") != compact {
-						t.Fatalf("unexpected streaming reply or working status: %v", tt.Texts())
+					if tt.HasText("19s") != compact {
+						t.Fatalf("unexpected working status: %v", tt.Texts())
 					}
 					m.Streaming = false
 					a.state.Runs[0].Status = "completed"

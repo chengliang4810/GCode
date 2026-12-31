@@ -68,6 +68,13 @@ func (e *Host) applyAgentEventLocked(sessionID, runID string, event agent.Event,
 	}
 	messages := e.state.Messages[sessionID]
 	if _, ok := event.(agent.MessageStarted); ok {
+		if message := run.Reply.Current(messages); message != nil && message.TurnID == runID && message.Role == "assistant" {
+			message.Streaming = true
+			run.Reply.Continue()
+			changed := *message
+			e.publishLocked(contracts.Event{Kind: contracts.EventMessageChanged, SessionID: sessionID, RunID: runID, Message: &changed})
+			return nil
+		}
 		message := contracts.Message{ID: contracts.NewID("message"), SessionID: sessionID, TurnID: runID, Role: "assistant", CreatedAt: time.Now(), Streaming: true}
 		message.ModelID = run.Selection.ModelID
 		run.Reply.Start(message.ID, len(messages))

@@ -167,11 +167,11 @@ func (shellTool) Concurrent() bool { return false }
 func (t shellTool) Definition() model.Tool {
 	fields := map[string]any{
 		"command":     map[string]any{"type": "string", "minLength": 1, "description": shellInstructions(t.owner.shell.Name)},
-		"description": map[string]any{"type": "string", "description": "Short task label"},
+		"description": map[string]any{"type": "string", "minLength": 1, "description": "Short task label"},
 		"timeout":     map[string]any{"type": "number", "exclusiveMinimum": 0, "maximum": 600, "description": "Hard limit in seconds. If omitted, foreground jobs move to background after 60s and stop after 90s without output."},
 	}
 	fields["run_in_background"] = map[string]any{"type": "boolean", "description": "Return a task ID immediately."}
-	return toolDefinition("shell", "Run commands in the working directory. Use run_in_background for long, quiet jobs.", fields, "command")
+	return toolDefinition("shell", "Run commands in the working directory. Use run_in_background for long, quiet jobs.", fields, "command", "description")
 }
 
 func (t shellTool) Execute(ctx context.Context, cwd string, raw json.RawMessage) (model.ToolOutput, error) {

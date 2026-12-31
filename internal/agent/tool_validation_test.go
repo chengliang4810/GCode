@@ -22,16 +22,16 @@ func TestToolSchemaRequiresBooleanBackground(t *testing.T) {
 		name, args, wantError string
 		background            bool
 	}{
-		{"boolean", `{"command":"task","run_in_background":true}`, "", true},
-		{"string true", `{"command":"task","run_in_background":"true"}`, "expected boolean", false},
-		{"string false", `{"command":"task","run_in_background":"false"}`, "expected boolean", false},
-		{"omitted", `{"command":"task"}`, "", false},
-		{"bad string", `{"command":"task","run_in_background":"yes"}`, "expected boolean", false},
-		{"null", `{"command":"task","run_in_background":null}`, "expected boolean", false},
-		{"number", `{"command":"task","run_in_background":1}`, "expected boolean", false},
-		{"wrong command", `{"command":5}`, "command argument type is wrong", false},
+		{"boolean", `{"command":"task","description":"Run task","run_in_background":true}`, "", true},
+		{"string true", `{"command":"task","description":"Run task","run_in_background":"true"}`, "expected boolean", false},
+		{"string false", `{"command":"task","description":"Run task","run_in_background":"false"}`, "expected boolean", false},
+		{"omitted", `{"command":"task","description":"Run task"}`, "", false},
+		{"bad string", `{"command":"task","description":"Run task","run_in_background":"yes"}`, "expected boolean", false},
+		{"null", `{"command":"task","description":"Run task","run_in_background":null}`, "expected boolean", false},
+		{"number", `{"command":"task","description":"Run task","run_in_background":1}`, "expected boolean", false},
+		{"wrong command", `{"command":5,"description":"Run task"}`, "command argument type is wrong", false},
 		{"missing", `{}`, "required", false},
-		{"unknown", `{"command":"task","extra":true}`, "additionalProperties", false},
+		{"unknown", `{"command":"task","description":"Run task","extra":true}`, "additionalProperties", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			raw, err := PrepareToolArguments(def, json.RawMessage(test.args))
