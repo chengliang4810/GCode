@@ -11,30 +11,34 @@ import hostkit.Submission
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
-internal class ComputerConnection(val computer: Computer, val host: Client, visible: () -> Boolean) {
+internal data class ComputerWatch(val visible: Boolean, val work: Boolean, val id: String, val attempt: Int, val navigation: Int) {
+    fun accepts(frame: JSONObject): Boolean = visible && !frame.optBoolean("Offline") &&
+        frame.optString("Error").isEmpty() && frame.has("CanControl") && frame.optString("SessionID") == id
+}
+
+internal class ComputerConnection(val computer: Computer, val host: Client, private val visible: () -> Boolean) {
     val tasks = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val screen = ComputerScreen()
     var online by mutableStateOf(false)
+        private set
+    private var confirmed by mutableStateOf<ComputerWatch?>(null)
+    val ready get() = online && confirmed == watch()
 
-    private data class Watch(val visible: Boolean, val work: Boolean, val id: String, val attempt: Int, val navigation: Int)
+    private fun watch() = screen.watch(visible() && MobileNotifications.foreground)
 
     init {
         tasks.launch {
             var reader: Job? = null
-            snapshotFlow {
-                val selected = visible() && MobileNotifications.foreground
-                val work = selected && screen.watchingWork
-                val id = if (selected && !work) screen.sessionID else ""
-                Watch(selected, work, id, screen.attempt, screen.navigation)
-            }.collect { watch ->
+            snapshotFlow { watch() }.collect { watch ->
                 // 新订阅会解除旧 next 的阻塞，不能先等待旧协程结束。
                 reader?.cancel()
+                confirmed = null
                 reader = launch { read(watch) }
             }
         }
     }
 
-    private suspend fun CoroutineScope.read(watch: Watch) {
+    private suspend fun CoroutineScope.read(watch: ComputerWatch) {
         val (visible, work, id) = watch
         screen.error = ""
         try {
@@ -64,6 +68,7 @@ internal class ComputerConnection(val computer: Computer, val host: Client, visi
                 screen.canManageMemory = next.optBoolean("CanManageMemory")
                 if (!screen.canManageMemory) screen.memoryRequested = false
                 if (work) screen.workSnapshot = next else screen.snapshot = next
+                confirmed = watch.takeIf { it.accepts(next) }
             }
         } catch (e: CancellationException) {
             throw e
@@ -107,6 +112,11 @@ internal class ComputerScreen {
     val sessionID get() = (answering ?: workSession ?: selected).orEmpty()
     var navigation by mutableIntStateOf(0)
     var route by mutableStateOf<WorkTarget?>(null)
+
+    fun watch(visible: Boolean): ComputerWatch {
+        val work = visible && watchingWork
+        return ComputerWatch(visible, work, if (visible && !work) sessionID else "", attempt, navigation)
+    }
 
     fun switchTab(next: HostTab) {
         if (next != tab.value) {

@@ -24,7 +24,7 @@ private enum class SettingsPage { Home, Devices, Appearance, Notifications }
 @Composable
 fun SettingsView(
     deviceID: String, computers: List<Computer>, switch: (Computer?) -> Unit,
-    desktop: (() -> Unit)?, forget: () -> Unit, openMemory: (() -> Unit)?
+    desktop: (() -> Unit)?, live: Boolean, forget: () -> Unit, openMemory: (() -> Unit)?
 ) {
     var page by rememberSaveable { mutableStateOf(SettingsPage.Home) }
     BackHandler(page != SettingsPage.Home) { page = SettingsPage.Home }
@@ -44,7 +44,7 @@ fun SettingsView(
                     SettingsPage.Home -> {
                         IosSection {
                             WorkLink("设备管理", "desktopcomputer", "", separator = desktop != null) { page = SettingsPage.Devices }
-                            if (desktop != null) WorkLink("远程桌面", "display", "", separator = false, onClick = desktop)
+                            if (desktop != null) WorkLink("远程桌面", "display", "", separator = false, enabled = live, onClick = desktop)
                         }
                         IosSection("偏好设置") {
                             WorkLink("通知与后台", "bell", "") { page = SettingsPage.Notifications }

@@ -347,7 +347,7 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
     val runID = session?.optString("RunID").orEmpty()
     val resumeID = session?.optString("RetryableRunID").orEmpty()
     val running = session?.optString("Status") == "working"
-    val offline = !connection.online || snapshot.optBoolean("Offline")
+    val live = connection.ready
     val canControl = snapshot.optBoolean("CanControl")
     val draftID = conversation.orEmpty()
     val project by page.project
@@ -395,9 +395,9 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
             else -> tab = HostTab.Chat
         }
     }
-    val browser = key(host, id, canControl) {
+    val browser = key(host, id, canControl, live) {
         val scope = rememberCoroutineScope()
-        if (canControl && session != null && id.isNotBlank() && !watchingWork) remember { RemoteBrowser(host, id, scope) } else null
+        if (live && canControl && session != null && id.isNotBlank() && !watchingWork) remember { RemoteBrowser(host, id, scope) } else null
     }
     val context = LocalContext.current
     val links = remember(context, browser) { WebLinks(context, browser?.let { b -> { url -> b.open(url) } }) }
@@ -428,7 +428,7 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
         verticalArrangement = Arrangement.spacedBy(Theme.Spacing.compact)) {
         if (watchingWork) {
             pages.SaveableStateProvider(if (memoryOpen) "memory" else HostTab.Work.name) {
-                WorkHome(host, workSnapshot, error, session?.optString("Project").orEmpty(),
+                WorkHome(host, workSnapshot, live, error, session?.optString("Project").orEmpty(),
                     route = screen.route, routed = { screen.route = null },
                     memoryOnly = memoryOpen, retry = connection::reconnect, exit = ::closeMemory,
                     openSession = { target ->
@@ -442,7 +442,7 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
             pages.SaveableStateProvider(HostTab.Me.name) {
                 SettingsView(remember(host) { host.deviceID() },
                     menu.computers, { pc -> if (pc == null) menu.add() else menu.select(pc.key) },
-                    if (canControl) ({ desktop.value = menu.active }) else null, { menu.forget(menu.active) },
+                    if (canControl) ({ if (connection.ready) desktop.value = menu.active }) else null, live, { menu.forget(menu.active) },
                     if (canManageMemory) ({ memoryRequested = true }) else null)
             }
             return@Column
@@ -450,21 +450,21 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
         if (tab == HostTab.Files || tab == HostTab.Terminal) {
             pages.SaveableStateProvider(tab.name) {
                 key(session?.optString("Project")) {
-                    Workspace(host, snapshot, session, tab.title, screen) { tab = HostTab.Chat }
+                    Workspace(host, snapshot, session, tab.title, screen, live) { tab = HostTab.Chat }
                 }
             }
             return@Column
         }
         if (history && session != null) {
-            Workspace(host, snapshot, session, "历史", screen) { history = false }
+            Workspace(host, snapshot, session, "历史", screen, live) { history = false }
             return@Column
         }
-        if (error.isNotBlank() && !offline) {
+        if (error.isNotBlank() && live) {
             IosAlert("操作失败", error, listOf(AlertButton("好") { error = "" }), onDismiss = { error = "" })
         }
         if (activeSession == null) {
             pages.SaveableStateProvider("threads") {
-                ThreadList(host, threads, snapshot.rows("Projects"), canControl, !offline, selection, { drafts[it]?.hasDraft == true },
+                ThreadList(host, threads, snapshot.rows("Projects"), canControl, live, selection, { drafts[it]?.hasDraft == true },
                     searching, { searching = false }, { selected = it }, { error = it })
             }
             return@Column
@@ -539,7 +539,7 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
                 items(messages.asReversed(), key = { it.getString("ID") }) { msg ->
                     if (msg.optString("Role") == "queue") {
                         QueueCard(host, id, runID, session?.optString("QueuePauseID").orEmpty(), msg, queue,
-                            canControl && session?.optBoolean("CanSend") == true, !offline) { error = it }
+                            canControl && session?.optBoolean("CanSend") == true, live) { error = it }
                         return@items
                     }
                     val user = msg.optString("Role") == "user"
@@ -561,7 +561,7 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
                     }
                 }
             }
-            if (browser != null && !offline && session?.optString("Status") == "working") {
+                if (browser != null && session?.optString("Status") == "working") {
                 val active = remember(snapshot, id) { browserActivity(messages) }
                 val turn = messages.lastOrNull { it.optString("Role") == "user" }?.optString("ID")
                 var hidden by remember(browser, turn) { mutableStateOf(false) }
@@ -574,7 +574,7 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
         if (targets.isNotEmpty()) {
             LazyRow(Modifier.fillMaxWidth()) {
                 items(targets, key = { it.getString("ID") }) { child ->
-                    TextButton(enabled = !offline && !busy, onClick = { answering = child.getString("ID") }) {
+                    TextButton(enabled = live && !busy, onClick = { answering = child.getString("ID") }) {
                         Text("回答 · " + child.getString("Title"), maxLines = 1)
                     }
                 }
@@ -589,7 +589,7 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
             val questionID = question.getString("id")
             val questionDraft = questionDrafts[id]?.takeIf { it.id == questionID } ?: return@Column
             fun submit(action: () -> Unit) {
-                if (busy || offline || screen.sessionID != id || questionDrafts[id] !== questionDraft ||
+                if (busy || !connection.ready || screen.sessionID != id || questionDrafts[id] !== questionDraft ||
                     screen.snapshot.pendingQuestion(id)?.optString("id") != questionID) return
                 busy = true
                 tasks.launch {
@@ -603,7 +603,7 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
                 }
             }
             key(id, questionID) {
-                QuestionForm(questionDraft, question.optString("stopRunId"), busy || offline,
+                QuestionForm(questionDraft, question.optString("stopRunId"), busy || !live,
                     edit = { index, change -> questionDrafts.edit(id, questionID, index, change) },
                     stop = { target -> submit { host.stop(id, target, questionID) } },
                     answer = { answers: JSONArray -> submit { host.answer(id, questionID, answers.toString()) } })
@@ -648,10 +648,10 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
         val actions = composerActions(running, page.hasInput, pending != null, resumeID)
         var reviewing by remember(page) { mutableStateOf(false) }
         val inputMethod = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-        val ready = !busy && !offline && snapshot.optString("SessionID") == id
+        val ready = !busy && live
         fun perform(action: ComposerAction) {
             val sending = action == ComposerAction.Send || action == ComposerAction.Retry
-            if (!ready || busy || !isCurrentPage() || unconfirmed !== pending) return
+            if (!connection.ready || busy || !isCurrentPage() || unconfirmed !== pending) return
             if (sending && (readingFile || currentIntent() != intent)) return
             if (sending) ripple.fire()
             busy = true

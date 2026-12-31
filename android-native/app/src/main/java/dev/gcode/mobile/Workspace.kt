@@ -28,9 +28,10 @@ internal data class FileDraft(
 
 @Composable
 internal fun ColumnScope.Workspace(host: Client, snapshot: JSONObject, session: JSONObject?, tab: String,
-    screen: ComputerScreen, exit: () -> Unit
+    screen: ComputerScreen, live: Boolean, exit: () -> Unit
 ) {
     val canControl = snapshot.optBoolean("CanControl")
+    val writable = canControl && live
     val draft = screen.fileDraft.takeIf { tab == "文件" && canControl }
 
     var project by rememberSaveable { mutableStateOf(draft?.project ?: session?.optString("Project").orEmpty()) }
@@ -44,6 +45,7 @@ internal fun ColumnScope.Workspace(host: Client, snapshot: JSONObject, session: 
     var pending by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     fun action(work: () -> Unit) {
+        if (!writable || pending) return
         pending = true
         scope.launch {
             try { withContext(Dispatchers.IO) { work() }; error = "" }
@@ -81,7 +83,7 @@ internal fun ColumnScope.Workspace(host: Client, snapshot: JSONObject, session: 
             if(terminal.isEmpty()&&file.isEmpty()&&path.isEmpty()&&session==null&&tab=="终端"){
                 Box(Modifier.widthIn(max=132.dp)){Choice("项目",snapshot.rows("Projects"),project){project=it}}
             }
-            if(tab=="终端"&&terminal.isEmpty())NavCircleButton("plus","新建终端",enabled=!pending){
+            if(tab=="终端"&&terminal.isEmpty())NavCircleButton("plus","新建终端",enabled=writable && !pending){
                 action{host.createTerminal(project,session?.optString("ID").orEmpty())}
             }
         })
@@ -98,8 +100,8 @@ internal fun ColumnScope.Workspace(host: Client, snapshot: JSONObject, session: 
             if (terms.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     ContentUnavailable("暂无终端", "terminal", "使用终端前，请在电脑上授权此设备。") {
-                        UnavailableActionButton("新建终端") {
-                            if (!pending) action { host.createTerminal(project, session?.optString("ID").orEmpty()) }
+                        if (writable) UnavailableActionButton("新建终端") {
+                            action { host.createTerminal(project, session?.optString("ID").orEmpty()) }
                         }
                     }
                 }
@@ -108,17 +110,17 @@ internal fun ColumnScope.Workspace(host: Client, snapshot: JSONObject, session: 
                 itemsIndexed(terms,key={_,item -> item.getString("ID")}) { index, term ->
                     val tid = term.getString("ID")
                     WorkspaceRow(index, terms.size, "terminal", term.optString("Title").ifBlank { tid },
-                        onClick = { terminal = tid }) {
+                        onClick = { if (writable) terminal = tid }) {
                         Box {
                             var menu by remember { mutableStateOf(false) }
-                            IconButton(onClick = { menu = true }) { Sym("ellipsis", tint=Sys.secondaryLabel, contentDescription="终端操作") }
+                            IconButton(enabled = writable && !pending, onClick = { menu = true }) { Sym("ellipsis", tint=Sys.secondaryLabel, contentDescription="终端操作") }
                             IosMenu(menu,{menu=false},listOf(MenuItem("结束终端","trash"){confirm=tid}),alignment=Alignment.TopEnd)
                         }
                     }
                 }
             }
             if(confirm.isNotEmpty()) AlertDialog(onDismissRequest={confirm=""},title={Text("结束宿主上的终端进程？")},
-                confirmButton={ TextButton(onClick={val id=confirm;confirm="";action{host.endTerminal(id)}}){Text("结束")} },
+                confirmButton={ TextButton(enabled = writable && !pending, onClick={val id=confirm;confirm="";action{host.endTerminal(id)}}){Text("结束")} },
                 dismissButton={ TextButton(onClick={confirm=""}){Text("取消")} })
         }
         project.isEmpty() -> {
@@ -174,45 +176,59 @@ internal fun ColumnScope.Workspace(host: Client, snapshot: JSONObject, session: 
             var problem by remember{mutableStateOf("")}
             var saving by remember{mutableStateOf(false)}
             fun mutate(work:()->Unit){
+                if (!writable || saving) return
                 saving=true
                 scope.launch{
                     try{
                         withContext(Dispatchers.IO){work()}
                         if (operation == "编辑") content = name else revision++
                         endEditing()
-                    }catch(e:Exception){problem=e.message.orEmpty()}
+                    }catch(e:CancellationException){throw e}
+                    catch(e:Exception){problem=e.message.orEmpty().ifBlank { "电脑未能完成操作，请重试。" }}
                     finally{saving=false}
                 }
             }
-            if(canControl && operation.isNotEmpty()){
-                val editing=operation=="编辑"
-                val deleting=operation=="删除"
-                AlertDialog(onDismissRequest={if(!saving)endEditing()},title={Text(if(deleting)"永久删除 $name？" else operation)},
-                    text={ Column {
-                        if(!deleting) OutlinedTextField(name,{ name=it; if (editing) screen.fileDraft?.text = it },enabled=!saving,singleLine=!editing,
-                            minLines=if(editing)8 else 1,maxLines=if(editing)15 else 1,
-                            textStyle=if(editing)IosFont.code else IosFont.body,modifier=Modifier.fillMaxWidth())
-                        if(problem.isNotEmpty()) Text(problem,color=MaterialTheme.colorScheme.error)
-                    } },
-                    confirmButton={
-                        if (deleting) {
-                            TextButton(enabled = !saving, onClick = {
+            if (canControl && operation.isNotEmpty()) {
+                if (operation == "删除") {
+                    AlertDialog(
+                        onDismissRequest = { if (!saving) endEditing() },
+                        title = { Text("永久删除 $name？") },
+                        confirmButton = {
+                            TextButton(enabled = writable && !saving, onClick = {
                                 val ref = entryID
                                 mutate { host.deleteFile(ref) }
-                            }) { Text("删除", color = MaterialTheme.colorScheme.error) }
-                        } else TextButton(enabled=!saving&&(editing||name.isNotBlank()),onClick={
-                        val value=name
-                        val ref=entryID
-                        val old=screen.fileDraft?.original ?: content.orEmpty()
-                        val binding=document
-                        val mode=operation
-                        mutate{when(mode){
-                            "编辑"->host.saveFile(ref,binding,old,value)
-                            "重命名"->host.renameFile(ref,value)
-                            "新建文件","新建目录"->host.createFile(pid,dir,value,mode=="新建目录")
-                        }}
-                    }){Text("保存")}},
-                    dismissButton={TextButton(enabled=!saving,onClick={endEditing()}){Text("取消")}})
+                            }) { Text("删除") }
+                        },
+                        dismissButton = {
+                            TextButton(enabled = !saving, onClick = ::endEditing) { Text("取消") }
+                        },
+                    )
+                } else {
+                    val editing = operation == "编辑"
+                    EditorSheet(if (editing) file.substringAfterLast('/') else operation,
+                        saving, live, editing || name.isNotBlank(), ::endEditing, save = {
+                            val value = name
+                            val ref = entryID
+                            val old = screen.fileDraft?.original ?: content.orEmpty()
+                            val binding = document
+                            val mode = operation
+                            mutate {
+                                when (mode) {
+                                    "编辑" -> host.saveFile(ref, binding, old, value)
+                                    "重命名" -> host.renameFile(ref, value)
+                                    "新建文件", "新建目录" -> host.createFile(pid, dir, value, mode == "新建目录")
+                                }
+                            }
+                        }, submit = "保存") {
+                        if (editing) WorkCodeField(name) {
+                            name = it
+                            screen.fileDraft?.text = it
+                        } else WorkField("名称", name) { name = it }
+                    }
+                }
+                if (problem.isNotBlank()) {
+                    IosAlert("操作失败", problem, listOf(AlertButton("好")), onDismiss = { problem = "" })
+                }
             }
             listing?.let { data ->
                 val entries=data.rows("files")
@@ -223,7 +239,7 @@ internal fun ColumnScope.Workspace(host: Client, snapshot: JSONObject, session: 
                         NavCircleButton("arrow.clockwise", "刷新") { revision++ }
                     } else Box {
                         var show by remember { mutableStateOf(false) }
-                        NavCircleButton("ellipsis.circle", "目录操作") { show=true }
+                        NavCircleButton("ellipsis.circle", "目录操作", enabled = writable) { show=true }
                         IosMenu(show,{show=false},listOf(
                             MenuItem("新建文件","doc"){problem="";name="";operation="新建文件"},
                             MenuItem("新建目录","folder.badge.plus"){problem="";name="";operation="新建目录"},
@@ -243,7 +259,7 @@ internal fun ColumnScope.Workspace(host: Client, snapshot: JSONObject, session: 
                         }) {
                             if(canControl && ref.isNotEmpty()) Box {
                                 var menu by remember{mutableStateOf(false)}
-                                IconButton(onClick={menu=true}){Sym("ellipsis",tint=Sys.secondaryLabel,contentDescription="文件操作")}
+                                IconButton(enabled = writable, onClick={menu=true}){Sym("ellipsis",tint=Sys.secondaryLabel,contentDescription="文件操作")}
                                 IosMenu(menu,{menu=false},listOf("重命名","删除").map { label ->
                                     MenuItem(label,if(label=="重命名")"pencil" else "trash"){
                                         problem="";entryID=ref;name=entry.getString("name");operation=label
@@ -260,7 +276,7 @@ internal fun ColumnScope.Workspace(host: Client, snapshot: JSONObject, session: 
                 var preview by remember(target) { mutableStateOf(false) }
                 Row {
                     if (html) TextButton(onClick = { preview = !preview }) { Text(if (preview) "查看源码" else "静态预览") }
-                    if (canControl && fileID.isNotEmpty()) TextButton(enabled = !saving, onClick = {
+                    if (canControl && fileID.isNotEmpty()) TextButton(enabled = writable && !saving, onClick = {
                         val ref = fileID
                         saving = true
                         editorScope.launch {

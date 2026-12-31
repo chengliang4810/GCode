@@ -8,6 +8,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -16,14 +20,14 @@ internal fun LazyItemScope.workRowMotion() =
 
 @Composable
 internal fun WorkLink(
-    title: String, symbol: String, detail: String, separator: Boolean = true,
+    title: String, symbol: String, detail: String, separator: Boolean = true, enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    IosRow(onClick = onClick, separator = separator) {
-        Sym(symbol, SettingsGrid.iconWidth, Theme.accent)
+    IosRow(onClick = onClick.takeIf { enabled }, separator = separator) {
+        Sym(symbol, SettingsGrid.iconWidth, if (enabled) Theme.accent else Sys.secondaryLabel)
         Column(Modifier.weight(1f).padding(horizontal = SettingsGrid.rowGapX),
             verticalArrangement = Arrangement.spacedBy(SettingsGrid.subtitleGapY)) {
-            T(title, IosFont.body.medium, maxLines = 2)
+            T(title, IosFont.body.medium, if (enabled) Sys.label else Sys.secondaryLabel, maxLines = 2)
             if (detail.isNotBlank()) T(detail, IosFont.footnote, Sys.secondaryLabel, maxLines = 3)
         }
         Disclosure()
@@ -49,21 +53,42 @@ internal fun EditorSheet(
         state = rememberSheetState(mayClose = { !busy }),
         background = Theme.Surface.grouped,
     ) {
-        NavBar(title = { NavTitle(title) }, inSheet = true, leading = {
-            NavTextButton("取消", enabled = !busy, onClick = cancel)
-        }, trailing = {
-            if (busy) Spinner()
-            else NavTextButton(submit, prominent = true, enabled = valid && ready, onClick = save)
-        })
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).iosBottomSafeArea().imePadding()
-            .padding(horizontal = SettingsGrid.pagePadX, vertical = SettingsGrid.rowPadY),
-            verticalArrangement = Arrangement.spacedBy(SettingsGrid.rowGapX)) {
-            if (!ready && !busy) T("连接中断，恢复连接后可提交。", IosFont.footnote, Theme.Status.failed)
-            CompositionLocalProvider(LocalFormSaving provides busy) {
-                content()
+        val window = LocalWindowInfo.current.containerSize
+        val keyboard = WindowInsets.ime
+        val inline = with(LocalDensity.current) {
+            window.width.toDp() >= 480.dp && (window.height - keyboard.getBottom(this)).toDp() < 200.dp
+        }
+        val cancelButton = @Composable { NavTextButton("取消", enabled = !busy, onClick = cancel) }
+        val saveButton = @Composable {
+            when {
+                busy -> Spinner()
+                inline && !ready -> Sym("wifi.exclamationmark", 18.dp, Theme.Status.failed, contentDescription = "连接中断，恢复连接后可提交")
+                else -> NavTextButton(submit, prominent = true, enabled = valid && ready, onClick = save)
             }
         }
+        if (!inline) NavBar(title = {
+            if (!ready && !busy) Sym("wifi.exclamationmark", 18.dp, Theme.Status.failed, contentDescription = "连接中断，恢复连接后可提交")
+            else NavTitle(title)
+        }, inSheet = true, leading = { cancelButton() }, trailing = { saveButton() })
+        Row(Modifier.fillMaxWidth().padding(horizontal = if (inline) SettingsGrid.pagePadX else 0.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (inline) cancelButton()
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).iosBottomSafeArea().imePadding()
+                .padding(horizontal = SettingsGrid.pagePadX, vertical = if (inline) 0.dp else SettingsGrid.rowPadY),
+                verticalArrangement = Arrangement.spacedBy(SettingsGrid.rowGapX)) {
+                CompositionLocalProvider(LocalFormSaving provides busy) { content() }
+            }
+            if (inline) saveButton()
+        }
     }
+}
+
+@Composable
+internal fun WorkCodeField(text: String, change: (String) -> Unit) {
+    OutlinedTextField(
+        text, change, Modifier.fillMaxWidth().semantics { contentDescription = "文件内容" }, enabled = !LocalFormSaving.current,
+        textStyle = IosFont.code, minLines = 6, maxLines = 15,
+    )
 }
 
 @Composable

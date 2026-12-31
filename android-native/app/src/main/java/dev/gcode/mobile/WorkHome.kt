@@ -71,12 +71,12 @@ internal data class WorkTarget(val boardID: String, val cardID: String, val oper
 
 @Composable
 internal fun ColumnScope.WorkHome(
-    host: Client, snapshot: JSONObject?, error: String, selectedProject: String,
+    host: Client, snapshot: JSONObject?, live: Boolean, error: String, selectedProject: String,
     route: WorkTarget?, routed: () -> Unit, memoryOnly: Boolean, retry: () -> Unit, exit: () -> Unit, openSession: (String) -> Unit,
 ) {
     val data = remember(snapshot, selectedProject) { snapshot?.let { WorkData(it, selectedProject) } }
     val offline = error.isNotEmpty() || data?.offline == true
-    val current = rememberUpdatedState(data.takeIf { error.isEmpty() })
+    val current = rememberUpdatedState(data.takeIf { live && error.isEmpty() })
     val tasks = rememberCoroutineScope()
     val actions = remember(host) { WorkActions(host, tasks, current, openSession) }
     val pages = rememberSaveableStateHolder()
@@ -86,8 +86,8 @@ internal fun ColumnScope.WorkHome(
         area = value
         mobilePrefs.edit().putString(areaKey, value.name).apply()
     }
-    val destination = if (route != null && data != null && !memoryOnly && !offline) route.area(data) else null
-    if (route != null && data != null && !memoryOnly && !offline && destination != area) {
+    val destination = if (route != null && data != null && !memoryOnly && live) route.area(data) else null
+    if (route != null && data != null && !memoryOnly && live && destination != area) {
         LaunchedEffect(route, destination) {
             if (destination != null) select(destination) else {
                 actions.failure = "通知对应的任务已不存在或不可访问。"
@@ -96,7 +96,7 @@ internal fun ColumnScope.WorkHome(
         }
     }
     val memory = data?.memory
-    if (memoryOnly && data != null && memory == null) LaunchedEffect(Unit) { exit() }
+    if (memoryOnly && live && data != null && memory == null) LaunchedEffect(Unit) { exit() }
 
     if (offline) {
         IosRow(onClick = retry, separator = false) {

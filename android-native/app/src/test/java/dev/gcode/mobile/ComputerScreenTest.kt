@@ -1,8 +1,32 @@
 package dev.gcode.mobile
 
 import org.junit.Test
+import org.json.JSONObject
 
 class ComputerScreenTest {
+    @Test fun onlyAFreshFullFrameMatchesTheCurrentSubscription() {
+        val screen = ComputerScreen()
+        screen.selected = "one"
+        val chat = screen.watch(true)
+        val next = JSONObject().put("SessionID", "one").put("CanControl", true)
+        check(chat.accepts(next))
+        check(!screen.watch(false).accepts(next))
+        check(!chat.accepts(next.put("Offline", true)))
+        check(!chat.accepts(next.put("Offline", false).put("Error", "断开")))
+        check(!chat.accepts(next.put("Error", "").put("SessionID", "two")))
+        screen.attempt++
+        check(screen.watch(true) != chat)
+        val refreshed = screen.watch(true)
+        screen.navigation++
+        check(screen.watch(true) != refreshed)
+        screen.selected = null
+        val list = screen.watch(true)
+        check(!list.accepts(JSONObject().put("Offline", false)))
+        check(list.accepts(next.put("SessionID", "").put("CanControl", false)))
+        screen.switchTab(HostTab.Work)
+        check(screen.watch(true) != list)
+    }
+
     @Test fun sameSessionOnDifferentComputersKeepsIndependentDrafts() {
         val first = ComputerScreen()
         val second = ComputerScreen()
