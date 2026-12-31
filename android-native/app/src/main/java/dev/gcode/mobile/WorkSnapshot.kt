@@ -63,7 +63,9 @@ internal class WorkData(private val snapshot: JSONObject, selectedProject: Strin
     val boards = snapshot.rows("Boards")
     val squads = snapshot.optJSONObject("Legion")?.rows("squads").orEmpty()
     val operations = snapshot.optJSONObject("Legion")?.rows("operations").orEmpty().asReversed()
-    val memory = snapshot.optJSONObject("Memory")?.takeUnless { it.optBoolean("restricted") }
+    val memory = snapshot.optJSONObject("Memory")?.takeIf {
+        snapshot.optBoolean("CanManageMemory") && !it.optBoolean("restricted")
+    }
     val projects = snapshot.rows("Projects").associate { it.getString("ID") to it.getString("Title") }
     fun catalog(project: String) = snapshot.catalog(project)
     fun boardCatalog(board: String): ModelCatalog {

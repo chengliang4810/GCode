@@ -2,6 +2,18 @@ import Foundation
 import XCTest
 
 final class WorkContractsTests: XCTestCase {
+    func testTabSubscriptionsAndPermissions() throws {
+        let raw = #"{"SessionID":"","Offline":false,"Error":"","WorkPending":true,"CanManageMemory":false}"#
+        let frame = try JSONDecoder().decode(Frame.self, from: Data(raw.utf8))
+        XCTAssertEqual(frame.WorkPending, true)
+        XCTAssertEqual(frame.CanManageMemory, false)
+        let path: [WorkRoute] = [.board("b"), .card("b", "c"), .conversation("worker")]
+        XCTAssertEqual(MobileTab.work.subscription(chat: "main", path: path, memory: false), .session("worker"))
+        XCTAssertEqual(MobileTab.chats.subscription(chat: "main", path: path, memory: true), .session("main"))
+        XCTAssertEqual(MobileTab.profile.subscription(chat: "main", path: path, memory: true), .memory)
+        XCTAssertEqual(MobileTab.work.subscription(chat: "main", path: Array(path.dropLast()), memory: true), .work)
+    }
+
     func testQuestionStopUsesOnlyTheSelectedPrompt() throws {
         let raw = #"""
         {"SessionID":"a","Offline":false,"Error":"","Question":{"id":"q","stopRunId":"first","pages":[]}}
@@ -144,7 +156,7 @@ final class WorkContractsTests: XCTestCase {
         XCTAssertNil(normal.visibleMemory)
         XCTAssertNil(work.visibleMemory)
         XCTAssertNil(work.Legion?.operations)
-        var path = [WorkRoute.boards, .board("b"), .card("b", "c")]
+        var path = [WorkRoute.board("b"), .card("b", "c")]
         XCTAssertNil(path.last?.sessionID)
         path.append(.conversation("agent"))
         XCTAssertEqual(path.last?.sessionID, "agent")

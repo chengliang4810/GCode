@@ -53,6 +53,7 @@ func (a *App) transcriptProjectionFor(cache *transcriptCache, sessionID string) 
 	return ui.NewMemoFunc(func() conversationProjection {
 		a.transcriptUpdates().Get()
 		compact := a.state.Settings.General.CompactMode
+		cache.setThinkingDisplay(a.state.Settings.Appearance.ThinkingDisplay)
 		messages := cache.entriesFor(a.state.Revision, sessionID, a.projectedMessages(sessionID), compact)
 		rows := cache.conversationFor(messages, compact)
 		if session, working := a.workingSession(sessionID); working {
@@ -81,6 +82,25 @@ func streamingAgentText(message contracts.Message) bool {
 
 func transcriptRows(message contracts.Message, compact bool) []transcriptRow {
 	return transcript.LayoutRows(message, compact)
+}
+
+func (cache *transcriptCache) setThinkingDisplay(mode string) {
+	hide := mode != "auto" && mode != "collapsed"
+	if cache.hideThinking != hide {
+		cache.hideThinking = hide
+		cache.rows, cache.rowKeys, cache.flat = nil, nil, nil
+		cache.rowVictim = 0
+		cache.tail = transcriptProjection{}
+	}
+}
+
+func reasoningBlock(block contracts.Block) bool { return block.Kind == "reasoning" }
+
+func (cache *transcriptCache) layoutRows(entry contracts.Message, compact bool) []transcriptRow {
+	if cache.hideThinking && slices.ContainsFunc(entry.Blocks, reasoningBlock) {
+		entry.Blocks = slices.DeleteFunc(slices.Clone(entry.Blocks), reasoningBlock)
+	}
+	return transcriptRows(entry, compact)
 }
 
 // hideEarlierRunErrors operates on the joined presentation entries so an
@@ -119,12 +139,13 @@ func resolvedActivity(blocks []contracts.Block) []contracts.Block {
 // transcriptCache projects immutable message snapshots. A tail update that
 // leaves the last entry's row structure intact can update it in place.
 type transcriptCache struct {
-	revision uint64
-	session  string
-	prefix   string
-	compact  bool
-	source   []contracts.Message
-	entries  []contracts.Message
+	revision     uint64
+	session      string
+	prefix       string
+	compact      bool
+	hideThinking bool
+	source       []contracts.Message
+	entries      []contracts.Message
 	// Only the newest model round's trailing text can still receive deltas.
 	// Streaming on the joined entry instead describes the entire active turn.
 	streamingText  string
@@ -329,7 +350,7 @@ func (cache *transcriptCache) updateTail(revision uint64, before, after []contra
 		return // Starting or settling can change the position of the activity row.
 	}
 	entry.ID = tailID
-	rows := transcriptRows(entry, cache.compact)
+	rows := cache.layoutRows(entry, cache.compact)
 	if cache.tail.id != tailID || len(rows) != len(cache.tail.rows) {
 		return
 	}
@@ -371,7 +392,7 @@ func (cache *transcriptCache) rowsFor(entry contracts.Message, compact bool) []t
 		if cache.tail.id == entry.ID && cache.tail.stamp == stamp {
 			return cache.tail.rows
 		}
-		rows := transcriptRows(entry, compact)
+		rows := cache.layoutRows(entry, compact)
 		cache.tail = transcriptProjection{id: entry.ID, stamp: stamp, rows: rows}
 		return rows
 	}
@@ -381,7 +402,7 @@ func (cache *transcriptCache) rowsFor(entry contracts.Message, compact bool) []t
 	if cached, ok := cache.rows[entry.ID]; ok && cached.stamp == stamp {
 		return cached.rows
 	}
-	rows := transcriptRows(entry, compact)
+	rows := cache.layoutRows(entry, compact)
 	if _, known := cache.rows[entry.ID]; !known {
 		if len(cache.rowKeys) < transcriptCacheLimit {
 			cache.rowKeys = append(cache.rowKeys, entry.ID)
@@ -431,6 +452,9 @@ func conversationRows(entries []contracts.Message, compact bool, rowsOf func(con
 		}
 		blocks := rowsOf(entry)
 		if len(blocks) == 0 {
+			if len(entry.Blocks) > 0 && !slices.ContainsFunc(entry.Blocks, func(b contracts.Block) bool { return b.Kind != "reasoning" }) {
+				continue
+			}
 			if entry.Streaming && index == len(entries)-1 && index > 0 && entries[index-1].Role == "user" {
 				continue
 			}

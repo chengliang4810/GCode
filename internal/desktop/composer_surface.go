@@ -357,14 +357,21 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			controls := ui.Row().Key("controls").Style(s.Position(s.Absolute),
 				s.Right(func() float32 { return metrics.Get().inset + 28 + 8 }),
 				s.Bottom(func() float32 { return metrics.Get().actionBottom }),
-				s.Height(controlHeight), s.MinWidth(0), s.MaxWidth(func() float32 { return metrics.Get().width * .45 }), s.Gap(4), s.Align(s.Center))
+				s.Width(func() float32 { return min(composerControlRailWidth(), metrics.Get().width*.45) }),
+				s.Height(controlHeight), s.MinWidth(0), s.Gap(4), s.Align(s.Center), s.Justify(s.End))
 			ui.Watch(controls.Size().Get, func(sz, _ ui.Size) { controlSize.Set(sz) })
 			controls.Children(func() {
 				if !p.editing {
-
-					p.controls.modelTrigger()
-					p.controls.reasoningTrigger()
-					a.dictationButton(p, prompt)
+					tokens := design.ComposerTrigger()
+					ui.Box().Style(s.Width(tokens.ModelSlotWidth), s.MinWidth(0), s.Shrink(1)).Children(func() {
+						p.controls.modelTrigger().Style(s.Width(s.Fill), s.MaxWidth(s.Fill))
+					})
+					ui.Box().Style(s.Width(tokens.ReasoningSlotWidth), s.MinWidth(0), s.Shrink(1)).Children(func() {
+						p.controls.reasoningTrigger()
+					})
+					ui.Box().Style(s.Width(tokens.DictationSlotWidth), s.MinWidth(0), s.Shrink(1)).Children(func() {
+						a.dictationButton(p, prompt)
+					})
 				}
 			})
 			type actionState struct {

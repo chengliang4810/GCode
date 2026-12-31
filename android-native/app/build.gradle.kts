@@ -1,3 +1,4 @@
+import groovy.json.JsonSlurper
 import java.net.URI
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -78,6 +79,9 @@ androidComponents.onVariants { variant ->
     variant.sources.assets?.addGeneratedSourceDirectory(assets, VoiceAssets::outputDirectory)
 }
 
+val product = JsonSlurper().parse(rootProject.file("../mygo.json")) as Map<*, *>
+val repository = (product["updates"] as Map<*, *>)["github"]
+
 android {
     androidResources.noCompress += "onnx"
     namespace = "dev.gcode.mobile"
@@ -87,10 +91,11 @@ android {
         minSdk = 28
         ndk { abiFilters += "arm64-v8a" }
         targetSdk = 36
-        versionName = providers.gradleProperty("versionName").getOrElse("0.1.0")
-        versionCode = providers.gradleProperty("versionCode").getOrElse("1").toInt()
+        versionName = providers.gradleProperty("versionName").getOrElse(product["version"].toString())
+        buildConfigField("String", "REPOSITORY", "\"$repository\"")
+        versionCode = providers.gradleProperty("versionCode").getOrElse("2").toInt()
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

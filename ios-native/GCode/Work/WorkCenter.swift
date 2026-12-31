@@ -21,28 +21,22 @@ enum WorkEdit {
 struct WorkCenter: View {
     @ObservedObject var host: Connection
     let client: HostkitClient
-    @Environment(\.dismiss) private var dismiss
-    @State private var path: [WorkRoute] = []
-
-    private var session: String? { path.last?.sessionID }
-    private var offline: Bool { (session == nil ? host.workFrame : host.frame)?.Offline == true }
+    @Binding var path: [WorkRoute]
+    @AppStorage("work.segment") private var legion = false
 
     var body: some View {
         NavigationStack(path: $path) {
             Group {
                 if let frame = host.workFrame {
-                    List {
-                        NavigationLink(value: WorkRoute.boards) {
-                            Label("看板", systemImage: "rectangle.split.3x1")
-                        }
-                        NavigationLink(value: WorkRoute.legion) {
-                            Label("军团", systemImage: "person.3")
-                        }
-                        if frame.visibleMemory != nil {
-                            NavigationLink(value: WorkRoute.memory) {
-                                Label("记忆", systemImage: "brain")
-                            }
-                        }
+                    ZStack {
+                        BoardsPage(frame: frame, active: !legion)
+                            .opacity(legion ? 0 : 1)
+                            .allowsHitTesting(!legion)
+                            .accessibilityHidden(legion)
+                        LegionPage(frame: frame, active: legion)
+                            .opacity(legion ? 1 : 0)
+                            .allowsHitTesting(legion)
+                            .accessibilityHidden(!legion)
                     }
                 } else if host.problem.isEmpty {
                     ProgressView("正在加载工作台…")
@@ -51,8 +45,14 @@ struct WorkCenter: View {
                 }
             }
             .navigationTitle("工作台")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } }
+                ToolbarItem(placement: .principal) {
+                    Picker("工作台", selection: $legion) {
+                        Text("看板").tag(false)
+                        Text("军团").tag(true)
+                    }.pickerStyle(.segmented)
+                }
             }
             .navigationDestination(for: WorkRoute.self) { route in
                 WorkPage(route: route, client: client)
@@ -60,29 +60,6 @@ struct WorkCenter: View {
         }
         .environmentObject(host)
         .browserLinks(client)
-        .safeAreaInset(edge: .top) {
-            if !host.problem.isEmpty || offline {
-                Button(host.problem.isEmpty ? "连接中断 · 重试" : host.problem + " · 重试") {
-                    client.wake()
-                    subscribe()
-                }
-            }
-        }
-        .onChange(of: session) { _, _ in
-            if host.workFrame != nil { subscribe() }
-        }
-        .onChange(of: host.workFrame?.Memory?.restricted) { _, restricted in
-            if restricted == true, path.last == .memory { path.removeLast() }
-        }
-    }
-
-    private func subscribe() {
-        if let session {
-            host.workFrame?.Memory = nil
-            host.watch(session)
-        } else {
-            host.watchWork()
-        }
     }
 }
 
@@ -96,8 +73,6 @@ private struct WorkPage: View {
         Group {
             if let frame = host.workFrame {
                 switch route {
-                case .boards:
-                    BoardsPage(frame: frame)
                 case .board(let id):
                     if let board = frame.board(id) {
                         BoardPage(board: board, frame: frame)
@@ -106,8 +81,6 @@ private struct WorkPage: View {
                     if let board = frame.board(boardId), let card = board.cards?.first(where: { $0.id == cardId }) {
                         CardPage(board: board, card: card, frame: frame)
                     } else { missing }
-                case .legion:
-                    LegionPage(frame: frame)
                 case .squad(let id):
                     if let squad = frame.Legion?.squads?.first(where: { $0.id == id }) {
                         SquadPage(squad: squad, frame: frame)
@@ -116,12 +89,6 @@ private struct WorkPage: View {
                     if let operation = frame.Legion?.operations?.first(where: { $0.id == id }) {
                         OperationPage(operation: operation, frame: frame)
                     } else { missing }
-                case .memory:
-                    if let memory = frame.visibleMemory {
-                        MemoriesPage(memory: memory, frame: frame)
-                    } else if frame.Memory == nil {
-                        ProgressView("正在加载记忆…")
-                    }
                 case .conversation(let id):
                     conversation(id)
                 }

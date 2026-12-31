@@ -13,7 +13,7 @@ import org.json.JSONObject
 private val boardLanes = linkedMapOf("todo" to "待办", "doing" to "进行中", "review" to "待验收", "done" to "完成")
 
 @Composable
-internal fun ColumnScope.BoardsPage(data: WorkData, actions: WorkActions, back: () -> Unit) {
+internal fun ColumnScope.BoardsPage(data: WorkData, actions: WorkActions, picker: @Composable () -> Unit) {
     var selected by rememberSaveable { mutableStateOf("") }
     var creating by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
@@ -23,9 +23,9 @@ internal fun ColumnScope.BoardsPage(data: WorkData, actions: WorkActions, back: 
         return
     }
     val canCreate = data.projects.isNotEmpty() && actions.ready
-    WorkHeader("看板", back) {
+    NavBar(title = picker, principal = true, trailing = {
         NavCircleButton("plus", "新建看板", enabled = canCreate) { creating = true }
-    }
+    })
     LazyColumn(Modifier.weight(1f), state = list) {
         if (data.boards.isEmpty()) item {
             ContentUnavailable("暂无看板", "checklist",

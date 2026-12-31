@@ -153,7 +153,7 @@ private fun GCode(link: String) {
     val currentTab = remember(client) { mutableStateOf(if (desktop.value == Computers.active) HostTab.Me else HostTab.Chat) }
     val grouped = currentTab.value == HostTab.Me
     Surface(color = if (grouped) Theme.Surface.grouped else MaterialTheme.colorScheme.background) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal=if (grouped) 0.dp else 14.dp),
+        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = if (client == null) 14.dp else 0.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val host = client
             if (host == null) {
@@ -301,10 +301,14 @@ private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<Hos
     computers:List<Computer>,switch:(Computer?)->Unit, forget: () -> Unit) {
     var selected by remember { mutableStateOf<String?>(null) }
     var snapshot by remember { mutableStateOf(JSONObject()) }
-    var work by remember { mutableStateOf(false) }
+    var tab by currentTab
+    var memoryRequested by remember { mutableStateOf(false) }
+    val memoryOpen = tab == HostTab.Me && memoryRequested
+    var workPending by remember { mutableStateOf(false) }
+    var canManageMemory by remember { mutableStateOf(false) }
     var workSession by remember { mutableStateOf<String?>(null) }
     var answering by remember { mutableStateOf<String?>(null) }
-    val watchingWork = work && workSession == null
+    val watchingWork = tab.watchesWork(memoryOpen, workSession)
     var workSnapshot by remember(watchingWork) { mutableStateOf<JSONObject?>(null) }
     var error by remember { mutableStateOf("") }
     var attempt by remember { mutableIntStateOf(0) }
@@ -340,6 +344,9 @@ private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<Hos
                 break
             }
             if (next.optString("Error").isNotEmpty()) { error = next.getString("Error"); break }
+            workPending = next.optBoolean("WorkPending")
+            canManageMemory = next.optBoolean("CanManageMemory")
+            if (!canManageMemory) memoryRequested = false
             if (watchingWork) workSnapshot = next else snapshot = next
         }
     }
@@ -361,15 +368,12 @@ private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<Hos
     val selectedModel = retry?.modelID ?: if (draftID.isEmpty()) catalog.selection(model) else ""
     val resolver = LocalContext.current.contentResolver
     val list = key(id) { rememberLazyListState() }
-    var tab by currentTab
     var searching by remember { mutableStateOf(false) }
     var history by remember(id) { mutableStateOf(false) }
     val pages = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-    fun exitWork() {
-        pages.removeState("work")
-        answering = null
-        workSession = null
-        work = false
+    fun closeMemory() {
+        pages.removeState("memory")
+        memoryRequested = false
     }
     fun closeSession() {
         when {
@@ -383,7 +387,11 @@ private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<Hos
         return
     }
     BackHandler(tab != HostTab.Chat || selected != null) {
-        if (workSession != null || tab == HostTab.Chat) closeSession() else tab = HostTab.Chat
+        when {
+            workSession != null || tab == HostTab.Chat -> closeSession()
+            memoryOpen -> closeMemory()
+            else -> tab = HostTab.Chat
+        }
     }
     val browser = key(host, id) {
         val scope = rememberCoroutineScope()
@@ -394,20 +402,23 @@ private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<Hos
     CompositionLocalProvider(LocalBrowser provides browser, androidx.compose.ui.platform.LocalUriHandler provides links) {
     browser?.let { BrowserCover(it) }
     links.Menu()
-    Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = if (tab == HostTab.Me || watchingWork) 0.dp else 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (watchingWork) {
+            pages.SaveableStateProvider(if (memoryOpen) "memory" else HostTab.Work.name) {
+                WorkHome(host, workSnapshot, error, session?.optString("Project").orEmpty(),
+                    memoryOnly = memoryOpen, retry = { host.wake(); attempt++ }, exit = ::closeMemory,
+                    openSession = { target ->
+                        history = false
+                        workSession = target
+                    })
+            }
+            return@Column
+        }
         if (tab == HostTab.Me && workSession == null) {
-            if (work) {
-                pages.SaveableStateProvider("work") {
-                    WorkHome(host, workSnapshot, error, session?.optString("Project").orEmpty(),
-                        retry = { host.wake(); attempt++ }, exit = ::exitWork,
-                        openSession = { target ->
-                            history = false
-                            workSession = target
-                        })
-                }
-            } else {
+            pages.SaveableStateProvider(HostTab.Me.name) {
                 SettingsView(offline, remember(host) { host.deviceID() },
-                    computers, switch, { desktop.value = Computers.active }, forget, { work = true })
+                    computers, switch, { desktop.value = Computers.active }, forget,
+                    if (canManageMemory) ({ memoryRequested = true }) else null)
             }
             return@Column
         }
@@ -636,9 +647,9 @@ private fun ColumnScope.Conversations(host: Client, currentTab: MutableState<Hos
             }
         }
     }
-    if (tab != HostTab.Chat || selected != "") HostTabBar(tab) { next ->
+    if (tab != HostTab.Chat || selected != "") HostTabBar(tab, workPending) { next ->
         answering = null
-        if (work) exitWork()
+        workSession = null
         if (next != tab) {
             history = false
             tab = next

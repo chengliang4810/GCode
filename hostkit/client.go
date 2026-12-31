@@ -158,6 +158,9 @@ type view struct {
 	Legion        *contracts.LegionState `json:",omitempty"`
 	Memory        *contracts.MemoryState `json:",omitempty"`
 
+	WorkPending     bool
+	CanManageMemory bool
+
 	SessionID string
 	Sessions  []sessionRow
 	Projects  []projectRow
@@ -168,10 +171,29 @@ type view struct {
 	Error     string
 }
 
+func workPending(boards []contracts.Board, operations []contracts.LegionOperation) bool {
+	for i := range operations {
+		switch operations[i].Stage {
+		case contracts.LegionAwaitingPlan, contracts.LegionChangesRequested, contracts.LegionAwaitingAcceptance, contracts.LegionFailed:
+			return true
+		}
+	}
+	for _, board := range boards {
+		for i := range board.Cards {
+			if board.Cards[i].Column == contracts.BoardReview {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func project(s contracts.Snapshot, id string, scope hostauth.Scope, offline, work bool) string {
 	control := hostauth.Allows(scope, hostauth.Control)
 	var stopRunID string
 	v := view{SessionID: id, Offline: offline, Sessions: []sessionRow{}, Projects: []projectRow{}, Messages: []item{}}
+	v.WorkPending = workPending(s.Boards, s.Legion.Operations)
+	v.CanManageMemory = hostauth.Allows(scope, hostauth.Admin) && !s.Memory.Restricted
 	v.Catalog = projectCatalog(s.ChoicesFor(""), s.Settings.ModelPicker)
 	if work {
 		v.Boards, v.Legion, v.Memory = &s.Boards, &s.Legion, &s.Memory

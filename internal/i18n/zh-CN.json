@@ -173,7 +173,7 @@
   "Redacts credentials. Request and response content may include private code.": "已对凭据脱敏。请求和响应中仍可能包含私有代码。",
   "Export the system summary and recent requests, newest first, up to 24 MiB.": "导出系统摘要和最近的模型请求，优先包含较新的记录，最多 24 MiB。",
   "Continue execution": "继续执行",
-  "Thinking display": "思考内容",
+  "Thinking display": "思考过程",
   "Hide content": "隐藏内容",
   "Start collapsed": "默认折叠",
   "Expand while running": "执行时展开",

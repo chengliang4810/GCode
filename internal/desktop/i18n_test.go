@@ -42,7 +42,7 @@ func TestLanguageDefaultsAndSwitchesWithoutRestart(t *testing.T) {
 		}
 	}
 	checkSearch("搜索设置", "Search settings")
-	for _, text := range []string{"通用", "语言", "简体中文", "发送消息按键"} {
+	for _, text := range []string{"通用", "语言", "简体中文", "思考过程", "发送消息按键"} {
 		if !tt.HasText(text) {
 			t.Fatalf("Chinese UI missing %q", text)
 		}

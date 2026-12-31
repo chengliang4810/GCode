@@ -158,6 +158,56 @@ func TestComposerSettledNativeGeometry(t *testing.T) {
 	}
 }
 
+func TestComposerControlRailStaysFixedWhenSwitchingSessions(t *testing.T) {
+	a := testApp(t)
+	if len(a.state.Sessions) < 2 {
+		t.Fatal("test application needs two sessions")
+	}
+	first, second := a.state.Sessions[0].ID, a.state.Sessions[1].ID
+
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		c.SetTheme(a.palette.UI())
+		ui.Column().Style(s.Width(736)).Children(func() {
+			a.nativeComposerSurface(composerSurfaceProps{
+				draft: &a.draft, input: &a.composer, surface: &a.composerSurface,
+				controls: a.centralControls(), width: func() float32 { return 736 },
+				inputLabel: "Draft", attachLabel: "Attach", sendLabel: "Send", stopLabel: "Stop",
+				onSend: func(string, string) bool { return false }, onChooseAttach: func() {},
+			})
+		})
+	}, 900, 700)
+
+	read := func() (ui.Rect, ui.Rect, ui.Rect) {
+		t.Helper()
+		input, inputOK := tt.Find("Draft")
+		model, modelOK := tt.Find("Select model")
+		if !modelOK {
+			model, modelOK = tt.Find("Please select a model")
+		}
+		send, sendOK := tt.Find("Send")
+		if !inputOK || !modelOK || !sendOK {
+			t.Fatalf("composer controls missing, input=%v model=%v send=%v texts=%v", inputOK, modelOK, sendOK, tt.Texts())
+		}
+		return input, model, send
+	}
+	a.sessionID = first
+	tt.Advance(time.Second)
+	firstInput, firstModel, firstSend := read()
+	a.sessionID = second
+	tt.Advance(time.Second)
+	secondInput, secondModel, secondSend := read()
+	if firstInput.W != secondInput.W || firstInput.H != secondInput.H {
+		t.Fatalf("switching model changed editor geometry: first=%+v second=%+v", firstInput, secondInput)
+	}
+	if firstModel.X != secondModel.X || firstModel.W != secondModel.W {
+		t.Fatalf("switching model moved model slot: first=%+v second=%+v", firstModel, secondModel)
+	}
+	if firstSend.X != secondSend.X || firstSend.Y != secondSend.Y || firstSend.W != secondSend.W || firstSend.H != secondSend.H {
+		t.Fatalf("switching model moved send slot: first=%+v second=%+v", firstSend, secondSend)
+	}
+}
+
 func TestComposerCompactHasNoVerticalOverflow(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, size := range []float32{12, 14, 16, 18, 20} {

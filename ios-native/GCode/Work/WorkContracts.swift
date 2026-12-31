@@ -1,9 +1,24 @@
 import Foundation
 
+enum MobileTab: Hashable {
+    case chats, work, files, terminals, profile
+
+    func subscription(chat: String?, path: [WorkRoute], memory: Bool) -> MobileSubscription {
+        switch self {
+        case .work: path.last?.sessionID.map(MobileSubscription.session) ?? .work
+        case .profile where memory: .memory
+        default: .session(chat ?? "")
+        }
+    }
+}
+
+enum MobileSubscription: Equatable {
+    case session(String), work, memory
+}
+
 enum WorkRoute: Hashable {
-    case boards, board(String), card(String, String)
-    case legion, squad(String), operation(String)
-    case memory
+    case board(String), card(String, String)
+    case squad(String), operation(String)
     case conversation(String)
 
     var sessionID: String? {

@@ -34,6 +34,7 @@ extension LegionMember {
 
 struct LegionPage: View {
     let frame: Frame
+    let active: Bool
     @State private var creating = false
 
     var body: some View {
@@ -56,7 +57,6 @@ struct LegionPage: View {
             }
             operationsSection("历史行动", operations.filter { !$0.stage.active })
         }
-        .navigationTitle("军团")
         .overlay {
             if squads.isEmpty && operations.isEmpty {
                 ContentUnavailableView((frame.Projects ?? []).isEmpty ? "请先在电脑上添加项目" : "暂无小队",
@@ -64,8 +64,12 @@ struct LegionPage: View {
             }
         }
         .toolbar {
-            Button { creating = true } label: { Label("新建小队", systemImage: "plus") }
-                .disabled((frame.Projects ?? []).isEmpty)
+            ToolbarItem(placement: .topBarTrailing) {
+                if active {
+                    Button { creating = true } label: { Label("新建小队", systemImage: "plus") }
+                        .disabled((frame.Projects ?? []).isEmpty)
+                }
+            }
         }
         .sheet(isPresented: $creating) { SquadEditor(frame: frame, squad: nil) }
     }

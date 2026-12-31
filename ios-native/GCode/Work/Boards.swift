@@ -22,6 +22,7 @@ private extension BoardColumn {
 
 struct BoardsPage: View {
     let frame: Frame
+    let active: Bool
     @State private var creating = false
 
     var body: some View {
@@ -42,7 +43,6 @@ struct BoardsPage: View {
                 }
             }
         }
-        .navigationTitle("看板")
         .overlay {
             if (frame.Projects ?? []).isEmpty && (frame.Boards ?? []).isEmpty {
                 ContentUnavailableView("请先在电脑上添加项目", systemImage: "folder")
@@ -51,8 +51,12 @@ struct BoardsPage: View {
             }
         }
         .toolbar {
-            Button { creating = true } label: { Label("新建看板", systemImage: "plus") }
-                .disabled((frame.Projects ?? []).isEmpty)
+            ToolbarItem(placement: .topBarTrailing) {
+                if active {
+                    Button { creating = true } label: { Label("新建看板", systemImage: "plus") }
+                        .disabled((frame.Projects ?? []).isEmpty)
+                }
+            }
         }
         .sheet(isPresented: $creating) {
             BoardEditor(frame: frame, board: nil)

@@ -677,7 +677,8 @@ func TestTranscriptSideFoldDoesNotChangeCentralFold(t *testing.T) {
 	m := activityMessage(a)
 	a.state.Messages[firstID] = []contracts.Message{m}
 	a.workspace.Update(a.state)
-	mainID := m.ID + ":activity:" + m.Blocks[0].ID
+	a.state.Settings.Appearance.ThinkingDisplay = "hidden"
+	mainID := m.ID + ":activity:read"
 	sideID := "side:" + firstID + ":" + mainID
 	a.rememberActivityFold(mainID, true)
 	a.workspace.OpenSession(firstID)
@@ -695,7 +696,9 @@ func TestTranscriptSideFoldDoesNotChangeCentralFold(t *testing.T) {
 	if count() != 1 {
 		t.Fatalf("side inherited main fold: %d Read rows", count())
 	}
-	label := "Activity: " + contracts.SummarizeActivity(m.Blocks[:len(m.Blocks)-1]).Label()
+	summary := contracts.SummarizeActivity(m.Blocks[:len(m.Blocks)-1])
+	summary.Thoughts = 0
+	label := "Activity: " + summary.Label()
 	var headers []ui.Point
 	for _, node := range tt.AccessAll() {
 		if node.Name == label {

@@ -93,6 +93,7 @@ struct Prompt: Decodable {
 }
 
 struct Frame: Decodable {
+    var WorkPending, CanManageMemory: Bool?
     var Question: Prompt?
     var AnswerTargets: [Entry]?
     var Agents: [WorkAgent]?

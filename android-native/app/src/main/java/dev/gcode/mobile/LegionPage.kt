@@ -28,7 +28,7 @@ internal val legionStages = mapOf(
 )
 
 @Composable
-internal fun ColumnScope.LegionPage(data: WorkData, actions: WorkActions, back: () -> Unit) {
+internal fun ColumnScope.LegionPage(data: WorkData, actions: WorkActions, picker: @Composable () -> Unit) {
     var squadId by rememberSaveable { mutableStateOf("") }
     var operationId by rememberSaveable { mutableStateOf("") }
     var creating by remember { mutableStateOf(false) }
@@ -44,9 +44,9 @@ internal fun ColumnScope.LegionPage(data: WorkData, actions: WorkActions, back: 
         return
     }
     val canCreate = data.projects.isNotEmpty() && actions.ready
-    WorkHeader("军团", back) {
+    NavBar(title = picker, principal = true, trailing = {
         NavCircleButton("plus", "新建小队", enabled = canCreate) { creating = true }
-    }
+    })
     val (active, past) = remember(data.operations) { data.operations.partition { it.activeOperation() } }
     LazyColumn(Modifier.weight(1f), state = list) {
         operations("当前行动", active, data) { operationId = it }

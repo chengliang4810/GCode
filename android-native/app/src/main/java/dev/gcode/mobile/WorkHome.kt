@@ -2,10 +2,8 @@ package dev.gcode.mobile
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -46,22 +44,28 @@ internal class WorkActions(
     }
 }
 
-private enum class WorkArea { Home, Boards, Legion, Memory }
+internal enum class WorkArea(val title: String) {
+    Boards("看板"), Legion("军团");
+
+    companion object {
+        fun restore(name: String?) = entries.find { it.name == name } ?: Boards
+    }
+}
 
 @Composable
 internal fun ColumnScope.WorkHome(
     host: Client, snapshot: JSONObject?, error: String, selectedProject: String,
-    retry: () -> Unit, exit: () -> Unit, openSession: (String) -> Unit,
+    memoryOnly: Boolean, retry: () -> Unit, exit: () -> Unit, openSession: (String) -> Unit,
 ) {
     val data = remember(snapshot, selectedProject) { snapshot?.let { WorkData(it, selectedProject) } }
     val offline = error.isNotBlank() || snapshot?.optBoolean("Offline") == true
     val online = rememberUpdatedState(data != null && !offline)
     val tasks = rememberCoroutineScope()
     val actions = remember(host) { WorkActions(host, tasks, online, openSession) }
-    var area by rememberSaveable { mutableStateOf(WorkArea.Home) }
-    val home = { area = WorkArea.Home }
+    val pages = rememberSaveableStateHolder()
+    var area by remember { mutableStateOf(WorkArea.restore(mobilePrefs.getString("workArea", null))) }
     val memory = data?.memory
-    if (area == WorkArea.Memory && data != null && memory == null) LaunchedEffect(Unit) { home() }
+    if (memoryOnly && data != null && memory == null) LaunchedEffect(Unit) { exit() }
 
     if (offline) {
         IosRow(onClick = retry, separator = false) {
@@ -73,31 +77,22 @@ internal fun ColumnScope.WorkHome(
     }
     when {
         data == null -> {
-            WorkHeader("工作台", exit)
+            if (memoryOnly) WorkHeader("记忆", exit) else NavBar(title = { NavTitle("工作台") })
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 if (!offline) Spinner()
             }
         }
-        area == WorkArea.Boards -> BoardsPage(data, actions, home)
-        area == WorkArea.Legion -> LegionPage(data, actions, home)
-        area == WorkArea.Memory && memory != null -> MemoryPage(data, memory, actions, home)
-        else -> {
-            WorkHeader("工作台", exit)
-            val review = data.boards.sumOf { board -> board.rows("cards").count { it.optString("column") == "review" } }
-            val active = data.operations.count { it.activeOperation() }
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                IosSection {
-                    WorkLink("看板", "checklist", "${data.boards.size} 个看板 · $review 张卡片待验收") {
-                        area = WorkArea.Boards
-                    }
-                    WorkLink("军团", "person.2", "${data.squads.size} 支小队 · $active 个行动未结束", memory != null) {
-                        area = WorkArea.Legion
-                    }
-                    if (memory != null) {
-                        val detail = if (memory.optBoolean("enabled")) "${memory.rows("entries").size} 条跨对话记忆" else "已关闭"
-                        WorkLink("记忆", "brain", detail, false) { area = WorkArea.Memory }
-                    }
-                }
+        memoryOnly -> if (memory != null) MemoryPage(data, memory, actions, exit)
+        else -> pages.SaveableStateProvider(area.name) {
+            val picker: @Composable () -> Unit = {
+                SegmentedPicker(WorkArea.entries, area, { it.title }, {
+                    area = it
+                    mobilePrefs.edit().putString("workArea", it.name).apply()
+                })
+            }
+            when (area) {
+                WorkArea.Boards -> BoardsPage(data, actions, picker)
+                WorkArea.Legion -> LegionPage(data, actions, picker)
             }
         }
     }

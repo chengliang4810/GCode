@@ -4,6 +4,17 @@ import org.json.JSONObject
 import org.junit.Test
 
 class WorkCommandsTest {
+    @Test fun workNavigationSeparatesMemoryAndSessionSubscriptions() {
+        check(HostTab.entries.map { it.title } == listOf("对话", "工作台", "文件", "终端", "我的"))
+        check(HostTab.entries.filter { it.watchesWork(false, null) } == listOf(HostTab.Work))
+        check(HostTab.Me.watchesWork(true, null))
+        check(HostTab.entries.none { it.watchesWork(true, "session") })
+        check(WorkArea.entries.map { it.title } == listOf("看板", "军团"))
+        check(WorkArea.restore(null) == WorkArea.Boards)
+        check(WorkArea.restore("unknown") == WorkArea.Boards)
+        for (area in WorkArea.entries) check(WorkArea.restore(area.name) == area)
+    }
+
     @Test fun onlyTheSelectedQuestionCarriesItsOwnStopTarget() {
         val frame = JSONObject("""{"SessionID":"a","Question":{"id":"q","stopRunId":"first","pages":[]}}""")
         check(frame.pendingQuestion("a")?.getString("stopRunId") == "first")
@@ -24,6 +35,7 @@ class WorkCommandsTest {
                 "Sessions":[{"ID":"s","Project":"q"}],
                 "Boards":[{"id":"b","projectId":"q","cards":[{"id":"c","sessionId":"s"}]}],
                 "Legion":{"squads":[{"id":"a"}],"operations":[{"id":"old"},{"id":"new"}]},
+                "CanManageMemory":true,
                 "Memory":{"enabled":true,"entries":[]}
             }
         """)
@@ -35,6 +47,9 @@ class WorkCommandsTest {
         check(work.squads.single().getString("id") == "a")
         check(work.operations.first().getString("id") == "new")
         check(work.memory?.optBoolean("enabled") == true)
+        state.remove("CanManageMemory")
+        check(WorkData(state, "q").memory == null)
+        state.put("CanManageMemory", true)
         state.getJSONObject("Memory").put("restricted", true)
         check(WorkData(state, "missing").memory == null)
         val unselected = WorkData(state, "missing")

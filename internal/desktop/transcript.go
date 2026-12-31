@@ -596,7 +596,6 @@ func (a *App) activityItem(id string, block contracts.Block, continues, live boo
 	expanded, manual := a.expanded["activity-open:"+id]
 	thinking := block.Kind == "reasoning"
 	mode := a.state.Settings.Appearance.ThinkingDisplay
-	hidden := thinking && mode != "auto" && mode != "collapsed"
 	open := ui.NewSignal(expanded || !manual && thinking && mode == "auto" && live && block.FinishedAt.IsZero())
 	label, detail, glyph := activityTitle(block)
 	var duration func() string
@@ -617,16 +616,6 @@ func (a *App) activityItem(id string, block contracts.Block, continues, live boo
 	root.Draw(func(p *ui.Painter, r ui.Rect) { a.activityRail(p, r, continues, motion(), rowHeight) })
 	ui.Effect(func() { motion(); root.Repaint() })
 	root.Children(func() {
-		if hidden {
-			ui.Row().Style(style.Width(style.Fill), activityRowStyle(motion, rowHeight)).Children(func() {
-				a.activityRowIcon(glyph, color, rowHeight)
-				ui.Row().Style(style.Margin(0, 0, 0, activityTextGap), style.Align(style.Center), style.Gap(8)).Children(func() {
-					ui.Text(tr(label)).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(color))
-					designsystem.Counter(duration).Style(style.FontSize(design.TextSize(design.TextBase)), style.TextColor(color))
-				})
-			})
-			return
-		}
 		parts := ui.CollapsibleBase(open)
 		accessibleDetail := detail
 		accessibleLabel := tr(label)

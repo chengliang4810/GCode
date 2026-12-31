@@ -52,7 +52,7 @@ final class Connection: ObservableObject {
                     return result
                 }.value
                 client = host
-                watch("")
+                subscribe(.session(""))
             } catch {
                 if error.localizedDescription != "pairing-code-invalid" { problem = error.localizedDescription }
                 else if let onRejected, !HostkitIsPairingQR(address) { onRejected() }
@@ -61,17 +61,17 @@ final class Connection: ObservableObject {
         }
     }
 
-    func watch(_ id: String) {
-        guard let host = client else { return }
-        listen(host, token: host.watch(id), work: false)
-    }
+    private var showingWork = false
+    var current: Frame? { showingWork ? workFrame : frame }
 
-    func watchWork() {
+    func subscribe(_ target: MobileSubscription) {
         guard let host = client else { return }
-        listen(host, token: host.watchWork(), work: true)
-    }
-
-    private func listen(_ host: HostkitClient, token: Int64, work: Bool) {
+        if target != .memory { workFrame?.Memory = nil }
+        let token: Int64
+        switch target {
+        case .session(let id): token = host.watch(id)
+        case .work, .memory: token = host.watchWork()
+        }
         problem = ""
         revision = token
         Task {
@@ -83,9 +83,17 @@ final class Connection: ObservableObject {
                         return try JSONDecoder().decode(Frame.self, from: Data(raw.utf8))
                     }.value
                     guard revision == token, client === host else { return }
-                    guard let value else { problem = "连接已断开"; return }
+                    guard var value else { problem = "连接已断开"; return }
                     if !value.Error.isEmpty { problem = value.Error; return }
-                    if work { workFrame = value } else { frame = value }
+                    if target != .memory { value.Memory = nil }
+                    switch target {
+                    case .session:
+                        showingWork = false
+                        frame = value
+                    case .work, .memory:
+                        showingWork = true
+                        workFrame = value
+                    }
                 } catch {
                     guard revision == token, client === host else { return }
                     problem = error.localizedDescription
@@ -116,7 +124,14 @@ struct HostView: View {
     @State private var newChatPage = UUID()
     @State private var drafts: [String: ChatInput] = [:]
     @State private var newDraft = ChatInput()
-    @State private var work = false
+    @State private var tab = MobileTab.chats
+    @State private var workPath: [WorkRoute] = []
+    @State private var memory = false
+
+    private var subscription: MobileSubscription {
+        tab.subscription(chat: selected, path: workPath, memory: memory)
+    }
+
     @State private var screen = false
     @State private var confirmForget = false
     @State private var query = ""
@@ -153,7 +168,7 @@ struct HostView: View {
     var body: some View {
         Group {
             if let client = host.client {
-                TabView {
+                TabView(selection: $tab) {
                     NavigationStack {
                         List((host.frame?.mainThreads ?? []).filter { $0.Archived == archived && (query.isEmpty || $0.Title.localizedCaseInsensitiveContains(query)) }) { row in
                             let pinned = pendingPins[row.id]?.value ?? row.Pinned
@@ -247,6 +262,12 @@ struct HostView: View {
                         }
                     }
                     .tabItem { Label("对话", systemImage: "bubble.left.and.bubble.right") }
+                    .tag(MobileTab.chats)
+
+                    WorkCenter(host: host, client: client, path: $workPath)
+                        .tabItem { Label("工作台", systemImage: "square.grid.2x2") }
+                        .badge(host.current?.WorkPending == true ? Text("•") : nil)
+                        .tag(MobileTab.work)
 
                     NavigationStack {
                         List(host.frame?.Projects ?? []) { project in
@@ -260,68 +281,32 @@ struct HostView: View {
                         }
                     }
                     .tabItem { Label("文件", systemImage: "folder") }
+                    .tag(MobileTab.files)
 
                     NavigationStack { Terminals(host: host, client: client) }
                         .tabItem { Label("终端", systemImage: "terminal") }
+                        .tag(MobileTab.terminals)
 
-                    NavigationStack {
-                        List {
-                            Section {
-                                Button {
-                                    host.watchWork()
-                                    work = true
-                                } label: {
-                                    LabeledContent {
-                                        Text("看板、军团")
-                                    } label: {
-                                        Label("工作台", systemImage: "square.grid.2x2")
-                                    }
-                                }
-                            }
-                            Section("远程访问") {
-                                Button { screen = true } label: {
-                                    Label("远程桌面", systemImage: "desktopcomputer")
-                                }
-                                LabeledContent("当前连接", value: host.frame?.Offline == true ? "离线" : "已连接")
-                                let deviceID = client.deviceID()
-                                if !deviceID.isEmpty {
-                                    LabeledContent("本机配对编号", value: deviceID)
-                                }
-                            }
-                            Section {
-                                Button("解除本机配对", role: .destructive) { confirmForget = true }
-                                    .confirmationDialog("解除配对？", isPresented: $confirmForget, titleVisibility: .visible) {
-                                        Button("解除配对", role: .destructive) {
-                                            selected = nil
-                                            host.forget()
-                                        }
-                                        Button("取消", role: .cancel) {}
-                                    }
-                            }
-                        }
-                        .navigationTitle("我的")
-                    }
-                    .tabItem { Label("我的", systemImage: "person.circle") }
+                    profile(client)
+                        .tabItem { Label("我的", systemImage: "person.circle") }
+                        .tag(MobileTab.profile)
                 }
                 .fullScreenCover(isPresented: $screen) { RemoteDesktop(client: client) }
-                .sheet(isPresented: $work, onDismiss: {
-                    host.workFrame = nil
-                    host.watch(selected ?? "")
-                }) {
-                    WorkCenter(host: host, client: client)
+                .onChange(of: subscription) { _, target in host.subscribe(target) }
+                .onChange(of: host.current?.CanManageMemory) { _, allowed in
+                    if allowed == false { memory = false }
                 }
                 .onChange(of: selected) { _, id in
                     if id == nil {
                         drafts.removeAll()
                         newDraft = ChatInput()
                     }
-                    if !work { host.watch(id ?? "") }
                 }
                 .safeAreaInset(edge: .top) {
-                    if !host.problem.isEmpty || host.frame?.Offline == true {
+                    if !host.problem.isEmpty || host.current?.Offline == true {
                         Button(host.problem.isEmpty ? "连接中断 · 重试" : host.problem + " · 重试") {
                             client.wake()
-                            host.watch(selected ?? "")
+                            host.subscribe(subscription)
                         }
                     }
                 }
@@ -360,6 +345,59 @@ struct HostView: View {
         .onChange(of: host.client != nil) { _, connected in
             if connected { manual = false; scanning = false; address = ""; code = ""; password = "" }
             else { pendingPins.removeAll(); deleting = nil }
+        }
+    }
+
+    private func profile(_ client: HostkitClient) -> some View {
+        NavigationStack {
+            List {
+                Section {
+                    NavigationLink {
+                        List {
+                            let deviceID = client.deviceID()
+                            if !deviceID.isEmpty {
+                                LabeledContent("本机配对编号", value: deviceID)
+                            }
+                            Section {
+                                Button("解除本机配对", role: .destructive) { confirmForget = true }
+                                    .confirmationDialog("解除配对？", isPresented: $confirmForget, titleVisibility: .visible) {
+                                        Button("解除配对", role: .destructive) {
+                                            selected = nil
+                                            workPath = []
+                                            tab = .chats
+                                            drafts.removeAll()
+                                            newDraft = ChatInput()
+                                            host.forget()
+                                        }
+                                        Button("取消", role: .cancel) {}
+                                    }
+                            }
+                        }.navigationTitle("设备管理")
+                    } label: {
+                        LabeledContent {
+                            Text(host.current?.Offline == false && host.problem.isEmpty ? "已连接" : "离线")
+                        } label: {
+                            Label("当前电脑", systemImage: "desktopcomputer")
+                        }
+                    }
+                    Button { screen = true } label: {
+                        Label("远程桌面", systemImage: "display.2")
+                    }
+                }
+                if host.current?.CanManageMemory == true {
+                    Section("偏好设置") {
+                        Button { memory = true } label: { Label("记忆", systemImage: "brain") }
+                    }
+                }
+            }
+            .navigationTitle("我的")
+            .navigationDestination(isPresented: $memory) {
+                if let frame = host.workFrame, let state = frame.visibleMemory {
+                    MemoriesPage(memory: state, frame: frame).environmentObject(host)
+                } else {
+                    ProgressView("正在加载记忆…")
+                }
+            }
         }
     }
 
@@ -520,7 +558,7 @@ struct Chat: View {
                         ForEach(targets) { child in
                             Button("回答 · " + child.Title) {
                                 answering = child
-                                host.watch(child.id)
+                                host.subscribe(.session(child.id))
                             }.disabled(pending || host.frame?.Offline == true)
                         }
                     }.padding(.horizontal, Theme.Spacing.gutter)
@@ -553,7 +591,7 @@ struct Chat: View {
             }
         }
         .background(Theme.Surface.background)
-        .sheet(item: $answering, onDismiss: { host.watch(id) }) { child in
+        .sheet(item: $answering, onDismiss: { host.subscribe(.session(id)) }) { child in
             NavigationStack {
                 Group {
                     if host.frame?.SessionID == child.id {
@@ -571,7 +609,7 @@ struct Chat: View {
                     if !host.problem.isEmpty || host.frame?.Offline == true {
                         Button(host.problem.isEmpty ? "连接中断 · 重试" : host.problem + " · 重试") {
                             client.wake()
-                            host.watch(child.id)
+                            host.subscribe(.session(child.id))
                         }
                     }
                 }

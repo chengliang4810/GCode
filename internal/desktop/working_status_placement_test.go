@@ -8,15 +8,13 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The status moves from the waiting trailer to the activity group header as
-// soon as the turn starts working. Both must occupy the same place: the user
-// sees one status line that changes its words, not a line that jumps.
 func TestWorkingStatusKeepsItsPlaceWhenThinkingStarts(t *testing.T) {
 	for _, mode := range []string{"light", "dark"} {
 		t.Run(mode, func(t *testing.T) {
 			a := testApp(t)
 			a.selectSession(a.state.Sessions[0].ID)
 			a.state.Settings.Appearance.Mode = mode
+			a.state.Settings.Appearance.ThinkingDisplay = "hidden"
 			a.state.Settings.Appearance.ReduceMotion = true
 			session := a.sessionID
 			for i := range a.state.Sessions {
@@ -43,6 +41,10 @@ func TestWorkingStatusKeepsItsPlaceWhenThinkingStarts(t *testing.T) {
 			if !ok {
 				t.Fatalf("missing thinking status: %v", tt.Texts())
 			}
+			if _, ok := tt.AccessByRole(ui.RoleDisclosure, "Thought process"); ok || tt.HasText("先看一下状态行的位置") {
+				t.Fatal("hidden thinking exposed a detail")
+			}
+			t.Logf("thinking: %+v", thinking)
 			if waiting.X != thinking.X || waiting.Y != thinking.Y {
 				t.Fatalf("status moved from %+v to %+v", waiting, thinking)
 			}

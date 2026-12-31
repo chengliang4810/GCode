@@ -746,3 +746,43 @@ func TestTranscriptMessageChangedPreservesScrollAndInterveningEdit(t *testing.T)
 		t.Fatal("tail update masked an earlier edit")
 	}
 }
+
+func TestTranscriptHiddenThinking(t *testing.T) {
+	a := testApp(t)
+	session := a.state.Sessions[0]
+	thought := contracts.Block{ID: "thought", Kind: "reasoning", Text: "private"}
+	m := contracts.Message{ID: "reply", Role: "assistant", TurnID: "run", Streaming: true, Blocks: []contracts.Block{
+		{ID: "first", Kind: "tool", Tool: &contracts.ToolCall{ID: "first", Kind: contracts.ToolExec}}, thought,
+		{ID: "second", Kind: "tool", Tool: &contracts.ToolCall{ID: "second", Kind: contracts.ToolExec}}, {ID: "tail", Kind: "reasoning", Text: "latest"},
+	}}
+	a.state.Messages[session.ID] = []contracts.Message{m}
+	for _, compact := range []bool{false, true} {
+		var cache transcriptCache
+		entries := cache.entriesFor(1, session.ID, a.state.Messages[session.ID], compact)
+		for _, mode := range []string{"hidden", "collapsed", "auto", "hidden"} {
+			cache.setThinkingDisplay(mode)
+			rows := cache.conversationFor(entries, compact)
+			if len(rows) != 1 || !rows[0].Working {
+				t.Fatalf("%s compact=%v rows: %+v", mode, compact, rows)
+			}
+			group := cache.rowsOf(m.ID)[0]
+			want := 2
+			if mode == "hidden" {
+				want = 0
+			}
+			if group.Summary.Thoughts != want || group.Summary.Commands != 2 || len(group.Activity) != 2+want {
+				t.Fatalf("%s compact=%v summary: %+v", mode, compact, group.Summary)
+			}
+			if got := a.phaseLabel(session, contracts.Run{ID: m.TurnID, Status: contracts.RunStatusRunning}); got != a.t("Thinking") {
+				t.Fatalf("phase: %s", got)
+			}
+		}
+		for _, live := range []bool{true, false} {
+			only := []contracts.Message{{ID: "user", Role: "user"}, {ID: "thought-only", Role: "assistant", Streaming: live, Blocks: []contracts.Block{thought}}}
+			rows := cache.conversationFor(cache.entriesFor(2, session.ID, only, compact), compact)
+			if len(rows) != 1 || !rows[0].User || !rows[0].Trailer {
+				t.Fatalf("live=%v: %+v", live, rows)
+			}
+		}
+	}
+}
