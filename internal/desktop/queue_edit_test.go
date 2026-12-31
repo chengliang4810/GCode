@@ -64,7 +64,7 @@ func TestQueueEditorKeepsDraftAfterAnotherClientEdits(t *testing.T) {
 		if _, ok := tt.Find("Continue"); !ok {
 			t.Fatal("no way to continue from the reviewed version")
 		}
-		if _, ok := tt.AccessByRole(ui.RoleAlert, "Update failed · Current version\n"+shown); !ok {
+		if _, ok := tt.AccessByRole(ui.RoleAlert, "Update failed\nCurrent version\n"+shown); !ok {
 			t.Fatalf("missing the reviewed version %q: %q", shown, editor.failure.Peek())
 		}
 	}

@@ -185,7 +185,7 @@ func (a *App) queueEditorDialog() {
 			if text == "" {
 				text = `""`
 			}
-			return a.t("Update failed") + " · " + a.t("Current version") + "\n" + text
+			return a.t("Update failed") + "\n" + a.t("Current version") + "\n" + text
 		}
 		return state.failure.Get()
 	}
