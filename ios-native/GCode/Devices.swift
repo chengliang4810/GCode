@@ -186,18 +186,54 @@ struct DeviceRoot: View {
     }
 }
 
+struct ReconnectButton: View {
+    @ObservedObject var host: Connection
+
+    var body: some View {
+        Button(action: host.reconnect) {
+            Image(systemName: "wifi.slash")
+        }
+        .buttonStyle(ComposerPressStyle())
+        .accessibilityLabel("已离线，重新连接")
+    }
+}
+
+struct HostProblem: ViewModifier {
+    @ObservedObject var host: Connection
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        content.alert(host.online ? "操作失败" : "连接中断", isPresented: Binding(
+            get: { active && !host.problem.isEmpty },
+            set: { if active && !$0 { host.problem = "" } }
+        )) {
+            if !host.online { Button("重新连接", action: host.reconnect) }
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(verbatim: host.problem)
+        }
+    }
+}
+
 struct DeviceBar: View {
     @ObservedObject var host: Connection
     @EnvironmentObject private var devices: Devices
     var body: some View {
-        Button { devices.switching = true } label: {
-            HStack {
-                Image(systemName: host.online ? "desktopcomputer" : "wifi.slash")
-                    .accessibilityLabel(host.online ? "在线" : "离线")
-                Text(devices.pairing == host.id ? "添加电脑" : host.name).lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down").accessibilityHidden(true)
-            }.frame(minHeight: 44)
-        }.accessibilityHint("切换电脑")
+        let retry = host.client != nil && !host.online
+        HStack(spacing: 0) {
+            if retry { ReconnectButton(host: host) }
+            Button { devices.switching = true } label: {
+                HStack(spacing: 0) {
+                    if !retry {
+                        Image(systemName: host.online ? "desktopcomputer" : "wifi.slash")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .accessibilityLabel(host.online ? "在线" : "离线")
+                    }
+                    Text(devices.pairing == host.id ? "添加电脑" : host.name).lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down").padding(.leading, 6).accessibilityHidden(true)
+                }.frame(minWidth: 44, minHeight: 44)
+            }.accessibilityHint("切换电脑")
+        }
     }
 }
 

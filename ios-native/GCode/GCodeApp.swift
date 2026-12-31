@@ -187,10 +187,13 @@ struct HostView: View {
     @State private var workPath: [WorkRoute] = []
     @State private var memory = false
 
-    private var subscription: MobileSubscription {
+    private var baseSubscription: MobileSubscription {
         if devices.active != host.id || scenePhase == .background { return .alerts }
-        let base = tab.subscription(chat: selected?.input.session, path: workPath, memory: memory)
-        return host.answers.subscription(in: tab, over: base)
+        return tab.subscription(chat: selected?.input.session, path: workPath, memory: memory)
+    }
+
+    private var subscription: MobileSubscription {
+        host.answers.subscription(in: tab, over: baseSubscription)
     }
 
     private var visibleSession: String? {
@@ -408,13 +411,7 @@ struct HostView: View {
                 .onChange(of: host.current?.CanControl) { _, allowed in
                     if allowed == false { screen = false; deleting = nil; renaming = nil }
                 }
-                .safeAreaInset(edge: .top) {
-                    if !host.problem.isEmpty || host.current?.Offline == true {
-                        Button(host.problem.isEmpty ? "连接中断 · 重试" : host.problem + " · 重试") {
-                            host.reconnect()
-                        }
-                    }
-                }
+                .modifier(HostProblem(host: host, active: !screen && baseSubscription != .alerts && subscription == baseSubscription))
             } else {
                 NavigationStack {
                     if devices.pairing == host.id { pairing }
@@ -759,15 +756,13 @@ struct Chat: View {
                     }
                 }
                 .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        if !host.online { ReconnectButton(host: host) }
+                    }
                     ToolbarItem(placement: .confirmationAction) { Button("完成", action: closeAnswer) }
                 }
-                .safeAreaInset(edge: .top) {
-                    if !host.problem.isEmpty || host.frame?.Offline == true {
-                        Button(host.problem.isEmpty ? "连接中断 · 重试" : host.problem + " · 重试") {
-                            host.reconnect()
-                        }
-                    }
-                }
+                .modifier(HostProblem(host: host, active: devices.active == host.id && devices.tab == tab &&
+                    host.answers.sheet(in: tab, for: child.id) == nil))
             }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { [input] result in
