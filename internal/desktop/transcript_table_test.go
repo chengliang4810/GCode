@@ -328,7 +328,7 @@ func TestTranscriptTableColumnsFollowPanelWidthOnFirstFrame(t *testing.T) {
 		t.Run(fmt.Sprintf("dark=%t", dark), func(t *testing.T) {
 			app := testApp(t)
 			app.palette = design.Palette("gcode", dark)
-			layout := transcriptRowLayout{width: 736, padding: 24, viewport: func() float32 { return 900 }}
+			layout := transcriptRowLayout{width: func() float32 { return 736 }, padding: 24, viewport: func() float32 { return 900 }}
 			mount := 0
 			tt := ui.NewTester(func() {
 				c := ui.Current()
@@ -510,7 +510,7 @@ func TestTranscriptTableStreamingAndWidthAllocation(t *testing.T) {
 		t.Fatalf("streamed row not rendered: %v", tt.Texts())
 	}
 	table := parsedTranscriptTable(t, source.Peek())
-	fitted := fitTranscriptTableWidths([]float32{64, 128}, 500)
+	fitted := fitTranscriptTableWidths([]float32{64, 128}, []float32{64, 128}, 500)
 	if sumTableWidths(fitted) < 497 || !slices.Equal(table.align, []parser.Align{parser.AlignNone, parser.AlignNone}) {
 		t.Fatal("table widths or alignment changed")
 	}
@@ -541,5 +541,48 @@ func TestTablePreservesMentionAndIssueReferences(t *testing.T) {
 	table := parsedTranscriptTable(t, "| Who | Issues |\n| --- | --- |\n| @octocat | #123 GH-123 |\n")
 	if table.rows[1][0].text != "@octocat" || table.rows[1][1].text != "#123 GH-123" || !strings.Contains(table.markdownText(), "@octocat") || !strings.Contains(table.csvText(), "'@octocat,#123 GH-123") {
 		t.Fatalf("lost references: %s", table.csvText())
+	}
+}
+
+func TestTranscriptReadingLayout(t *testing.T) {
+	for _, test := range []struct {
+		name, density              string
+		dark                       bool
+		width, size, line, spacing float32
+	}{
+		{"light", "comfortable", false, 800, 15, 1.74, .85}, {"dark", "compact", true, 480, 15, 1.58, .55}, {"large", "relaxed", false, 360, 22, 1.92, 1.15},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			app := testApp(t)
+			app.palette = design.Palette("gcode-"+map[bool]string{true: "dark", false: "light"}[test.dark], test.dark)
+			app.state.Settings.Appearance.TranscriptDensity = test.density
+			app.state.Settings.Appearance.TranscriptFontSize = float64(test.size)
+			app.state.Settings.Appearance.ReduceMotion = true
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				c.SetTheme(app.palette.UI())
+				c.Root().Style(s.Background(app.palette.Background), s.TextColor(app.palette.Text))
+				app.prepareTranscriptMarkdown()
+				ui.Column().Style(s.Width(s.Fill), s.Padding(16)).Children(func() {
+					markdown.View("## 阅读与代码\n\n在 `chat.go` 中调用 `render()`，检查 Markdown 内容与中文混排。\n\n> 保存后，原有的对话宽度保持不变。\n\n### 代码示例\n\n```go\nfunc greet(name string) string {\n\treturn \"你好，\" + name\n}\n```\n\n| 项目 | 说明 |\n|---|---|\n| 字号 | 长文本随窗口宽度自动换行，保留列标题与数据的对应关系。 |", &app.md)
+				})
+			}, test.width, 920)
+			tt.Advance(time.Second)
+			theme := app.md.Theme
+			if theme.FontSize != test.size || theme.LineHeight != test.line || theme.BlockSpacing != test.spacing || !theme.QuoteBackground.IsSet() {
+				t.Fatalf("wrong typography: %+v", theme)
+			}
+			frame, ok := tt.Find("Table frame")
+			if !ok || frame.X < 0 || frame.X+frame.W > test.width+1 {
+				t.Fatalf("table out of bounds: %+v", frame)
+			}
+			if bar, ok := tt.Find("Scroll table horizontally"); ok && bar.W > 0 {
+				t.Fatalf("prose failed to wrap: %+v", bar)
+			}
+			writeTranscriptTableEvidence(t, tt, "reading-"+test.name)
+			if header, ok := tt.Find("项目"); !ok || header.H > test.size*test.line+20 {
+				t.Fatalf("short heading wrapped: %+v", header)
+			}
+		})
 	}
 }

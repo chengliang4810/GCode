@@ -51,7 +51,7 @@ var (
 // transcriptRowLayout is how one pane frames its rows: the main conversation
 // centers them in the transcript width, a side pane fills its column.
 type transcriptRowLayout struct {
-	width    float32        // the centered width; 0 fills the pane
+	width    func() float32 // nil fills the pane
 	padding  float32        // horizontal padding inside the row
 	nested   bool           // renders inside another pane's tab
 	viewport func() float32 // current content viewport, when known
@@ -105,7 +105,7 @@ func (a *App) transcriptRowView(pane transcriptPane, entries []contracts.Message
 	ui.OnCleanup(func() { a.hoverTranscriptRow(pane.scope, row.Key, false) })
 	wrapper.Children(func() {
 		column := ui.Column().Style(style.Width(style.Fill))
-		if layout.width > 0 {
+		if layout.width != nil {
 			column.Style(style.MaxWidth(layout.width))
 		}
 		column.Style(style.Padding(0, layout.padding)).Children(func() {

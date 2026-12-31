@@ -136,7 +136,7 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 	}, func(input, _ measurementInput) {
 		width := input.width
 		if width <= 0 {
-			width = 736
+			width = contracts.DefaultTranscriptWidth
 		}
 		controlWidth := input.controlWidth
 		if controlWidth <= 0 && !p.editing {

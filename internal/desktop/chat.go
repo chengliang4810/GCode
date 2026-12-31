@@ -107,6 +107,7 @@ func (a *App) chatView(view paneFrame) {
 					rows := func() []conversationRow { return projection.Get().rows }
 					ui.Watch(func() bool { return len(rows()) > 0 }, func(hasRows, _ bool) { showRail.Set(hasRows) })
 					a.chatTranscriptList(view, projection, reserve, prefix+"chat-transcript-list")
+					a.conversationWidthGrips(prefix, space.Get, reserve)
 				})
 			})
 		})
@@ -226,10 +227,6 @@ func (a *App) chatTranscriptList(view paneFrame, projection *ui.Memo[conversatio
 	sessionID, scroll := view.session, view.scroll
 	rows := func() []conversationRow { return projection.Get().rows }
 	a.prepareTranscriptMarkdown()
-	width := float32(a.state.Settings.Appearance.TranscriptWidth)
-	if width <= 0 {
-		width = 736
-	}
 	pane := transcriptPane{cache: view.cache, scope: sessionID, session: sessionID, scroll: scroll}
 	a.transcriptScope(sessionID, func() {
 		// Reserve the card inside the content; the scroll viewport
@@ -237,7 +234,7 @@ func (a *App) chatTranscriptList(view paneFrame, projection *ui.Memo[conversatio
 		a.transcriptList(scroll, rows, func(i int) {
 			current := projection.Peek()
 			a.transcriptRowView(pane, current.messages, current.rows, i, transcriptRowLayout{
-				width: width, padding: 24, viewport: func() float32 { return view.width() - reserve() },
+				width: a.composerTranscriptWidth, padding: 24, viewport: func() float32 { return view.width() - reserve() },
 			})
 		}).Key(key).
 			Style(s.Grow(1), s.Width(s.Fill), s.Gap(0), s.Dynamic(func() s.Attr { return s.Padding(transcriptListTopPadding, reserve(), 24, 0) }))
@@ -410,10 +407,13 @@ func (a *App) userMessageBubble(m contracts.Message) func() bool {
 }
 
 func (a *App) composerTranscriptWidth() float32 {
+	if width := a.conversationWidthPreview().Get(); width > 0 {
+		return width
+	}
 	a.transcriptUpdates().Get()
 	width := float32(a.state.Settings.Appearance.TranscriptWidth)
 	if width <= 0 {
-		return 736
+		return contracts.DefaultTranscriptWidth
 	}
 	return width
 }

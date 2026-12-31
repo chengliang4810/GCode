@@ -1,7 +1,9 @@
 package desktop
 
 import (
+	"strings"
 	"testing"
+	"time"
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
@@ -53,5 +55,42 @@ func TestTranscriptCodeBlockUsesNativeTabs(t *testing.T) {
 	}, 900, 600)
 	if !tt.HasText("\tif x {") || !tt.HasText("\t\tpanic(1)") {
 		t.Fatalf("code block no longer retains its source tabs: %q", tt.Texts())
+	}
+}
+
+func TestTranscriptStreamingCodeReading(t *testing.T) {
+	a := testApp(t)
+	a.palette = design.Palette("gcode-dark", true)
+	a.state.Settings.Appearance.ReduceMotion = true
+	id := a.state.Sessions[0].ID
+	code := "\t" + strings.Repeat("longIdentifier.", 15) + "value\n"
+	b := contracts.Block{ID: "code-text", Kind: "text", Text: "## 混排测试\n\n查看 `render()`。\n\n```go\n"}
+	m := contracts.Message{ID: "reply", SessionID: id, Role: "assistant", Streaming: true, Blocks: []contracts.Block{b}}
+	a.state.Messages[id] = []contracts.Message{m}
+	tt := ui.NewTester(func() {
+		ui.Current().SetTheme(a.palette.UI())
+		a.prepareTranscriptMarkdown()
+		ui.Column().Style(s.Width(s.Fill)).Children(func() { a.transcriptBlock(m, b) })
+	}, 360, 600)
+	tt.SetLocale("en")
+	tt.Frame()
+	a.state.Messages[id][0].Blocks[0].Text += code + "```\n\n最后一段。\n\n"
+	a.publishTranscriptUpdates()
+	tt.Advance(time.Second)
+	before, ok := tt.Find("Code, go")
+	if !ok || before.W > 360 {
+		t.Fatalf("long code overflowed: %+v", before)
+	}
+	a.state.Messages[id][0].Streaming = false
+	a.publishTranscriptUpdates()
+	tt.Advance(time.Second)
+	if after, ok := tt.Find("Code, go"); !ok || after != before {
+		t.Fatalf("code moved on completion: %+v -> %+v", before, after)
+	}
+	if err := tt.Click("Copy code"); err != nil {
+		t.Fatal(err)
+	}
+	if tt.Clipboard() != code {
+		t.Fatalf("source changed on copy: %q", tt.Clipboard())
 	}
 }

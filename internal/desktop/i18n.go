@@ -26,7 +26,7 @@ func (a *App) t(message string) string { return i18n.In(a.state.Settings.General
 
 func (a *App) settingOptionText(label, value, text string) string {
 	switch label {
-	case "Interface font", "Terminal font", "Code & diff font", "Math font", "Light theme", "Dark theme":
+	case "Conversation font", "Interface font", "Terminal font", "Code & diff font", "Math font", "Light theme", "Dark theme":
 		return text
 	case "Thread naming model":
 		if value != "first-message" && value != "current-model" {

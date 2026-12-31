@@ -95,6 +95,17 @@ func TestTranscriptStreamingKeepsHistoryAnchor(t *testing.T) {
 				if after := a.activePaneScroll().viewport().first; a.activePaneScroll().viewport().atEnd || after != first {
 					t.Fatalf("streaming moved the reading position: row %d -> %d", first, after)
 				}
+				a.state.Settings.Appearance.TranscriptFontSize = 18
+				a.refreshAppearanceIfChanged()
+				tt.Advance(time.Second)
+				if after := a.activePaneScroll().viewport().first; after != first || a.md.Theme.FontSize != 18 {
+					t.Fatalf("font change moved history: %d -> %d, font=%v", first, after, a.md.Theme.FontSize)
+				}
+				tt.Resize(float32(width)-160, 720)
+				tt.Advance(time.Second)
+				if after := a.activePaneScroll().viewport().first; after != first {
+					t.Fatalf("resizing moved history: %d -> %d", first, after)
+				}
 				cache := a.activePaneTranscript()
 				hits := a.conversationMatches(cache, cache.entries, cache.flat, "STREAMED APPEND")
 				if len(hits) != 1 || hits[0] != len(cache.flat)-1 {

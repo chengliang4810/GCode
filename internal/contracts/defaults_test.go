@@ -44,3 +44,18 @@ func TestGlassDefaultsToFrosted(t *testing.T) {
 		}
 	}
 }
+
+func TestConversationReadingDefaults(t *testing.T) {
+	settings := DefaultSettings()
+	p := &settings.Appearance
+	if p.TranscriptFont != "system" || p.TranscriptFontSize != 15 || p.TranscriptDensity != "comfortable" || p.TranscriptWidth != 800 {
+		t.Fatal("unexpected conversation defaults")
+	}
+	p.TranscriptWidth = 736
+	p.TranscriptFontSize = 30
+	p.TranscriptDensity = "unknown"
+	settings.Normalize()
+	if p.TranscriptWidth != 736 || p.TranscriptFontSize != 22 || p.TranscriptDensity != "comfortable" {
+		t.Fatal("invalid choices not normalized or saved width changed")
+	}
+}

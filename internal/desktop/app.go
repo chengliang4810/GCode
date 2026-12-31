@@ -206,6 +206,7 @@ type App struct {
 	// band the title bar takes above it, and the chip a repeated reference
 	// flashes.
 	panes              *workspaceRegion
+	widthPreview       *ui.Signal[float32]
 	paneRevisionSignal *ui.Signal[uint64]
 	// leafWorkspaces holds one workbench state per terminal or workspace leaf
 	// (docs/workspace-split.md section 9): a leaf owns its tabs, active surface
@@ -1501,6 +1502,8 @@ func (a *App) appearanceView(c *ui.Context) {
 // remaking the view under either would drop a gesture for nothing.
 type appearanceKey struct {
 	thinkingDisplay                           string
+	transcriptFont, transcriptDensity         string
+	transcriptFontSize                        float64
 	mode, themeID, lightThemeID, darkThemeID  string
 	accent, surface, font, codeFont           string
 	terminalFont, mathFont, activityIndicator string
@@ -1513,7 +1516,8 @@ type appearanceKey struct {
 func appearanceKeyOf(p contracts.AppearanceSettings) appearanceKey {
 	return appearanceKey{
 		thinkingDisplay: p.ThinkingDisplay,
-		mode:            p.Mode, themeID: p.ThemeID, lightThemeID: p.LightThemeID, darkThemeID: p.DarkThemeID,
+		transcriptFont:  p.TranscriptFont, transcriptDensity: p.TranscriptDensity, transcriptFontSize: p.TranscriptFontSize,
+		mode: p.Mode, themeID: p.ThemeID, lightThemeID: p.LightThemeID, darkThemeID: p.DarkThemeID,
 		accent: p.Accent, surface: p.Surface, font: p.Font, codeFont: p.CodeFont,
 		terminalFont: p.TerminalFont, mathFont: p.MathFont, activityIndicator: p.ActivityIndicator,
 		fontSize: p.FontSize, codeFontSize: p.CodeFontSize,

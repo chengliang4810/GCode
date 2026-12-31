@@ -44,7 +44,7 @@ func (a *App) infoVisibility() (float32, bool) {
 	}
 	width := float32(a.state.Settings.Appearance.TranscriptWidth)
 	if width <= 0 {
-		width = 736
+		width = contracts.DefaultTranscriptWidth
 	}
 	reserve, docked := sessionCardReserve(a.liveWidths().Chat, width)
 	visible := docked

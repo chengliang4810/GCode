@@ -424,6 +424,9 @@ type AppearanceSettings struct {
 	CodeFontSize         float64              `json:"codeFontSize"`
 	TerminalFont         string               `json:"terminalFont"`
 	TerminalFontSize     float64              `json:"terminalFontSize"`
+	TranscriptFont       string               `json:"transcriptFont"`
+	TranscriptFontSize   float64              `json:"transcriptFontSize"`
+	TranscriptDensity    string               `json:"transcriptDensity"`
 	TranscriptWidth      float64              `json:"transcriptWidth"`
 	Background           string               `json:"background"`
 	BackgroundName       string               `json:"backgroundName"`

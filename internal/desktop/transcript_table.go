@@ -26,7 +26,7 @@ type transcriptTableState struct {
 	measureFont                       ui.Font
 	id, source                        string
 	scroll, preview                   *ui.ScrollState
-	widths                            []float32
+	widths, minimum                   []float32
 	opened, downloadOpen              *ui.Signal[bool]
 	frame                             *ui.Signal[ui.Rect]
 }
@@ -96,7 +96,7 @@ func (a *App) transcriptTableBlock(document *parser.Document, index int) bool {
 			window := viewport.Get()
 			width := rootSize.Get().Width
 			if width <= 0 {
-				width = max(64, min(736, window.Width-64))
+				width = max(64, min(a.composerTranscriptWidth(), window.Width-64))
 			}
 			room := a.conversationViewport
 			if room.W <= 0 {
@@ -109,8 +109,8 @@ func (a *App) transcriptTableBlock(document *parser.Document, index int) bool {
 			if layout.viewport != nil {
 				viewport = layout.viewport()
 			}
-			if viewport > 0 && document.Block(index).Parent == 0 {
-				width = max(0, min(layout.width, viewport)-2*layout.padding)
+			if viewport > 0 && layout.width != nil && document.Block(index).Parent == 0 {
+				width = max(0, min(layout.width(), viewport)-2*layout.padding)
 				left = max(0, (viewport-width)/2-16)
 				full = width + 2*left
 			}
@@ -120,7 +120,7 @@ func (a *App) transcriptTableBlock(document *parser.Document, index int) bool {
 			}
 			return geometry{width, 0, full, canExpand}
 		}, func(g geometry) {
-			widths := fitTranscriptTableWidths(natural, g.width)
+			widths := fitTranscriptTableWidths(natural, state.minimum, g.width)
 			container := ui.Column().Style(s.Width(g.width), s.MinWidth(0), s.NoShrink(true))
 			if g.left > 0 {
 				container.Style(s.Margin(0, 0, 0, -g.left))
@@ -205,16 +205,34 @@ func (a *App) measureTranscriptTable(table transcriptTableData, state *transcrip
 		return state.widths
 	}
 	widths := make([]float32, len(table.align))
+	minimum := make([]float32, len(widths))
+	textStyle := s.Of(s.Font(font), s.FontSize(size))
+	tokens := make(map[string]float32)
 	if table.live {
 		copy(widths, state.widths)
+		copy(minimum, state.minimum)
 	}
 	for _, row := range table.rows {
 		for col, cell := range row {
-			width := c.ShapeText(cell.text, s.Of(s.Font(font), s.FontSize(size)), 0).Width
-			widths[col] = max(widths[col], min(float32(448), max(float32(64), width+24)))
+			const padding, limit = 28, 448
+			width := min(float32(limit), c.ShapeText(cell.text, textStyle, 0).Width+padding)
+			widths[col] = max(widths[col], 64, width)
+			minimum[col] = max(minimum[col], min(widths[col], 160))
+			if width <= minimum[col] {
+				continue
+			}
+			// Preserve paths and identifiers while letting adjacent CJK prose wrap.
+			for _, token := range strings.FieldsFunc(cell.text, func(r rune) bool { return r < '!' || r > '~' }) {
+				w, ok := tokens[token]
+				if !ok {
+					w = min(float32(limit), c.ShapeText(token, textStyle, 0).Width+padding)
+					tokens[token] = w
+				}
+				minimum[col] = max(minimum[col], min(width, w))
+			}
 		}
 	}
-	state.widths = append(state.widths[:0], widths...)
+	state.widths, state.minimum = widths, minimum
 	state.measureGeneration, state.measureFont = state.dataGeneration, measureFont
 	return widths
 }
@@ -227,10 +245,22 @@ func sumTableWidths(widths []float32) float32 {
 	return total
 }
 
-func fitTranscriptTableWidths(natural []float32, available float32) []float32 {
+func fitTranscriptTableWidths(natural, minimum []float32, available float32) []float32 {
 	widths := append([]float32(nil), natural...)
 	total := sumTableWidths(widths)
-	if total > 0 && total < available-2 {
+	// Keep short identifiers intact and wrap prose before scrolling comparison columns.
+	if total > available-2 {
+		var flexible float32
+		for i, w := range widths {
+			flexible += w - minimum[i]
+		}
+		if flexible > 0 {
+			fraction := min(1, (total-available+2)/flexible)
+			for i, w := range widths {
+				widths[i] -= (w - minimum[i]) * fraction
+			}
+		}
+	} else if total > 0 && total < available-2 {
 		for i := range widths {
 			widths[i] *= (available - 2) / total
 		}
@@ -532,7 +562,7 @@ func (a *App) transcriptTablePreview(table transcriptTableData, state *transcrip
 		links.Selection = linkui.BeginSelection(scope)
 		scope.Children(func() {
 			ui.DynamicOn(func() float32 { return viewport.Get().Width }, func(width float32) {
-				widths := fitTranscriptTableWidths(natural, width-82)
+				widths := fitTranscriptTableWidths(natural, state.minimum, width-82)
 				if len(table.rows) > 0 {
 					ui.Column().Key(state.key("table-preview-header")).Style(s.Width(s.Fill), s.Overflow(s.ClipX)).Label(tr("Table preview header")).Children(func() {
 						ui.Column().Style(s.Width(sumTableWidths(widths)), s.NoShrink(true), s.MarginLeft(func() float32 { return -state.preview.X() })).Children(func() {

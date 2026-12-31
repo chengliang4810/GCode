@@ -34,7 +34,6 @@ const (
 	RightWidth         float32 = 520
 	RightMin           float32 = 360
 	ChatMin            float32 = 300
-	TranscriptWidth    float32 = 736
 	TranscriptMin      float32 = 560
 	TranscriptMax      float32 = 1200
 	BubbleRadius       float32 = 18

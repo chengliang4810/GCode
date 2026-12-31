@@ -50,7 +50,7 @@ func TestTranscriptScrollbarTracksConversationPaneEdge(t *testing.T) {
 				// Moving the scrollbar must not move text under the information
 				// card, or shift the centered reading column.
 				text, ok := tt.Find("Reply 02 paragraph 11")
-				wantLeft := pane.X + max((pane.W-reserve-736)/2, 0) + 24
+				wantLeft := pane.X + max((pane.W-reserve-800)/2, 0) + 24
 				if !ok || math.Abs(float64(text.X-wantLeft)) > 1 {
 					t.Fatalf("reading column moved: text=%+v expected x=%v reserve=%v", text, wantLeft, reserve)
 				}

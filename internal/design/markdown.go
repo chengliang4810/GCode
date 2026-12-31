@@ -77,8 +77,8 @@ func TranscriptCodeBlock(block *markdown.CodeBlockView, theme *markdown.Theme) {
 	if block.Language != "" {
 		label += ", " + block.Language
 	}
-	ui.Column().Group().Role(ui.RoleGroup).Label(label).Style(s.Background(theme.CodeBlockBackground), s.Radius(theme.CodeBlockRadius), s.Overflow(s.Clip)).Children(func() {
-		ui.Row().Style(s.Align(s.Center), s.Gap(4), s.Padding(5, 6, 0, 14)).Children(func() {
+	ui.Column().Group().Role(ui.RoleGroup).Label(label).Style(s.Background(theme.CodeBlockBackground), s.BorderWidth(1), s.BorderColor(theme.CodeBlockBorder), s.Radius(theme.CodeBlockRadius), s.Overflow(s.Clip)).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(4), s.Padding(5, 6, 0, 12)).Children(func() {
 			ui.Text(block.Language).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(TextSize(TextSmall)), s.TextColor(theme.Muted)).Unselectable()
 			c := ui.Current()
 			block.CopyButton().Style(s.NoShrink(true), s.Opacity(func() float32 {

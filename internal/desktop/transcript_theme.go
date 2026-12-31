@@ -5,7 +5,6 @@ import (
 
 	"gcode/internal/design"
 	"gcode/internal/i18n"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/syntax"
 )
@@ -19,7 +18,18 @@ func (a *App) prepareTranscriptMarkdown() {
 	a.userMD.ShareSelection = true
 	p := a.palette
 	settings := a.state.Settings.Appearance
-	base := design.TextSize(design.TextBase)
+	base := float32(settings.TranscriptFontSize)
+	if a.textScale > 0 {
+		base *= a.textScale
+	}
+	base = max(design.MinTextSize, base)
+	lineHeight, spacing := float32(1.74), float32(.85)
+	switch settings.TranscriptDensity {
+	case "compact":
+		lineHeight, spacing = 1.58, .55
+	case "relaxed":
+		lineHeight, spacing = 1.92, 1.15
+	}
 	codeSize := float32(settings.CodeFontSize)
 	code := markdown.DefaultCodeColors()
 	code.Text = p.Text
@@ -30,34 +40,23 @@ func (a *App) prepareTranscriptMarkdown() {
 		}
 	}
 	user := &markdown.Theme{
-		FontSize: base, Font: design.TranscriptFont(settings.Font, i18n.Native(a.state.Settings.General.Language)), Text: p.Text, Muted: p.TranscriptSecondary(), Strong: p.Text, StrongWeight: 600,
-		CodeFont: design.MonoFont(settings.CodeFont), CodeSize: codeSize / base, InlineCodeSize: 1,
-		Link: p.Readable(p.Accent), LinkWeight: 500, BlockSpacing: 12 / base,
-		LineHeight: 1.75, CodeLineHeight: 1.5, CodeColors: code, CodeBackground: p.CodeWash,
-		CodeBlockBackground: fill, CodeBlockRadius: design.PanelRadius, CodeBlockPadding: 14 / base,
+		FontSize: base, Font: design.TranscriptFont(settings.TranscriptFont, i18n.Native(a.state.Settings.General.Language)), Text: p.Text, Muted: p.TranscriptSecondary(), Strong: p.Text, StrongWeight: 600,
+		CodeFont: design.MonoFont(settings.CodeFont), CodeSize: codeSize / base, InlineCodeSize: max(14.0/15, design.MinTextSize/base), InlineCodePadding: 4 / base,
+		Link: p.Readable(p.Accent), LinkWeight: 500, BlockSpacing: spacing, ItemSpacing: .30,
+		LineHeight: lineHeight, CodeLineHeight: 1.6, CodeColors: code, CodeBackground: p.CodeWash,
+		CodeBlockBackground: fill, CodeBlockBorder: p.Border, CodeBlockRadius: 8, CodeBlockPadding: 12 / base,
+		QuoteBackground: p.CodeWash, QuoteText: p.TranscriptSecondary(),
 		TableBorder: p.Border, TableHeader: p.Card,
 	}
-	weight := [...]style.Weight{600, 600, 600, 600, 500, 400}
-	for i, size := range [...]float32{design.TextXL, design.TextLarge, design.TextBase, design.TextBase, design.TextBase, design.TextBase} {
-		user.Headings[i] = markdown.HeadingStyle{Size: design.TextSize(size) / base, Weight: weight[i], Color: p.Text, Top: 24 / base, Bottom: 16 / base}
+	for i, size := range [...]float32{1.28, 1.16, 1.07, 1, 1, 1} {
+		user.Headings[i] = markdown.HeadingStyle{Size: size, Weight: 600, Color: p.Text, Top: .9, Bottom: .35}
 	}
 	reply := *user
-	reply.FontSize = design.TextSize(design.TextLarge)
-	reply.LineHeight = 1.7
 	reply.Text = p.ReplyText()
-	reply.BlockSpacing, reply.ItemSpacing = .85, .30
-	reply.ListIndent = 1.6 * base / reply.FontSize
-	reply.CodeSize = codeSize / reply.FontSize
-	reply.CodeLineHeight = 1.6
-	reply.CodeBlockPadding = 14 / reply.FontSize
 	if a.frosted() {
 		p.FrostedReplyCode(&reply, settings.Surface)
 	}
-	reply.InlineCodeSize = max(.88, design.MinTextSize/reply.FontSize)
 	reply.Code = p.ReplyInlineCode()
-	for i, size := range [...]float32{1.3, 1.15, 1.05, 1.05, 1.05, 1.05} {
-		reply.Headings[i] = markdown.HeadingStyle{Size: size, Weight: 600, Color: p.Text, Top: 1.7, Bottom: .4}
-	}
 	a.md.Theme, a.userMD.Theme = &reply, user
 	a.configureMathMarkdown()
 	a.userMD.Block = a.userMarkdownBlock

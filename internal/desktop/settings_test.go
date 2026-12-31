@@ -483,3 +483,24 @@ func TestFilesAutosaveOnlyShowsOriginalDelayChoices(t *testing.T) {
 		t.Fatal("autosave selection did not persist")
 	}
 }
+
+func TestConversationReadingPersistsThroughBackend(t *testing.T) {
+	app, backend := settingsTestApp(t)
+	app.section = "Appearance"
+	app.palette = design.Palette("gcode-dark", true)
+	tt := ui.NewTester(func() { ui.Current().SetTheme(app.palette.UI()); app.settingsView() }, 900, 1800)
+	for _, label := range []string{"Choose Reading density", "Relaxed", "Choose Conversation font size", "18 px", "Choose Conversation font", "Select Conversation font Geist Mono"} {
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("%s: %v", label, err)
+		}
+		tt.Frame()
+	}
+	snapshot, err := backend.Snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := snapshot.Settings.Appearance
+	if p.TranscriptDensity != "relaxed" || p.TranscriptFontSize != 18 || p.TranscriptFont != "Geist Mono" || p.FontSize != 13 || p.TranscriptWidth != 800 {
+		t.Fatalf("unexpected reading settings: %+v", p)
+	}
+}

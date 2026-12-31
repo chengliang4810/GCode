@@ -10,10 +10,13 @@ import (
 // Keep Latin text in the system face. DirectWrite skips an unavailable family.
 func TranscriptFont(name, locale string) string {
 	font := Font(name)
-	if runtime.GOOS == "windows" && locale == "zh-Hans" && font == "" {
+	if font != "" {
+		return font
+	}
+	if runtime.GOOS == "windows" && locale == "zh-Hans" {
 		return "system-ui, Noto Sans SC"
 	}
-	return font
+	return "system-ui"
 }
 
 // ApplyReferenceTypography preserves the frozen renderer's platform defaults.

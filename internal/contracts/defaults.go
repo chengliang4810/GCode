@@ -6,12 +6,30 @@ var ErrSettingsChanged = errors.New("settings changed elsewhere; review the curr
 
 const DefaultAgentConcurrency = 9
 
+const DefaultTranscriptWidth = 800
+
 const DefaultGlassSurface = "Frosted"
 
 const DefaultThreadNamingModel = "current-model"
 
-// Normalize fills only choices that have not been set.
+// Normalize fills unset choices and bounds the conversation font size.
 func (s *Settings) Normalize() {
+	p := &s.Appearance
+	if p.TranscriptFont == "" {
+		p.TranscriptFont = "system"
+	}
+	if p.TranscriptFontSize == 0 {
+		p.TranscriptFontSize = 15
+	}
+	p.TranscriptFontSize = min(22, max(13, p.TranscriptFontSize))
+	switch p.TranscriptDensity {
+	case "compact", "relaxed", "comfortable":
+	default:
+		p.TranscriptDensity = "comfortable"
+	}
+	if p.TranscriptWidth <= 0 {
+		p.TranscriptWidth = DefaultTranscriptWidth
+	}
 	if s.Appearance.Surface == "" {
 		s.Appearance.Surface = DefaultGlassSurface
 	}
@@ -40,7 +58,7 @@ func DefaultSettings() Settings {
 			ActivityIndicator: DefaultActivityIndicator, RenderMath: true, MathFont: "Fira Math", MathScale: 100,
 			Mode: "dark", LightThemeID: "gcode-light", DarkThemeID: "gcode-dark", Accent: "theme", EffortTheme: EffortThemePurple,
 			Font: "system", FontSize: 13, CodeFont: "Ioskeley Mono", CodeFontSize: 13, TerminalFont: "system", TerminalFontSize: 13,
-			TranscriptWidth: 736, MotionPreference: "system", BackgroundEffect: "none",
+			MotionPreference: "system", BackgroundEffect: "none",
 			BackgroundAdjustment: BackgroundAdjustment{FocalX: .5, FocalY: .5, Zoom: 1},
 		},
 		General: GeneralSettings{

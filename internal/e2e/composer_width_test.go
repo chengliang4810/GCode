@@ -31,6 +31,11 @@ func TestDesktopLocalComposerConversationWidth(t *testing.T) {
 				defer core.Close()
 				settings := executionSettings(t, core)
 				settings.Appearance.TranscriptWidth = 1200
+				if windowWidth == 900 {
+					settings.Appearance.TranscriptFont = "Geist"
+					settings.Appearance.TranscriptFontSize = 18
+					settings.Appearance.TranscriptDensity = "relaxed"
+				}
 				if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &settings}); err != nil {
 					t.Fatal(err)
 				}
@@ -44,7 +49,7 @@ func TestDesktopLocalComposerConversationWidth(t *testing.T) {
 				sessionID := snapshot.Sessions[0].ID
 
 				configureChat(t, core, chatEndpoint(t, func(string) string {
-					return "这是一条用于检查对话布局的本地展示消息。请比较内容区域与底部输入框在不同宽度下的位置。"
+					return "## 对话阅读\n\n调整 `TranscriptWidth` 时，输入框会跟随对话内容居中。\n\n> 已保存的宽度会保留。\n\n```go\nfunc contentWidth(pane, limit int) int {\n\treturn min(pane, limit)\n}\n```"
 				}))
 				sendTurn(t, core, sessionID, "local/assistant", "调整内容宽度后，输入框应同步调整。")
 				if err := core.Close(); err != nil {
@@ -89,13 +94,17 @@ func TestDesktopLocalComposerConversationWidth(t *testing.T) {
 						if err != nil {
 							return err
 						}
-						if got := saved.Settings.Appearance.TranscriptWidth; got != float64(width) {
+						p, want := saved.Settings.Appearance, settings.Appearance
+						if p.TranscriptFont != want.TranscriptFont || p.TranscriptFontSize != want.TranscriptFontSize || p.TranscriptDensity != want.TranscriptDensity {
+							return fmt.Errorf("reading preferences changed during width adjustment: %s %v %s", p.TranscriptFont, p.TranscriptFontSize, p.TranscriptDensity)
+						}
+						if got := p.TranscriptWidth; got != float64(width) {
 							return fmt.Errorf("width=%v, want %d", got, width)
 						}
 						return nil
 					})
 				}
-				for _, width := range []int{560, 1200, 736} {
+				for _, width := range []int{560, 1200, 800} {
 					app.act("sidebar-settings", "press", "")
 					app.act("settings-nav-Appearance", "press", "")
 					app.act("conversation-width", "focus", "")

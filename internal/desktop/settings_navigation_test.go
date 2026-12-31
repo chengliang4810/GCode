@@ -46,8 +46,12 @@ func TestSettingsReturnPreservesConversation(t *testing.T) {
 					}
 					a.OpenRoute("settings")
 					a.newConversation()
-					if a.route != "chat" || a.sessionID != "" || a.draft != "" {
-						t.Fatal("explicit new conversation did not open an empty canvas")
+					want := ""
+					if !selected {
+						want = "未发送的草稿"
+					}
+					if a.route != "chat" || a.sessionID != "" || a.draft != want {
+						t.Fatalf("canvas draft %q, want %q", a.draft, want)
 					}
 				})
 			}

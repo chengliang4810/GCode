@@ -223,7 +223,7 @@ func (a *App) settingsChoice(label string, value *string, options []settingOptio
 	}
 	sel := designsystem.SelectSignal(selected)
 	sel.Trigger.Key(label)
-	searchable := label == "Interface font" || label == "Terminal font" || label == "Code & diff font"
+	searchable := label == "Conversation font" || label == "Interface font" || label == "Terminal font" || label == "Code & diff font"
 	sel.Trigger.Label(tr("Choose ") + tr(label)).Value(shown).Style(style.MinWidth(124)).OnChange(func() {
 		*value = selected.Peek()
 		if after != nil {
@@ -755,19 +755,6 @@ func (a *App) appearanceSettings() {
 			a.settingsSizeChoice("Code font size", &p.CodeFontSize, fontSizeValues())
 		})
 		line()
-		a.settingsRow("Conversation width", "", func() {
-			width := ui.NewSignal(p.TranscriptWidth)
-			designsystem.StepSliderSignal(width, 560, 1200, 16).Key("conversation-width").Style(style.Width(150)).Label(tr("Conversation width")).OnChange(func() {
-				p.TranscriptWidth = width.Peek()
-				a.saveSettings()
-			})
-			textButton(tr("Reset")).OnClick(func() {
-				p.TranscriptWidth = 736
-				width.Set(p.TranscriptWidth)
-				a.saveSettings()
-			})
-		})
-		line()
 		a.settingsRow("Render math", "", func() { a.settingsToggle("Render math", &p.RenderMath) })
 		line()
 		a.settingsRow("Math font", "", func() {
@@ -775,6 +762,30 @@ func (a *App) appearanceSettings() {
 		})
 		line()
 		a.settingsRow("Math size", "", func() { a.settingsSizeChoice("Math size", &p.MathScale, []float64{90, 100, 110, 120, 135, 150}) })
+	})
+	sectionTitle(tr("Conversation reading"))
+	a.settingsCard(func() {
+		a.settingsRow("Conversation font", "", func() {
+			a.settingsChoice("Conversation font", &p.TranscriptFont, settingsFontOptions(false), nil)
+			a.settingsSizeChoice("Conversation font size", &p.TranscriptFontSize, []float64{13, 14, 15, 16, 17, 18, 19, 20, 21, 22})
+		})
+		line()
+		a.settingsRow("Reading density", "", func() {
+			a.settingsChoice("Reading density", &p.TranscriptDensity, []settingOption{{"compact", "Compact spacing"}, {"comfortable", "Comfortable"}, {"relaxed", "Relaxed"}}, nil)
+		})
+		line()
+		a.settingsRow("Conversation width", "", func() {
+			width := ui.NewSignal(p.TranscriptWidth)
+			designsystem.StepSliderSignal(width, minConversationWidth, maxConversationWidth, 16).Key("conversation-width").Style(style.Width(150)).Label(tr("Conversation width")).OnChange(func() {
+				p.TranscriptWidth = width.Peek()
+				a.saveSettings()
+			})
+			textButton(tr("Reset")).OnClick(func() {
+				p.TranscriptWidth = contracts.DefaultTranscriptWidth
+				width.Set(p.TranscriptWidth)
+				a.saveSettings()
+			})
+		})
 	})
 }
 
