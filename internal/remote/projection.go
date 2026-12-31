@@ -3,6 +3,7 @@ package remote
 import (
 	"bytes"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -43,9 +44,10 @@ func (k projectionKey) valid() bool {
 }
 
 type projectionWriter struct {
-	observe func(projectionKey, []byte) error
-	write   func([]byte, bool) error
-	number  int
+	observe    func(projectionKey, []byte) error
+	write      func([]byte, bool) error
+	number     int
+	changeLine bytes.Buffer
 }
 
 func (w *projectionWriter) item(key projectionKey, data []byte) error {
@@ -61,7 +63,7 @@ func (w *projectionWriter) item(key projectionKey, data []byte) error {
 		n := min(partBytes, len(data))
 		w.number++
 		part := projectionPart{Number: w.number, projectionKey: key, More: n < len(data), Data: data[:n]}
-		line, err := json.Marshal(part)
+		line, err := w.encodePart(part)
 		if err != nil {
 			return err
 		}
@@ -73,6 +75,16 @@ func (w *projectionWriter) item(key projectionKey, data []byte) error {
 		}
 		data = data[n:]
 	}
+}
+
+func (w *projectionWriter) encodePart(part projectionPart) ([]byte, error) {
+	if part.Change == 0 {
+		return json.Marshal(part)
+	}
+	// Each change can span hundreds of parts. The writer consumes each line synchronously.
+	w.changeLine.Reset()
+	err := jsonv2.MarshalWrite(&w.changeLine, &part, json.DefaultOptionsV1())
+	return w.changeLine.Bytes(), err
 }
 
 func (w *projectionWriter) finish(value any) error {
@@ -210,7 +222,9 @@ func (r *projectionReader) accept(line []byte) (final []byte, err error) {
 		return nil, errInvalidProjection
 	}
 	var part projectionPart
-	if err := json.Unmarshal(line, &part); err != nil {
+	if change, ok := decodeChangePart(line, r.buf.AvailableBuffer()); ok {
+		part = change
+	} else if err := json.Unmarshal(line, &part); err != nil {
 		return nil, err
 	}
 	if part.Number != r.number+1 || len(part.Data) == 0 || len(part.Data) > partBytes ||

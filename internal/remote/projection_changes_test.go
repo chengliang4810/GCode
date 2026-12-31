@@ -289,3 +289,121 @@ func TestWorkspaceProjectionChangePages(t *testing.T) {
 		t.Fatal("missing page replaced the previous changes")
 	}
 }
+
+func TestWorkspaceProjectionChangeWire(t *testing.T) {
+	hunks := []contracts.DiffHunk{
+		{Lines: []contracts.DiffLine{
+			{Kind: "deletion", Text: "中文\n\t\x00\"\\<>&\u2028\u2029", OldLine: 123456},
+			{Kind: "addition", Text: `,"oldLine":7,"newLine":8}`, NewLine: 654321},
+		}},
+		{Lines: []contracts.DiffLine{{Kind: "addition", Text: strings.Repeat("x", partBytes), NewLine: 1}}},
+		{Lines: []contracts.DiffLine{{Kind: "deletion", Text: "\xff", OldLine: 3}}},
+		{Lines: []contracts.DiffLine{{Kind: "context", Text: "unchanged", OldLine: 3, NewLine: 2}}},
+	}
+	changes := []contracts.Change{{Hunks: hunks}}
+	var reader projectionReader
+	pages, parts := 0, 0
+	writer := projectionWriter{
+		observe: func(key projectionKey, data []byte) error {
+			if key.Hunk == 0 {
+				return nil
+			}
+			pages++
+			want, err := json.Marshal(hunks[pages-1].Lines)
+			if err != nil || key.Hunk != pages || !bytes.Equal(data, want) {
+				t.Fatalf("page %d changed the snapshot tag input: %v", pages, err)
+			}
+			return nil
+		},
+		write: func(line []byte, final bool) error {
+			parts++
+			var part projectionPart
+			if err := json.Unmarshal(line, &part); err != nil {
+				return err
+			}
+			want, err := json.Marshal(part)
+			if err != nil || final || part.Number != parts || part.Change != 1 || !bytes.Equal(line, want) {
+				t.Fatalf("part %d changed the wire encoding: %v", parts, err)
+			}
+			_, err = reader.accept(line)
+			return err
+		},
+	}
+	if err := writer.changes(changes); err != nil {
+		t.Fatal(err)
+	}
+	if pages != len(hunks) || parts != len(hunks)+2 {
+		t.Fatalf("got %d pages in %d parts", pages, parts)
+	}
+	if err := reader.bodies.restoreChanges(changes); err != nil {
+		t.Fatal(err)
+	}
+	for i, h := range hunks {
+		data, err := json.Marshal(h.Lines)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var want []contracts.DiffLine
+		if err := json.Unmarshal(data, &want); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(changes[0].Hunks[i].Lines, want) {
+			t.Fatalf("changed lines in hunk %d", i+1)
+		}
+	}
+}
+
+func TestWorkspaceProjectionChangePageValidation(t *testing.T) {
+	const line = `{"kind":"deletion","text":"a","oldLine":1,"newLine":0}`
+	for _, tc := range []struct{ name, raw string }{
+		{"reordered", `[{"newLine":3, "kind":"addition","text":"b","oldLine":0}]`},
+		{"escaped", `[{"kind":"addition","text":"\uD83D\uDE00\/","oldLine":0,"newLine":2}]`},
+		{"truncated", "[" + line},
+		{"too many", "[" + line + "," + line + "]"},
+		{"leading zero", "[" + strings.Replace(line, ":1", ":01", 1) + "]"},
+		{"plus sign", "[" + strings.Replace(line, ":1", ":+1", 1) + "]"},
+		{"overflow", "[" + strings.Replace(line, ":1", ":18446744073709551616", 1) + "]"},
+		{"bad escape", "[" + strings.Replace(line, `"a"`, `"\x61"`, 1) + "]"},
+		{"trailing data", "[" + line + "]0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var bodies projectionBodies
+			if err := bodies.acceptChange(projectionKey{Change: 1}, []byte(`{"counts":[1]}`)); err != nil {
+				t.Fatal(err)
+			}
+			var want []contracts.DiffLine
+			valid := json.Unmarshal([]byte(tc.raw), &want) == nil && len(want) == 1
+			err := bodies.acceptChange(projectionKey{Change: 1, Hunk: 1}, []byte(tc.raw))
+			if (err == nil) != valid {
+				t.Fatalf("accepted=%v want %v, error %v", err == nil, valid, err)
+			}
+			changes := []contracts.Change{{Hunks: []contracts.DiffHunk{{}}}}
+			err = bodies.restoreChanges(changes)
+			if (err == nil) != valid || valid && !slices.Equal(changes[0].Hunks[0].Lines, want) {
+				t.Fatalf("restore mismatch: %v", err)
+			}
+		})
+	}
+}
+
+func TestWorkspaceProjectionChangePartValidation(t *testing.T) {
+	for _, tc := range []struct{ name, encoded string }{
+		{"standard", "YQ=="},
+		{"escaped", `\u0059Q==`},
+		{"raw carriage return", "Y\rQ=="},
+		{"raw newline", "YQ\n=="},
+		{"bad alphabet", "Y!Q="},
+		{"missing padding", "YQ"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			line := []byte(`{"part":1,"change":1,"more":true,"data":"` + tc.encoded + `"}`)
+			var want projectionPart
+			valid := json.Unmarshal(line, &want) == nil
+			var reader projectionReader
+			_, err := reader.accept(line)
+			if (err == nil) != valid || valid && !bytes.Equal(reader.buf.Bytes(), want.Data) {
+				t.Fatalf("accepted=%v want %v, error %v", err == nil, valid, err)
+			}
+		})
+	}
+}
