@@ -37,6 +37,7 @@ func TestRequestPrefixAndDiagnosticsAcrossProtocols(t *testing.T) {
 				t.Fatal(err)
 			}
 			state.Settings.General.RecordModelWire = true
+			state.Settings.General.Language = "zh-CN"
 			state.Settings.General.ThreadNamingModel = "first-message"
 			if err := core.UpdateSettings(t.Context(), contracts.UpdateSettings{Settings: &state.Settings}); err != nil {
 				t.Fatal(err)
@@ -117,7 +118,7 @@ func TestRequestPrefixAndDiagnosticsAcrossProtocols(t *testing.T) {
 				if protocol == model.Messages {
 					blocks := call["system"].([]any)
 					if len(blocks) != 3 || blocks[0].(map[string]any)["cache_control"] == nil || blocks[1].(map[string]any)["cache_control"] == nil || blocks[2].(map[string]any)["cache_control"] != nil {
-						t.Fatalf("expected global and project cache breakpoints followed by dynamic memory, got %d blocks", len(blocks))
+						t.Fatalf("expected global and project cache breakpoints followed by dynamic instructions, got %d blocks", len(blocks))
 					}
 					global := blocks[0].(map[string]any)["text"].(string)
 					project := blocks[1].(map[string]any)["text"].(string)
@@ -125,7 +126,7 @@ func TestRequestPrefixAndDiagnosticsAcrossProtocols(t *testing.T) {
 						t.Fatal("incorrect project prefix")
 					}
 					dynamic := blocks[2].(map[string]any)["text"].(string)
-					if !strings.HasPrefix(dynamic, "# Memory\n\nUse memory") {
+					if !strings.HasPrefix(dynamic, "# Language\n\nAlways respond in 中文.") || !strings.Contains(dynamic, "\n\n# Memory\n\nUse memory") {
 						t.Fatal("unexpected dynamic prefix")
 					}
 					system = global + "\n\n" + project + "\n\n" + dynamic
@@ -152,7 +153,7 @@ func TestRequestPrefixAndDiagnosticsAcrossProtocols(t *testing.T) {
 				if strings.Contains(system, "# Tool Usage") || strings.Contains(system, "# Subagents") {
 					t.Fatal("obsolete system section")
 				}
-				for _, name := range []string{"GLOBAL_DIAGNOSTIC", "# Skills", "OVERRIDE_DIAGNOSTIC SYSTEM_PROMPT_DYNAMIC_BOUNDARY", "# Pinned Skills", "<name>pin</name>", "# Environment", "- Primary working directory: ", "- Is a Git repository: false", "- Platform: ", "- Shell: ", "- OS version: ", "Session start date: "} {
+				for _, name := range []string{"GLOBAL_DIAGNOSTIC", "# Skills", "OVERRIDE_DIAGNOSTIC SYSTEM_PROMPT_DYNAMIC_BOUNDARY", "# Pinned Skills", "<name>pin</name>", "# Environment", "- Primary working directory: ", "- Is a Git repository: false", "- Platform: ", "- Shell: ", "- OS version: ", "Session start date: ", "# Language", "Always respond in 中文.", "# Memory", "Use memory for durable"} {
 					if strings.Count(system, name) != 1 {
 						t.Fatalf("missing or repeated %s", name)
 					}

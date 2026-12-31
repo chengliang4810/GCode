@@ -103,7 +103,7 @@ func (h *authzHost) callWith(scope hostauth.Scope, method, path, body string, wi
 	if withProtocol {
 		request.Header.Set(ProtocolHeader, strconv.Itoa(ProtocolVersion))
 	}
-	if request.URL.Path == "/v1/events" {
+	if request.URL.Path == "/v1/events" || request.URL.Path == "/v1/alerts" {
 		ctx, cancel := context.WithCancel(request.Context())
 		cancel()
 		request = request.WithContext(ctx)
