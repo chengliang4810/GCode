@@ -1,7 +1,6 @@
 package desktop
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -228,43 +227,97 @@ func TestProjectSwitchFlushesTheLeafsUnsavedEdit(t *testing.T) {
 }
 
 func TestSidebarDragReflowsConversationWhileHeld(t *testing.T) {
-	for _, width := range []float32{1600, 900} {
-		t.Run(fmt.Sprint(width), func(t *testing.T) {
+	const sidebar = 250
+	for _, tc := range []struct {
+		name  string
+		width float32
+		moves []float32
+	}{
+		{"1600", 1600, []float32{20, 60, 40}},
+		{"900", 900, []float32{20, 60, 40}},
+		{"900-boundary", 900, []float32{53, 54, 60}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			a := testApp(t)
 			a.sidebar, a.right, a.files = true, false, false
-			a.sidebarWidth = 250
+			a.sidebarWidth = sidebar
 			a.expanded["session-info-user"] = true
 			a.selectSession(a.state.Sessions[0].ID)
 			tt := ui.NewTester(a.View, 1600, 880)
 			defer tt.Close()
-			if width == 900 {
+			if tc.width == 900 {
 				a.openSessionBeside(a.state.Sessions[1].ID)
 				tt.Frame()
-				tt.Resize(width, 880)
+				tt.Resize(tc.width, 880)
 				if a.splitPanesVisible() {
 					t.Fatal("expected only the active leaf at narrow width")
 				}
 			}
-			handle, ok := paneSeamHandleAt(a, string(columnChat))
-			if !ok {
-				t.Fatal("sidebar divider missing")
-			}
+			start := conversationAreaBox(t, tt)
 			before := a.composerSurface
-			at := handle.Center()
-			tt.Press(at, 0)
-			for _, dx := range []float32{20, 60, 40} {
-				tt.MoveTo(ui.Point{X: at.X + dx, Y: at.Y})
+			measure := func(dx float32) ui.Rect {
+				t.Helper()
 				chat := conversationAreaBox(t, tt)
 				got := a.composerSurface
-				if chat.X != at.X+dx || a.conversationViewport.W != chat.W || got.Center().X != chat.Center().X ||
-					got.Y != before.Y || got.H != before.H {
+				if chat.X != sidebar+dx || chat.W != start.W-dx || a.conversationViewport != chat ||
+					got.Center().X != chat.Center().X || got.Y+got.H != before.Y+before.H || a.splitPanesVisible() {
 					t.Fatalf("dx=%g chat=%+v viewport=%+v composer=%+v, before=%+v", dx, chat, a.conversationViewport, got, before)
 				}
+				return got
 			}
-			held := a.composerSurface
-			tt.Release(ui.Point{X: at.X + 40, Y: at.Y})
-			if a.composerSurface != held {
-				t.Fatalf("composer jumped on release: %+v -> %+v", held, a.composerSurface)
+
+			// Rebuild at each width without a drag, ending back at the starting width.
+			rest := make(map[float32]ui.Rect)
+			for _, dx := range append(tc.moves, 0) {
+				a.sidebarWidth = sidebar + dx
+				a.refreshPanelLayout()
+				tt.Frame()
+				tt.Advance(composerResizeSettle)
+				got := measure(dx)
+				// At 900, the compact capacity crosses 200 between dx=53 and dx=54.
+				wantHeight := composerCompactHeight
+				if tc.width == 900 && dx >= 54 {
+					wantHeight = 104
+				}
+				if got.H != wantHeight {
+					t.Fatalf("dx=%g settled composer=%+v, want height %g", dx, got, wantHeight)
+				}
+				rest[dx] = got
+			}
+			handle, ok := paneSeamHandleAt(a, string(columnChat))
+			if !ok || handle.Center().X != sidebar || rest[0] != before {
+				t.Fatalf("unexpected drag origin: divider=%+v composer=%+v, before=%+v", handle, rest[0], before)
+			}
+			at := handle.Center()
+			tt.Press(at, 0)
+			held := measure(0)
+			if held != before {
+				t.Fatalf("composer jumped on press: %+v -> %+v", before, held)
+			}
+			for _, dx := range tc.moves {
+				tt.MoveTo(ui.Point{X: at.X + dx, Y: at.Y})
+				want := rest[dx]
+				// Narrowing expands immediately. Reversing holds the expanded row until resize settles.
+				if held.H > want.H {
+					want.Y, want.H = held.Y, held.H
+				}
+				held = measure(dx)
+				if held != want {
+					t.Fatalf("dx=%g held composer=%+v, want %+v (settled %+v)", dx, held, want, rest[dx])
+				}
+			}
+			last := tc.moves[len(tc.moves)-1]
+			tt.Release(ui.Point{X: at.X + last, Y: at.Y})
+			if got := measure(last); got != held {
+				t.Fatalf("composer jumped on release: %+v -> %+v", held, got)
+			}
+			tt.MoveTo(at)
+			if got := measure(last); got != held {
+				t.Fatalf("composer moved with the released pointer: %+v -> %+v", held, got)
+			}
+			tt.Advance(composerResizeSettle)
+			if got := measure(last); got != rest[last] {
+				t.Fatalf("dx=%g after settling: composer=%+v, want %+v", last, got, rest[last])
 			}
 		})
 	}
