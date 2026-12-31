@@ -1,0 +1,4 @@
+interface:
+  display_name: "GCode · 接口设计"
+  short_description: "为 GCode 跨模块变更明确状态归属、调用接口、生命周期和验收路径"
+  default_prompt: "使用 $gcode-architect 设计远程任务取消的最小接口与验收路径，先不改代码。"

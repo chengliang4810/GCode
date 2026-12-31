@@ -1,0 +1,4 @@
+interface:
+  display_name: "GCode · 工程工作流"
+  short_description: "处理 GCode 跨模块开发、复杂修复和多阶段任务，按风险选择验证流程"
+  default_prompt: "使用 $gcode-pstack 检查切换分屏和新对话时草稿是否相互独立，先只调查并给出证据。"

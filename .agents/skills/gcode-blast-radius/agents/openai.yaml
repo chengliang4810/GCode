@@ -1,0 +1,4 @@
+interface:
+  display_name: "GCode · 影响分析"
+  short_description: "从 GCode 共享状态追到各端调用方，验证最容易遗漏的回归路径"
+  default_prompt: "使用 $gcode-blast-radius 检查当前输入框变更会影响哪些会话和分屏路径。"

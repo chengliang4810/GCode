@@ -1,0 +1,4 @@
+interface:
+  display_name: "GCode · 防止回归"
+  short_description: "将 GCode 反复出现的错误转成可验证的结构、静态检查或回归测试"
+  default_prompt: "使用 $gcode-correct 让页面绕过共享按钮样式的错误能被现有检查拦住。"

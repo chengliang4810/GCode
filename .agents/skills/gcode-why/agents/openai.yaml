@@ -1,0 +1,4 @@
+interface:
+  display_name: "GCode · 决策追溯"
+  short_description: "追踪 GCode 历史提交和设计决策，区分原始动机与当前行为"
+  default_prompt: "使用 $gcode-why 查清本机桌面为什么直接调用 Go 核心，给出依据。"

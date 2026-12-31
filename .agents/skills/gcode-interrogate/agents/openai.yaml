@@ -1,0 +1,4 @@
+interface:
+  display_name: "GCode · 独立审查"
+  short_description: "对 GCode 变更提出可复现的反例，按证据筛选缺陷并标明风险"
+  default_prompt: "使用 $gcode-interrogate 只审查当前差异，优先找会导致数据丢失或任务重复执行的问题。"
