@@ -368,7 +368,6 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
     val retry = pending?.retryFor(intent)
     val selectedModel = retry?.modelID ?: if (draftID.isEmpty()) catalog.selection(model) else ""
     val resolver = LocalContext.current.contentResolver
-    val list = key(id) { rememberLazyListState() }
     var searching by rememberSaveable { mutableStateOf(false) }
     val selection = remember(tab, activeSession) { ThreadSelection() }
     var history by remember(id) { mutableStateOf(false) }
@@ -406,6 +405,7 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
     links.Menu()
     val keyboard = WindowInsets.isImeVisible
     val viewingChat = (tab == HostTab.Chat || workSession != null) && !(history && session != null)
+    val compactChat = viewingChat && activeSession != null && availableHeight < 320.dp
     val inputOnly = keyboard && availableHeight < 240.dp && viewingChat && (activeSession != null || searching)
     if (!inputOnly && viewingChat) {
         val title = if (activeSession == null) null else session?.optString("Title").orEmpty().ifBlank { "新对话" }
@@ -530,12 +530,8 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
                 }
             }
         } else Box(Modifier.weight(1f).fillMaxWidth().then(swipe)) {
-            val latest = messages.lastOrNull()?.getString("ID")
-            // 先记录追加前的位置。列表按稳定 key 保留历史阅读位置，底部才跟随新消息。
-            val following = remember(list, latest) { !list.canScrollBackward }
-            LaunchedEffect(list, latest) {
-                if (latest != null && following && !list.isScrollInProgress) list.scrollToItem(0)
-            }
+            if (messages.isEmpty()) return@Box
+            val list = rememberTranscriptState(screen, id, messages)
             LazyColumn(
                 Modifier.fillMaxSize().touchRipple().sendRipple(ripple), state = list,
                 reverseLayout = true, verticalArrangement = Arrangement.spacedBy(Theme.Spacing.messageGap, Alignment.Top),
@@ -561,16 +557,27 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
                                     }
                                 }
                             }
-                        } else MessageContent(host, msg)
+                        } else {
+                            val anchor = screen.reading[id]?.takeIf { it.rowID == msg.getString("ID") }
+                            MessageContent(host, msg, anchor?.height ?: 0)
+                        }
                     }
                 }
             }
-            if (browser != null && session?.optString("Status") == "working") {
-                val active = remember(snapshot, id) { browserActivity(messages) }
-                val turn = messages.lastOrNull { it.optString("Role") == "user" }?.optString("ID")
-                var hidden by remember(browser, turn) { mutableStateOf(false) }
-                if (active != null && !browser.visible && !hidden) Box(Modifier.align(Alignment.BottomEnd)) {
-                    key(active) { BrowserPip(browser) { hidden = true } }
+            Row(Modifier.align(Alignment.BottomEnd), verticalAlignment = Alignment.Bottom) {
+                if (list.canShowLatestAction()) {
+                    val scope = rememberCoroutineScope()
+                    Box(Modifier.padding(Theme.Spacing.compact)) {
+                        FloatingAction("arrow.down", "回到最新消息") { scope.launch { list.scrollToItem(0) } }
+                    }
+                }
+                if (browser != null && session?.optString("Status") == "working") {
+                    val active = remember(snapshot, id) { browserActivity(messages) }
+                    val turn = messages.lastOrNull { it.optString("Role") == "user" }?.optString("ID")
+                    var hidden by remember(browser, turn) { mutableStateOf(false) }
+                    if (active != null && !browser.visible && !hidden) {
+                        key(active) { BrowserPip(browser) { hidden = true } }
+                    }
                 }
             }
         }
@@ -726,7 +733,7 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
             }
         }
     }
-    if (!selection.active && (tab != HostTab.Chat || selected != "")) HostTabBar(tab, workPending) { next ->
+    if (!selection.active && !compactChat && (tab != HostTab.Chat || selected != "")) HostTabBar(tab, workPending) { next ->
         answering = null
         workSession = null
         if (next != tab) {

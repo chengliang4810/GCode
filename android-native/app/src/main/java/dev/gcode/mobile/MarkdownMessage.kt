@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.dp
@@ -21,10 +22,14 @@ import kotlinx.coroutines.*
 private fun Node.children()=generateSequence(firstChild){it.next}.toList()
 
 @Composable
-fun MarkdownMessage(source:String) {
+fun MarkdownMessage(source: String, loadingHeightPx: Int = 0) {
     var blocks by remember(source) { mutableStateOf<List<MarkdownBlock>?>(null) }
     LaunchedEffect(source){ blocks=withContext(Dispatchers.Default){MarkdownSplitter.split(source)} }
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+        // 空行低于已保存的滚动偏移时，列表首帧就会跳过正在恢复的回复。
+        if (blocks == null && loadingHeightPx > 0) {
+            Spacer(Modifier.height(with(LocalDensity.current) { loadingHeightPx.toDp() }))
+        }
         blocks?.forEach { block ->
             key(block.id){
                 when(val kind=block.kind){
@@ -124,7 +129,7 @@ internal fun CodePanel(language:String,text:String){
 }
 
 @Composable
-fun MessageContent(host: hostkit.Client, message:org.json.JSONObject){
+fun MessageContent(host: hostkit.Client, message: org.json.JSONObject, loadingHeightPx: Int = 0) {
     val role=message.getString("Role")
     val text=message.getString("Text")
     val symbol=when(role){
@@ -133,8 +138,7 @@ fun MessageContent(host: hostkit.Client, message:org.json.JSONObject){
         "agent"->"person.2"
         "attachment"->"paperclip"
         "reasoning"->"brain"
-        "user"->{ MarkdownMessage(text);return }
-        else->{ MarkdownMessage(text);return }
+        else -> { MarkdownMessage(text, loadingHeightPx); return }
     }
     val detail=message.optString("Detail")
     var open by remember(message.getString("ID")){mutableStateOf(false)}

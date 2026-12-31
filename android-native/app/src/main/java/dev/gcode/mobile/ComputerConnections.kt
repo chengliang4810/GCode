@@ -101,6 +101,7 @@ internal class ComputerScreen {
     var attempt by mutableIntStateOf(0)
     var busy by mutableStateOf(false)
     val drafts = mutableStateMapOf<String, ChatDraft<Submission>>()
+    val reading = mutableMapOf<String, ReadingAnchor>()
     val queueEdits = mutableStateMapOf<String, QueueEdit>()
     val questions = QuestionFrames()
     val projectDrafts = ProjectDrafts<Submission>()
@@ -121,16 +122,17 @@ internal class ComputerScreen {
         canManageMemory = frame.optBoolean("CanManageMemory")
         if (!canManageMemory) memoryRequested = false
         if (target.work) workSnapshot = frame else snapshot = frame
-        if (drafts.isEmpty() && queueEdits.isEmpty()) return
+        if (drafts.isEmpty() && queueEdits.isEmpty() && reading.isEmpty()) return
         if (target.work || target.id.isNotEmpty() || !target.accepts(frame) || target != watch(true)) return
         val sessions = frame.optJSONArray("Sessions") ?: return
-        val missing = (drafts.keys + queueEdits.keys).toMutableSet()
+        val missing = (drafts.keys + queueEdits.keys + reading.keys).toMutableSet()
         for (index in 0 until sessions.length()) {
             val id = sessions.optJSONObject(index)?.optString("ID")?.takeIf { it.isNotBlank() } ?: return
             missing.remove(id)
             if (missing.isEmpty()) return
         }
         for (id in missing) {
+            reading.remove(id)
             if (drafts[id]?.inFlight == false) drafts.remove(id)
             if (queueEdits[id]?.saving == false) queueEdits.remove(id)
         }
@@ -156,6 +158,7 @@ internal class ComputerScreen {
             route = WorkTarget(notice.boardID, notice.cardID, notice.operationID)
         } else {
             tab.value = HostTab.Chat
+            reading.remove(notice.sessionID)
             selected = notice.sessionID.takeIf { it.isNotBlank() }
             route = null
         }

@@ -189,6 +189,14 @@ fun SearchField(
 
 class SwipeAction(val title: String, val symbol: String, val color: Color, val action: () -> Unit)
 
+@Composable
+internal fun FloatingAction(symbol: String, label: String, onClick: () -> Unit) {
+    Box(Modifier.size(Theme.Spacing.action).floatingChrome(CircleShape).pressable { onClick() }
+        .semantics { role = Role.Button }, contentAlignment = Alignment.Center) {
+        Sym(symbol, toolbarSymbolSize(symbol), Theme.Text.primary, contentDescription = label)
+    }
+}
+
 /** iOS 26 groups adjacent toolbar buttons into one glass capsule. */
 @Composable
 fun NavButtonGroup(spacing: Dp = 5.dp, content: @Composable RowScope.() -> Unit) {

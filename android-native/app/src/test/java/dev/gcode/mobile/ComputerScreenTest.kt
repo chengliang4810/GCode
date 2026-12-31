@@ -4,6 +4,35 @@ import org.junit.Test
 import org.json.JSONObject
 
 class ComputerScreenTest {
+    @Test fun readingAnchorTracksTheSameRowAcrossAppendsAndDisappearingQueueEntries() {
+        val first = ComputerScreen()
+        val second = ComputerScreen()
+        val rows = listOf("a", "b", "queue:q", "c").map { JSONObject().put("ID", it) }
+        first.reading["shared"] = ReadingAnchor("b", 53, 319)
+        check(first.reading["shared"].startIn(rows) == (2 to 53))
+        check(first.reading["shared"].startIn(rows + JSONObject().put("ID", "d")) == (3 to 53))
+        check(first.reading["shared"].startIn(rows.take(2)) == (0 to 53))
+        check(ReadingAnchor("queue:q", 31, 146).startIn(rows.take(2)) == (0 to 0))
+        check(second.reading["shared"].startIn(rows) == (0 to 0))
+        check(first.reading["other"].startIn(rows) == (0 to 0))
+    }
+
+    @Test fun onlyAnOnlineListOrOpeningANoticeClearsSavedReadingPositions() {
+        val screen = ComputerScreen()
+        val item = ReadingAnchor("message", 23, 138)
+        for (id in listOf("active", "archived", "removed")) screen.reading[id] = item
+        val list = screen.watch(true)
+        val rows = org.json.JSONArray().put(JSONObject().put("ID", "active"))
+            .put(JSONObject().put("ID", "archived").put("Archived", true))
+        val frame = JSONObject().put("SessionID", "").put("CanControl", true).put("Sessions", rows)
+        screen.receive(list, frame.put("Offline", true))
+        check(screen.reading.size == 3)
+        screen.receive(list, frame.put("Offline", false))
+        check(screen.reading.keys == setOf("active", "archived"))
+        screen.open(MobileNotice("pc", "电脑", "id", "", "", "active", "", "", "", 1L, true, false))
+        check(screen.reading == mapOf("archived" to item))
+    }
+
     @Test fun onlyACompleteOnlineListReleasesDraftsOfDeletedSessions() {
         val screen = ComputerScreen()
         val list = screen.watch(true)
