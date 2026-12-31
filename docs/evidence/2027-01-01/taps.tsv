@@ -1,0 +1,11 @@
+version	case	action	width_dp	scale	x_px	y_px	popup_y1_px	popup_y2_px	banner_visible_after	reached_target
+before	big1	新对话	320	2	576	123	69	261	0	0
+before	big2	新对话	320	2	576	123	69	261	0	0
+before	normal	新对话	392	1	720	144	90	282	0	0
+before	search	搜索会话	392	1	624	144	90	282	0	0
+before	history	历史	392	1	720	144	90	282	0	0
+after	big1	新对话	320	2	576	123	NA	NA	1	1
+after	big2	新对话	320	2	576	123	NA	NA	1	1
+after	normal	新对话	392	1	720	144	NA	NA	1	1
+after	search	搜索会话	392	1	624	144	NA	NA	1	1
+after	history	历史	392	1	720	144	NA	NA	1	1
