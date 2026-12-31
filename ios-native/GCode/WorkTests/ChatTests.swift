@@ -2,6 +2,15 @@ import Foundation
 import XCTest
 
 final class ChatTests: XCTestCase {
+    func testOpeningANoticeOnTheSameComputerStartsANewPresentation() {
+        let computer = UUID()
+        let original = ComputerSelection(computer: computer)
+        let reopened = ComputerSelection(computer: computer)
+        XCTAssertEqual(original.computer, reopened.computer)
+        XCTAssertNotEqual(original.id, reopened.id)
+        XCTAssertNotEqual(original.id, ComputerSelection(computer: UUID()).id)
+    }
+
     func testHistoryAppliesEachRequestedPageOnceAndRetriesTheSameCursor() throws {
         let first = #"{"Messages":[{"ID":"a","Role":"user","Text":"问题"}],"Next":"a","Total":2}"#
         let last = #"{"Messages":[{"ID":"b","Role":"assistant","Text":"答复"}],"Next":"","Total":2}"#

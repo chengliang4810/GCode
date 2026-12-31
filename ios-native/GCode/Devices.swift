@@ -4,7 +4,8 @@ import UserNotifications
 @MainActor
 final class Devices: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
     @Published private(set) var hosts: [Connection] = []
-    @Published private(set) var active: UUID?
+    @Published private(set) var selection = ComputerSelection(computer: nil)
+    var active: UUID? { selection.computer }
     @Published var invitation: String?
     @Published var switching = false
     @Published var banner: DeviceNotice?
@@ -26,7 +27,8 @@ final class Devices: NSObject, ObservableObject, UNUserNotificationCenterDelegat
                 host.connect("", "", "", saved: saved)
             } else { host.problem = "无法读取配对凭据，请解锁后重试。" }
         }
-        active = hosts.first { $0.id.uuidString == defaults.string(forKey: "activeComputer") }?.id ?? hosts.first?.id
+        let saved = hosts.first { $0.id.uuidString == defaults.string(forKey: "activeComputer") }
+        selection = ComputerSelection(computer: saved?.id ?? hosts.first?.id)
         if hosts.isEmpty { add() }
     }
 
@@ -35,7 +37,7 @@ final class Devices: NSObject, ObservableObject, UNUserNotificationCenterDelegat
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         }
         switching = false
-        active = host.id
+        selection = ComputerSelection(computer: host.id)
         if host.id != pairing { defaults.set(host.id.uuidString, forKey: "activeComputer") }
     }
 

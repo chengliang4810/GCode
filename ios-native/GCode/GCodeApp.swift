@@ -183,6 +183,7 @@ struct HostView: View {
     @State private var code = ""
     @State private var password = ""
     @State private var selected: ChatDrafts<HostkitSubmission>.Page?
+    @State private var showingHistory = false
     @Binding var tab: MobileTab
     @State private var workPath: [WorkRoute] = []
     @State private var memory = false
@@ -341,9 +342,12 @@ struct HostView: View {
                                 .toolbar {
                                     if !id.isEmpty {
                                         ToolbarItem(placement: .topBarTrailing) {
-                                            NavigationLink("历史") { MessageHistory(client: client, session: id).browserLinks(client, session: id) }
+                                            Button("历史") { showingHistory = true }
                                         }
                                     }
+                                }
+                                .navigationDestination(isPresented: $showingHistory) {
+                                    MessageHistory(client: client, session: id).browserLinks(client, session: id)
                                 }
                             }
                         }
@@ -396,6 +400,7 @@ struct HostView: View {
                     host.route = nil
                     host.answers = AnswerPath()
                     screen = false
+                    showingHistory = false
                     switch alert.destination {
                     case .conversation(let id):
                         tab = .chats

@@ -53,6 +53,7 @@ extension View {
 private struct PicturePreview: View {
     let client: HostkitClient
     let selection: PictureSelection
+    @EnvironmentObject private var devices: Devices
     @Environment(\.dismiss) private var dismiss
     @State private var image: UIImage?
     @State private var failed = false
@@ -84,6 +85,7 @@ private struct PicturePreview: View {
                 }
             }
         }
+        .onChange(of: devices.selection.id) { dismiss() }
         .task(id: attempt) {
             failed = false
             guard let request = client.prepareResource(selection.picture.Ref) else {

@@ -2,6 +2,11 @@ import CryptoKit
 import Foundation
 import Observation
 
+struct ComputerSelection: Identifiable {
+    let id = UUID()
+    let computer: UUID?
+}
+
 struct Entry: Decodable, Identifiable {
     let ID, Title, Project, Status: String
     let Archived, Pinned: Bool
