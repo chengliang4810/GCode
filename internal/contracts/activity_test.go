@@ -2,6 +2,22 @@ package contracts
 
 import "testing"
 
+func TestTaskToolKinds(t *testing.T) {
+	for name, want := range map[string]ToolKind{
+		"task_status": ToolTaskStatus,
+		"task_output": ToolTaskOutput,
+		"task_stop":   ToolTaskStop,
+		"bash_output": ToolUnknown,
+		"kill_shell":  ToolUnknown,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := ToolKindFor(name); got != want {
+				t.Fatalf("ToolKindFor(%q) = %q, want %q", name, got, want)
+			}
+		})
+	}
+}
+
 func TestActivitySummaryUsesInvocationIdentityAndUniqueEditedPaths(t *testing.T) {
 	one := 1
 	blocks := []Block{
