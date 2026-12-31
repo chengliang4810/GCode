@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -316,7 +315,7 @@ func (c *Client) watchState(id string, work, alerts bool) int64 {
 		}
 		offline := false
 		var batch, tick <-chan time.Time
-		var toolMessage *contracts.Message
+		var reply liveReply
 		for {
 			select {
 			case <-ctx.Done():
@@ -342,14 +341,7 @@ func (c *Client) watchState(id string, work, alerts bool) int64 {
 				if e.Kind == contracts.EventConnectionConnected {
 					offline = false
 				}
-				// 工具开始和结束由单条消息通知，直到宿主替换消息域才进入镜像。
-				if e.Replaces(contracts.DomainMessages) {
-					toolMessage = nil
-				} else if m := e.Message; m != nil && id != "" && m.SessionID == id {
-					if slices.ContainsFunc(m.Blocks, func(b contracts.Block) bool { return b.Tool != nil }) {
-						toolMessage = m
-					}
-				}
+				reply.apply(id, e, c.client.LocalSnapshot)
 				if batch == nil {
 					batch = time.After(33 * time.Millisecond)
 				}
@@ -359,7 +351,7 @@ func (c *Client) watchState(id string, work, alerts bool) int64 {
 				tick = nil
 			}
 			batch = nil
-			value, liveDuration := project(c.viewSnapshot(toolMessage), id, c.client.DeviceScope(), offline, work)
+			value, liveDuration := project(reply.merge(c.client.LocalSnapshot()), id, c.client.DeviceScope(), offline, work)
 			publish(value)
 			if !liveDuration {
 				tick = nil
@@ -369,26 +361,6 @@ func (c *Client) watchState(id string, work, alerts bool) int64 {
 		}
 	}()
 	return c.version
-}
-
-func (c *Client) viewSnapshot(toolMessage *contracts.Message) contracts.Snapshot {
-	s := c.client.LocalSnapshot()
-	if toolMessage == nil || toolMessage.TurnID == "" {
-		return s
-	}
-	id := toolMessage.SessionID
-	messages, ok := s.Messages[id]
-	if !ok || contracts.ActiveRunID(s, id) != toolMessage.TurnID {
-		return s
-	}
-	for i := len(messages) - 1; i >= 0; i-- {
-		if messages[i].ID == toolMessage.ID {
-			messages[i] = *toolMessage
-			return s
-		}
-	}
-	s.Messages[id] = append(messages, *toolMessage)
-	return s
 }
 
 // Next blocks off the UI thread; an empty result ends this subscription.
