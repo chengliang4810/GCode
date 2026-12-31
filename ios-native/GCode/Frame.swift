@@ -215,6 +215,20 @@ final class ChatDrafts<Submission> {
     func hasDraft(in id: String) -> Bool { sessions[id]?.hasDraft == true }
     func removeSession(_ id: String) { sessions.removeValue(forKey: id) }
 
+    func receiveList(_ frame: Frame) {
+        guard !sessions.isEmpty, MobileSubscription.session("").accepts(frame), let rows = frame.Sessions else { return }
+        var missing = Set(sessions.keys)
+        for row in rows {
+            guard !row.id.isEmpty else { return }
+            missing.remove(row.id)
+            if missing.isEmpty { return }
+        }
+        for id in missing {
+            guard let input = sessions[id], !input.busy, input.unconfirmed == nil else { continue }
+            sessions.removeValue(forKey: id)
+        }
+    }
+
     func open(project: String) {
         guard current.project != project else { return }
         if current.hasDraft || current.busy || !current.model.isEmpty {

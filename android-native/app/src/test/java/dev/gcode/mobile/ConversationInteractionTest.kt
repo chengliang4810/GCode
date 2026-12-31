@@ -125,10 +125,11 @@ class ConversationInteractionTest {
         page.save("id", drafts)
         val reopened = drafts.getValue("id")
         check(!reopened.hasInput && reopened.hasDraft && reopened.unconfirmed.value?.submission == "previous")
+        check(reopened.inFlight)
         check(reopened.unconfirmed.value!!.reviewText.contains(sent.text))
         reopened.text.value = sent.text
         check(!ChatDraft<String>().confirm(sent))
-        check(reopened.confirm(sent) && !reopened.keep)
+        check(reopened.confirm(sent) && !reopened.keep && !reopened.inFlight)
     }
 
     @Test fun recencyUsesLocalDayBoundariesAndChineseLabels() {

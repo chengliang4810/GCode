@@ -4,6 +4,36 @@ import org.junit.Test
 import org.json.JSONObject
 
 class ComputerScreenTest {
+    @Test fun onlyACompleteOnlineListReleasesDraftsOfDeletedSessions() {
+        val screen = ComputerScreen()
+        val list = screen.watch(true)
+        val keep = listOf("archived", "active", "uploading", "reading")
+        val attachment = ChatAttachment("draft.txt", ByteArray(1024))
+        for (id in keep + "removed") {
+            screen.drafts[id] = ChatDraft()
+            screen.drafts.getValue(id).file.value = attachment
+        }
+        screen.drafts.getValue("reading").readingFile.value = true
+        screen.drafts.getValue("uploading").submitting = true
+        screen.queueEdits["removed"] = QueueEdit("q", "草稿", emptyList())
+        screen.queueEdits["uploading"] = QueueEdit("saving", "保存中", emptyList()).also { it.saving = true }
+        val rows = org.json.JSONArray().put(JSONObject().put("ID", "archived").put("Archived", true))
+            .put(JSONObject().put("ID", "active"))
+        val frame = JSONObject().put("Offline", true).put("SessionID", "").put("CanControl", true)
+        screen.receive(list, frame.put("Sessions", rows))
+        screen.receive(list, frame.put("Offline", false).put("Error", "重连失败"))
+        screen.receive(list, frame.put("Error", "").put("Sessions", JSONObject.NULL))
+        screen.receive(list.copy(work = true), frame.put("Sessions", rows))
+        screen.receive(list.copy(id = "active"), frame.put("SessionID", "active"))
+        check(screen.drafts["removed"]?.file?.value === attachment && screen.queueEdits.containsKey("removed"))
+        screen.receive(list, frame.put("SessionID", ""))
+        check(screen.drafts["removed"] == null && screen.queueEdits["removed"] == null) {
+            "Deleted session still holds ${screen.drafts["removed"]?.file?.value?.bytes?.size} attachment bytes"
+        }
+        check(screen.queueEdits["uploading"]?.saving == true)
+        check(keep.all { screen.drafts[it]?.file?.value === attachment })
+    }
+
     @Test fun queueEditorsFollowTheirComputerAndSessionAcrossScreenChanges() {
         val first = ComputerScreen()
         val second = ComputerScreen()

@@ -64,10 +64,7 @@ internal class ComputerConnection(val computer: Computer, val host: Client, priv
                 online = !next.optBoolean("Offline")
                 MobileNotifications.update(computer, next)
                 if (!visible) continue
-                screen.workPending = next.optBoolean("WorkPending")
-                screen.canManageMemory = next.optBoolean("CanManageMemory")
-                if (!screen.canManageMemory) screen.memoryRequested = false
-                if (work) screen.workSnapshot = next else screen.snapshot = next
+                screen.receive(watch, next)
                 confirmed = watch.takeIf { it.accepts(next) }
             }
         } catch (e: CancellationException) {
@@ -117,6 +114,26 @@ internal class ComputerScreen {
     fun watch(visible: Boolean): ComputerWatch {
         val work = visible && watchingWork
         return ComputerWatch(visible, work, if (visible && !work) sessionID else "", attempt, navigation)
+    }
+
+    fun receive(target: ComputerWatch, frame: JSONObject) {
+        workPending = frame.optBoolean("WorkPending")
+        canManageMemory = frame.optBoolean("CanManageMemory")
+        if (!canManageMemory) memoryRequested = false
+        if (target.work) workSnapshot = frame else snapshot = frame
+        if (drafts.isEmpty() && queueEdits.isEmpty()) return
+        if (target.work || target.id.isNotEmpty() || !target.accepts(frame) || target != watch(true)) return
+        val sessions = frame.optJSONArray("Sessions") ?: return
+        val missing = (drafts.keys + queueEdits.keys).toMutableSet()
+        for (index in 0 until sessions.length()) {
+            val id = sessions.optJSONObject(index)?.optString("ID")?.takeIf { it.isNotBlank() } ?: return
+            missing.remove(id)
+            if (missing.isEmpty()) return
+        }
+        for (id in missing) {
+            if (drafts[id]?.inFlight == false) drafts.remove(id)
+            if (queueEdits[id]?.saving == false) queueEdits.remove(id)
+        }
     }
 
     fun switchTab(next: HostTab) {

@@ -23,7 +23,8 @@ internal class ChatDraft<T> {
     var issue by mutableStateOf("")
     val hasInput get() = text.value.isNotBlank() || file.value != null
     val hasDraft get() = hasInput || unconfirmed.value != null
-    val keep get() = hasDraft || readingFile.value || submitting
+    val inFlight get() = readingFile.value || submitting || unconfirmed.value != null
+    val keep get() = hasInput || inFlight
 
     fun confirm(sent: SendIntent): Boolean {
         if (sent.composer !== this || sent.project != project.value) return false

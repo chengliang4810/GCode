@@ -2,6 +2,32 @@ import Foundation
 import XCTest
 
 final class ChatTests: XCTestCase {
+    func testOnlyTheCompleteListReleasesDeletedIdleDrafts() throws {
+        let raw = #"""
+        {"SessionID":"","Offline":true,"Error":"","CanControl":true,
+         "Sessions":[{"ID":"archived","Title":"归档","Project":"p","Status":"idle","Archived":true,"Pinned":false}]}
+        """#
+        var frame = try JSONDecoder().decode(Frame.self, from: Data(raw.utf8))
+        let book = ChatDrafts<UUID>()
+        for id in ["gone", "archived", "reading", "sending", "pending"] {
+            book.session(id).attachment = ChatAttachment(name: "note.txt", data: Data([1]))
+        }
+        book.session("reading").readingFile = true
+        book.session("sending").pending = true
+        let pending = book.session("pending")
+        pending.unconfirmed = PreparedSend(intent: pending.intent, modelID: "", submission: UUID())
+        book.receiveList(frame)
+        XCTAssertTrue(book.hasDraft(in: "gone"))
+        frame.Offline = false
+        frame.SessionID = "another"
+        book.receiveList(frame)
+        XCTAssertTrue(book.hasDraft(in: "gone"))
+        frame.SessionID = ""
+        book.receiveList(frame)
+        XCTAssertFalse(book.hasDraft(in: "gone"))
+        for id in ["archived", "reading", "sending", "pending"] { XCTAssertTrue(book.hasDraft(in: id)) }
+    }
+
     func testReadOnlyCanInspectQueueWithoutSendingOrCreatingThreads() throws {
         let raw = #"""
         {"SessionID":"s","Offline":false,"Error":"","CanControl":false,

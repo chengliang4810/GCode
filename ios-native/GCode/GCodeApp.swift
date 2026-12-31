@@ -125,6 +125,7 @@ final class Connection: ObservableObject, Identifiable {
                     case .alerts: continue
                     case .session(let id):
                         showingWork = false
+                        if id.isEmpty { drafts.receiveList(value) }
                         frame = value
                         if watchedSession != id { watchedSession = id }
                     case .work, .memory:
