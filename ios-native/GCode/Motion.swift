@@ -40,6 +40,19 @@ struct ComposerPressStyle: ButtonStyle {
     }
 }
 
+struct ScrollToLatestButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "arrow.down").font(.title3.weight(.semibold))
+        }
+        .buttonStyle(ComposerPressStyle())
+        .background(.regularMaterial, in: Circle())
+        .accessibilityLabel("回到最新消息")
+    }
+}
+
 struct ComposerButton: View {
     let title: String
     let symbol: String

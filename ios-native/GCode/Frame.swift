@@ -132,6 +132,7 @@ final class ChatInput<Submission> {
     var draft = ""
     var followUp = false
     var attachment: ChatAttachment?
+    private var readingID: String?
     var unconfirmed: PreparedSend<Submission>?
     var readingFile = false
     var pending = false
@@ -146,6 +147,24 @@ final class ChatInput<Submission> {
     var hasInput: Bool { attachment != nil || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     var busy: Bool { pending || stopping || readingFile }
     var hasDraft: Bool { hasInput || unconfirmed != nil }
+
+    func readingTarget(in messages: [Message]) -> String? {
+        if let readingID, messages.contains(where: { $0.id == readingID }) { return readingID }
+        return messages.last?.id
+    }
+
+    func recordReading(_ row: String?, in messages: [Message]) {
+        guard let row, let latest = messages.last?.id else { return }
+        if row == latest {
+            readLatest()
+        } else if row != readingID, messages.contains(where: { $0.id == row }) {
+            readingID = row
+        }
+    }
+
+    func readLatest() {
+        if readingID != nil { readingID = nil }
+    }
 
     var intent: SendIntent {
         SendIntent(composer: composerID, session: session, project: project, model: model, text: draft,

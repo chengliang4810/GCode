@@ -2,6 +2,39 @@ import Foundation
 import XCTest
 
 final class ChatTests: XCTestCase {
+    func testReadingPositionBelongsToOneSessionOnOneComputer() throws {
+        let raw = #"""
+        {"SessionID":"same","CanControl":true,"Offline":false,"Error":"",
+         "Messages":[{"ID":"one","Role":"user","Text":"问题"},{"ID":"two","Role":"assistant","Text":"答复"},
+                     {"ID":"three","Role":"assistant","Text":"追加"}]}
+        """#
+        let frame = try JSONDecoder().decode(Frame.self, from: Data(raw.utf8))
+        let all = try XCTUnwrap(frame.Messages)
+        let original = Array(all.prefix(2))
+        let first = ChatDrafts<UUID>()
+        let second = ChatDrafts<UUID>()
+        let input = first.session("same")
+        input.draft = "未发"
+        XCTAssertEqual(input.readingTarget(in: original), "two")
+        input.recordReading("one", in: original)
+        input.recordReading(nil, in: [])
+        input.recordReading("missing", in: all)
+        XCTAssertNil(input.readingTarget(in: []))
+        XCTAssertEqual(first.page("same").input.readingTarget(in: all), "one")
+        XCTAssertEqual(first.page("other").input.readingTarget(in: all), "three")
+        XCTAssertEqual(second.page("same").input.readingTarget(in: all), "three")
+        XCTAssertEqual(input.readingTarget(in: Array(all.dropFirst())), "three")
+        input.readLatest()
+        XCTAssertEqual(input.readingTarget(in: all), "three")
+        XCTAssertEqual(input.draft, "未发")
+        input.recordReading("one", in: original)
+        input.recordReading("two", in: original)
+        XCTAssertEqual(input.readingTarget(in: all), "three")
+        input.recordReading("one", in: all)
+        first.removeSession("same")
+        XCTAssertEqual(first.page("same").input.readingTarget(in: all), "three")
+    }
+
     func testOnlyTheCompleteListReleasesDeletedIdleDrafts() throws {
         let raw = #"""
         {"SessionID":"","Offline":true,"Error":"","CanControl":true,

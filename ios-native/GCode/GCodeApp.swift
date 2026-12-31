@@ -397,6 +397,7 @@ struct HostView: View {
                     case .conversation(let id):
                         tab = .chats
                         if selected?.input.session != id { selected = host.drafts.page(id) }
+                        selected?.input.readLatest()
                     case .operation: tab = .work; legion = true; workPath = [alert.destination]
                     default: tab = .work; legion = false; workPath = [alert.destination]
                     }
@@ -629,11 +630,12 @@ struct Chat: View {
     private var messages: [Message] { projection?.SessionID == id ? projection?.Messages ?? [] : [] }
 
     var body: some View {
-        let queued = messages.filter { $0.Role == "queue" }
+        let rows = messages
+        let queued = rows.filter { $0.Role == "queue" }
         VStack(spacing: 6) {
             ScrollView {
                 LazyVStack(spacing: Theme.Spacing.messageGap) {
-                    ForEach(messages) { item in
+                    ForEach(rows) { item in
                         if item.Role == "queue" {
                             QueueCard(host: host, client: client, session: id, runID: session?.RunID, pauseID: session?.QueuePauseID,
                                       item: item, queue: queued, canManage: projection?.canCompose(id) == true,
@@ -654,11 +656,20 @@ struct Chat: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
-                }.padding(Theme.Spacing.gutter).readableColumn()
+                }
+                .scrollTargetLayout()
+                .padding(Theme.Spacing.gutter).readableColumn()
             }
             .defaultScrollAnchor(.bottom)
+            .scrollPosition(id: Binding<String?>(
+                get: { input.readingTarget(in: rows) },
+                set: { row in
+                    guard current, host.frame?.SessionID == id else { return }
+                    input.recordReading(row, in: rows)
+                }
+            ), anchor: .bottom)
             .overlay {
-                if messages.isEmpty && (id.isEmpty || projection?.SessionID == id) {
+                if rows.isEmpty && (id.isEmpty || projection?.SessionID == id) {
                     ViewThatFits(in: .vertical) {
                         HStack(spacing: 10) {
                             Image("PairingMark").resizable().frame(width: 36, height: 36).accessibilityHidden(true)
@@ -682,6 +693,11 @@ struct Chat: View {
                 if let turn = host.frame?.browserPreviewTurn(in: id), turn != hiddenPreview, let browser {
                     BrowserPIP(client: client, session: id, open: browser) { hiddenPreview = turn }
                         .id(turn).padding(8)
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if input.readingTarget(in: rows) != rows.last?.id {
+                    ScrollToLatestButton { input.readLatest() }.padding(8)
                 }
             }
             if let targets = projection?.answerTargets(in: id), !targets.isEmpty {
