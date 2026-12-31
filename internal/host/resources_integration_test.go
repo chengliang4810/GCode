@@ -121,6 +121,16 @@ func TestMCPDeferredSearchLoadsToolOnNextModelCall(t *testing.T) {
 			if !strings.Contains(string(raw), "MODERN MCP BUSINESS RESULT") {
 				t.Error("MCP tool result did not reach model")
 			}
+			var results []string
+			for _, row := range body["messages"].([]any) {
+				message := row.(map[string]any)
+				if message["role"] == "tool" {
+					results = append(results, message["tool_call_id"].(string))
+				}
+			}
+			if !slices.Equal(results, []string{"call-1", "call-1"}) {
+				t.Errorf("model did not receive the original search and MCP result IDs: %v", results)
+			}
 			subagentText(w, model.Chat, "Done.")
 		}
 	}))
@@ -133,19 +143,27 @@ func TestMCPDeferredSearchLoadsToolOnNextModelCall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	found := false
+	var calls []string
 	for _, message := range snapshot.Messages[id] {
 		for _, block := range message.Blocks {
-			if call := block.Tool; call != nil && call.Name == "mcp__modern__echo" {
-				if call.Summary != "modern: 回显结果" || call.ID != "call-1" {
-					t.Fatalf("MCP identity changed: %+v", call)
-				}
-				found = true
+			call := block.Tool
+			if call == nil {
+				continue
 			}
+			if call.ID == "" || block.ID != call.ID || call.Status != "completed" {
+				t.Fatalf("incomplete tool block %q: %+v", block.ID, call)
+			}
+			if call.Name == "tool_search" && call.ID != "call-1" {
+				t.Fatalf("search lost its original ID: %+v", call)
+			}
+			if call.Name == "mcp__modern__echo" && (call.Summary != "modern: 回显结果" || call.ID == "call-1") {
+				t.Fatalf("MCP identity missing or collides with search: %+v", call)
+			}
+			calls = append(calls, call.Name)
 		}
 	}
-	if !found {
-		t.Fatal("missing MCP tool record")
+	if !slices.Equal(calls, []string{"tool_search", "mcp__modern__echo"}) {
+		t.Fatalf("deferred tool history: %v", calls)
 	}
 	if len(state.UserResources.MCPServers) != 1 || state.UserResources.MCPServers[0].Exposure != "deferred" || discovered.Load() != 1 || called.Load() != 1 || requests.Load() != 3 {
 		t.Fatalf("unexpected deferred calls discovered=%d called=%d requests=%d", discovered.Load(), called.Load(), requests.Load())
