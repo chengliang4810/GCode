@@ -410,7 +410,7 @@ func semanticToolHistory(t *testing.T, state contracts.Snapshot, sid string, she
 	var groups []transcript.LayoutRow
 	agents := make(map[string]*contracts.Subagent)
 	users := 0
-	for _, message := range transcript.Entries(state.Messages[sid]) {
+	for message := range transcript.Entries(state.Messages[sid]) {
 		if message.Role == "user" {
 			users++
 		}

@@ -1,6 +1,7 @@
 package transcript
 
 import (
+	"iter"
 	"strings"
 
 	"gcode/internal/attachmentio"
@@ -21,60 +22,49 @@ type LayoutRow struct {
 	Compact  bool
 }
 
-// Entries joins adjacent assistant messages from the same turn or continuation chain.
-func Entries(messages []contracts.Message) []contracts.Message {
-	entries := make([]contracts.Message, 0, len(messages))
-	previousID := ""
-	// owned tells that the last entry's blocks are a copy this projection may
-	// grow. The first join copies them away from the snapshot; later joins
-	// append in place, so a turn of n messages copies its blocks once instead
-	// of once per message.
-	owned := false
-	for index, message := range messages {
-		if len(entries) > 0 && message.Role == "assistant" {
-			last := &entries[len(entries)-1]
-			if continuesEntry(last, message, previousID) {
-				if !owned {
-					capacity := len(last.Blocks) + len(message.Blocks)
-					tailID := message.ID
-					for _, next := range messages[index+1:] {
-						if !continuesEntry(last, next, tailID) {
-							break
-						}
-						capacity += len(next.Blocks)
-						tailID = next.ID
-					}
-					blocks := make([]contracts.Block, len(last.Blocks), capacity)
-					copy(blocks, last.Blocks)
-					last.Blocks = blocks
-					owned = true
-				}
-				// Appending to a snapshot-owned backing array would corrupt a later
-				// event; owned is that copy.
-				last.Blocks = append(last.Blocks, message.Blocks...)
-				last.Streaming = message.Streaming
-				if len(message.FileChanges) > 0 {
-					last.FileChanges = message.FileChanges
-				}
-				last.DurationMS = max(last.DurationMS, message.DurationMS)
-				last.Usage.InputTokens += message.Usage.InputTokens
-				last.Usage.OutputTokens += message.Usage.OutputTokens
-				last.Usage.CachedTokens += message.Usage.CachedTokens
-				last.Usage.Cost.Add(message.Usage.Cost)
-				last.Usage.ContextTokens = message.Usage.ContextTokens
-				last.Usage.ContextLimit = message.Usage.ContextLimit
-				previousID = message.ID
-				continue
+// Entries 按顺序合并相邻的助手续写。单条消息的内容块仍由快照持有。
+func Entries(messages []contracts.Message) iter.Seq[contracts.Message] {
+	return func(yield func(contracts.Message) bool) {
+		for rest := messages; len(rest) > 0; {
+			n, size := 1, len(rest[0].Blocks)
+			for n < len(rest) && continuesEntry(&rest[0], &rest[n], rest[n-1].ID) {
+				size += len(rest[n].Blocks)
+				n++
 			}
+			if n == 1 {
+				if !yield(rest[0]) {
+					return
+				}
+			} else if !yield(joinEntries(rest[:n], size)) {
+				return
+			}
+			rest = rest[n:]
 		}
-		entries = append(entries, message)
-		owned = false
-		previousID = message.ID
 	}
-	return entries
 }
 
-func continuesEntry(entry *contracts.Message, next contracts.Message, previousID string) bool {
+func joinEntries(messages []contracts.Message, size int) contracts.Message {
+	entry := messages[0]
+	entry.Blocks = append(make([]contracts.Block, 0, size), entry.Blocks...)
+	for i := 1; i < len(messages); i++ {
+		next := &messages[i]
+		entry.Blocks = append(entry.Blocks, next.Blocks...)
+		entry.Streaming = next.Streaming
+		if len(next.FileChanges) > 0 {
+			entry.FileChanges = next.FileChanges
+		}
+		entry.DurationMS = max(entry.DurationMS, next.DurationMS)
+		entry.Usage.InputTokens += next.Usage.InputTokens
+		entry.Usage.OutputTokens += next.Usage.OutputTokens
+		entry.Usage.CachedTokens += next.Usage.CachedTokens
+		entry.Usage.Cost.Add(next.Usage.Cost)
+		entry.Usage.ContextTokens = next.Usage.ContextTokens
+		entry.Usage.ContextLimit = next.Usage.ContextLimit
+	}
+	return entry
+}
+
+func continuesEntry(entry, next *contracts.Message, previousID string) bool {
 	return entry.Role == "assistant" && next.Role == "assistant" &&
 		((next.TurnID != "" && next.TurnID == entry.TurnID) ||
 			(next.ContinuationOf != "" && next.ContinuationOf == previousID))

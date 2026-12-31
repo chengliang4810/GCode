@@ -440,7 +440,7 @@ func (v *view) appendMessages(messages []contracts.Message, compact, autoExpand 
 	}
 	v.Messages = slices.Grow(v.Messages, slots)
 	promptRow = -1
-	for _, m := range transcript.Entries(messages) {
+	for m := range transcript.Entries(messages) {
 		rows := transcript.LayoutRows(m, compact && m.Role == "assistant")
 		for n, row := range rows {
 			id := row.ID

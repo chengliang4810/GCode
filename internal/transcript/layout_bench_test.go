@@ -1,6 +1,7 @@
 package transcript
 
 import (
+	"slices"
 	"testing"
 
 	"gcode/internal/contracts"
@@ -16,6 +17,9 @@ func BenchmarkEntriesContinuedTurn(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		Entries(messages)
+		entries := slices.AppendSeq(make([]contracts.Message, 0, len(messages)), Entries(messages))
+		if len(entries) != 1 || len(entries[0].Blocks) != len(messages) {
+			b.Fatal("continued turn lost blocks")
+		}
 	}
 }

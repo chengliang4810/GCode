@@ -69,7 +69,7 @@ func (a *App) transcriptProjectionFor(cache *transcriptCache, sessionID string) 
 }
 
 func transcriptEntries(messages []contracts.Message) []contracts.Message {
-	return transcript.Entries(messages)
+	return slices.AppendSeq(make([]contracts.Message, 0, len(messages)), transcript.Entries(messages))
 }
 
 func streamingAgentText(message contracts.Message) bool {
