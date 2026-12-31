@@ -29,6 +29,7 @@ var origins = map[string]string{
 	"voice/sherpa-LICENSE.txt":         "https://github.com/k2-fsa/sherpa-onnx/blob/v2.0.1/LICENSE",
 	"go/x-mobile-PATENTS.txt":          "golang.org/x/mobile@v0.0.0-20261210021432-8278c22f72ca/PATENTS (local module cache)",
 	"go/google-uuid-LICENSE.txt":       "github.com/google/uuid@v1.6.0/LICENSE",
+	"go/go-difflib-LICENSE.txt":        "github.com/pmezard/go-difflib@v1.0.0/LICENSE",
 	"go/pion-datachannel-LICENSE.txt":  "github.com/pion/datachannel@v1.6.4/LICENSE",
 	"go/pion-dtls-v3-LICENSE.txt":      "github.com/pion/dtls/v3@v3.1.16/LICENSE",
 	"go/pion-ice-v4-LICENSE.txt":       "github.com/pion/ice/v4@v4.4.10/LICENSE",
