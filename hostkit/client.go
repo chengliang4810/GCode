@@ -144,9 +144,10 @@ type item struct {
 	Expanded, File                   bool   `json:",omitempty"`
 
 	ID, Role, Text                    string
-	Detail                            string `json:",omitempty"`
-	AttachmentRef, AttachmentMIME     string `json:",omitempty"`
-	AttachmentWidth, AttachmentHeight int    `json:",omitempty"`
+	Detail                            string   `json:",omitempty"`
+	AttachmentNames                   []string `json:",omitempty"`
+	AttachmentRef, AttachmentMIME     string   `json:",omitempty"`
+	AttachmentWidth, AttachmentHeight int      `json:",omitempty"`
 }
 type questionPrompt struct {
 	*contracts.Question
@@ -163,6 +164,7 @@ type view struct {
 	Memory        *contracts.MemoryState `json:",omitempty"`
 
 	WorkPending     bool
+	CanControl      bool
 	CanManageMemory bool
 
 	SessionID string
@@ -197,6 +199,7 @@ func project(s contracts.Snapshot, id string, scope hostauth.Scope, offline, wor
 	var stopRunID string
 	v := view{SessionID: id, Offline: offline, Sessions: []sessionRow{}, Projects: []projectRow{}, Messages: []item{}}
 	v.Alerts = remote.Alerts(s)
+	v.CanControl = control
 	v.WorkPending = workPending(s.Boards, s.Legion.Operations)
 	v.CanManageMemory = hostauth.Allows(scope, hostauth.Admin) && !s.Memory.Restricted
 	v.Catalog = projectCatalog(s.ChoicesFor(""), s.Settings.ModelPicker)
@@ -254,7 +257,11 @@ func project(s contracts.Snapshot, id string, scope hostauth.Scope, offline, wor
 			if q.Steering() {
 				role = "user"
 			}
-			v.Messages = append(v.Messages, item{ID: "queue:" + q.ID, Role: role, Text: q.Text})
+			entry := item{ID: "queue:" + q.ID, Role: role, Text: q.Text}
+			for _, file := range q.Attachments {
+				entry.AttachmentNames = append(entry.AttachmentNames, file.Name)
+			}
+			v.Messages = append(v.Messages, entry)
 		}
 	}
 	b, _ := json.Marshal(v)

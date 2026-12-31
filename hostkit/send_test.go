@@ -218,6 +218,27 @@ func TestMobileSendTruncatedReceipt(t *testing.T) {
 		t.Fatal("intentional new queued message was swallowed")
 	}
 	<-bodies
+	if err := phone.EditQueued(id, state.Queue[0].ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if len(bodies) != 1 || uploads.Load() != 4 {
+		t.Fatal("editing queued text should send one command without uploading the attachment again")
+	}
+	<-bodies
+	state = refresh(id)
+	if len(state.Queue) != 2 || state.Queue[0].Text != "" || len(state.Queue[0].Attachments) != 1 || state.Queue[0].Attachments[0].Name != "a.txt" {
+		t.Fatal("clearing the body must retain the queued attachment")
+	}
+	data, _ := project(state, id, hostauth.Control, false, false)
+	var frame view
+	if err := json.Unmarshal([]byte(data), &frame); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(frame.Messages, func(m item) bool {
+		return m.ID == "queue:"+state.Queue[0].ID && m.Text == "" && slices.Equal(m.AttachmentNames, []string{"a.txt"})
+	}) {
+		t.Fatal("the attachment-only queue item was not projected")
+	}
 
 	// A cut before dispatch leaves no host state. A retry must send the exact
 	// original request even after the run stops and delivery would now differ.

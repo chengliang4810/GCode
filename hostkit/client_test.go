@@ -560,3 +560,39 @@ func (testScreen) HandleScreen(_ context.Context, d remote.Device, a remote.Scre
 	}
 	return nil, fmt.Errorf("unexpected action")
 }
+
+func TestQueueProjectionSeparatesAttachmentNamesFromEditableText(t *testing.T) {
+	state := contracts.Snapshot{
+		Sessions: []contracts.Session{{ID: "chat", Status: contracts.Working}},
+		Queue: []contracts.QueuedMessage{
+			{SessionID: "chat", ID: "file", Delivery: contracts.DeliveryFollowUp, Attachments: []contracts.Attachment{{Name: "note.txt", LocalPath: "private-path"}, {Name: "报告.pdf", AssetRef: "private-asset"}}},
+			{SessionID: "chat", ID: "steer", Delivery: contracts.DeliverySteer, Text: "check", Attachments: []contracts.Attachment{{Name: "log.txt"}}},
+			{SessionID: "chat", ID: "internal", Source: "background", Attachments: []contracts.Attachment{{Name: "hidden.txt"}}},
+			{SessionID: "other", ID: "other", Attachments: []contracts.Attachment{{Name: "secret.txt"}}},
+		},
+	}
+	for _, scope := range []hostauth.Scope{hostauth.Control, hostauth.Admin, hostauth.Read, ""} {
+		data, _ := project(state, "chat", scope, false, false)
+		var frame struct {
+			CanControl *bool
+			Messages   []struct {
+				ID, Role, Text  string
+				AttachmentNames []string
+			}
+		}
+		if err := json.Unmarshal([]byte(data), &frame); err != nil {
+			t.Fatal(err)
+		}
+		if frame.CanControl == nil || *frame.CanControl != hostauth.Allows(scope, hostauth.Control) {
+			t.Errorf("conversation controls not projected for %q", scope)
+		}
+		if len(frame.Messages) != 2 || strings.Contains(data, "private-") || strings.Contains(data, "secret.txt") || strings.Contains(data, "hidden.txt") {
+			t.Fatalf("wrong queue scope: %+v", frame.Messages)
+		}
+		file, steer := frame.Messages[0], frame.Messages[1]
+		if file.Role != "queue" || file.Text != "" || !slices.Equal(file.AttachmentNames, []string{"note.txt", "报告.pdf"}) ||
+			steer.Role != "user" || steer.Text != "check" || !slices.Equal(steer.AttachmentNames, []string{"log.txt"}) {
+			t.Errorf("missing queued attachments: %+v", frame.Messages)
+		}
+	}
+}

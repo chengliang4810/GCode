@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/hostauth"
 	"gcode/internal/remote"
 )
 
@@ -70,6 +71,9 @@ func prepareCommand(s contracts.Snapshot, id, projectID, modelID, text, delivery
 
 // PrepareSend freezes the selected model and imports attachments exactly once.
 func (c *Client) PrepareSend(id, projectID, modelID, text, delivery, runID, name string, file []byte) (*Submission, error) {
+	if c.client.DeviceScope() == hostauth.Read {
+		return nil, errors.New("此设备没有控制电脑的权限。")
+	}
 	if strings.TrimSpace(text) == "" && len(file) == 0 {
 		return nil, errors.New("消息不能为空")
 	}
