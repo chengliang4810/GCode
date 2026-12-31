@@ -470,7 +470,7 @@ func (c *Client) storeSnapshot(snapshot contracts.Snapshot, start string, revisi
 // normal: a reconnect replays frames the mirror already holds, and the patch
 // contract is idempotent. Any other failure is returned so the caller can report
 // it instead of passing a frame that left the mirror wrong.
-func (c *Client) adoptFrame(stream *clientEventStream, event contracts.Event) error {
+func (c *Client) adoptFrame(ctx context.Context, stream *clientEventStream, event contracts.Event) error {
 	// Subscribers own the delivered event. Copy only incoming collections;
 	// FoldEvent can still retain unchanged sections without copying them.
 	if event.Snapshot != nil {
@@ -479,6 +479,10 @@ func (c *Client) adoptFrame(stream *clientEventStream, event contracts.Event) er
 	}
 	c.localMu.Lock()
 	defer c.localMu.Unlock()
+	// 旧订阅等待写锁时，新订阅可能已写入同一宿主、同一版本的另一份快照。
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	base := c.local
 	if c.epoch != stream.epoch {
 		if c.epoch != stream.start || event.Update != nil {
@@ -696,10 +700,13 @@ func (c *Client) Subscribe(ctx context.Context, sessionIDs ...string) (<-chan co
 					snapshot := contracts.CloneSnapshot(held)
 					c.localMu.Unlock()
 					event.Snapshot = &snapshot
-				} else if err := c.adoptFrame(body, event); errors.Is(err, errSupersededHost) {
+				} else if err := c.adoptFrame(streamCtx, body, event); errors.Is(err, errSupersededHost) {
 					last = eventCursor{}
 					break
 				} else if err != nil {
+					if streamCtx.Err() != nil {
+						break
+					}
 					_, reload = event.Update.(*projectionPatch)
 					// 一个不能应用的帧说明两侧的域已经分叉：继续投影会展示错误的状态，
 					// 丢掉它又是静默的。协议用 error 帧表达这件事，调用方必须看到。
