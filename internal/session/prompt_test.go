@@ -33,6 +33,24 @@ func TestPromptToolGuidance(t *testing.T) {
 	}
 }
 
+func TestPromptLanguageUsesConfiguredOverrideOrInterfaceLanguage(t *testing.T) {
+	for _, tc := range []struct {
+		name, interfaceLanguage, override, want string
+	}{
+		{"default Chinese", "zh-CN", "", "Always respond in 中文."},
+		{"default English", "en", "", "Always respond in English."},
+		{"custom language", "zh-CN", "日本語", "Always respond in 日本語."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := model.Request{Tools: []model.Tool{{Name: "read"}}}
+			Prompt{Language: tc.interfaceLanguage, PromptLanguage: tc.override}.Apply(&req, "")
+			if !strings.Contains(req.System, tc.want) {
+				t.Fatalf("missing language instruction %q in %s", tc.want, req.System)
+			}
+		})
+	}
+}
+
 func TestPromptEnvironmentEndsStaticPrefix(t *testing.T) {
 	p := Prompt{Shell: agent.DetectShell().Name, Directory: t.TempDir(), GitRepository: new(true), Memory: memory.Prompt{Rules: "Memory rules"}}
 	req := model.Request{Tools: []model.Tool{{Name: "shell"}}}
@@ -47,16 +65,18 @@ func TestPromptEnvironmentEndsStaticPrefix(t *testing.T) {
 			t.Errorf("missing %q", rule)
 		}
 	}
-	n := len(req.Sections)
-	if n < 4 || req.Sections[n-4].Kind != "environment" || req.Sections[n-3].Kind != "date" || req.Sections[n-3].Dynamic || !req.Sections[n-2].Dynamic {
+	environmentIndex := slices.IndexFunc(req.Sections, func(section model.SystemSection) bool { return section.Kind == "environment" })
+	dateIndex := slices.IndexFunc(req.Sections, func(section model.SystemSection) bool { return section.Kind == "date" })
+	languageIndex := slices.IndexFunc(req.Sections, func(section model.SystemSection) bool { return section.Kind == "language" })
+	if environmentIndex < 0 || dateIndex < 0 || languageIndex < 0 || dateIndex <= environmentIndex || req.Sections[dateIndex].Dynamic || !req.Sections[languageIndex].Dynamic {
 		t.Fatalf("unexpected boundary: %+v", req.Sections)
 	}
 	env := "# Environment\n\nYou have been invoked in the following environment:\n- Primary working directory: " + filepath.ToSlash(p.Directory) + "\n- Is a Git repository: true\n- Platform: " + runtime.GOOS + "\n- Shell: " + p.Shell + "\n- OS version: " + osVersion()
-	prefix := req.System[:req.Sections[n-2].Start]
+	prefix := req.System[:req.Sections[languageIndex].Start]
 	if !strings.HasSuffix(prefix, env+"\n\nSession start date: "+before+".\n\n") && !strings.HasSuffix(prefix, env+"\n\nSession start date: "+after+".\n\n") {
-		t.Fatalf("unexpected environment or date: %s", prefix[req.Sections[n-4].Start:])
+		t.Fatalf("unexpected environment or date: %s", prefix[req.Sections[environmentIndex].Start:])
 	}
-	t.Log(prefix[req.Sections[n-4].Start:])
+	t.Log(prefix[req.Sections[environmentIndex].Start:])
 }
 
 func TestPromptUsesAvailableToolsOnly(t *testing.T) {
@@ -92,7 +112,7 @@ func TestStablePromptAcrossGoalAndResourceChanges(t *testing.T) {
 		t.Fatal("resource ordering or a goal update changed the prefix")
 	}
 	for _, section := range req.Sections {
-		if section.Dynamic != (section.Kind == "goal") {
+		if section.Dynamic != (section.Kind == "goal" || section.Kind == "language") {
 			t.Fatalf("unexpected boundary: %+v", section)
 		}
 	}

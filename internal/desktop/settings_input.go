@@ -9,6 +9,7 @@ import (
 
 	"gcode/internal/contracts"
 	"gcode/internal/designsystem"
+	"gcode/internal/i18n"
 )
 
 func (a *App) worktreeBranchPrefixSetting() {
@@ -34,6 +35,29 @@ func (a *App) worktreeBranchPrefixSetting() {
 		}
 		input := designsystem.TextInputSignal(draft).Placeholder(contracts.DefaultWorktreeBranchPrefix)
 		field := input.Element.Key(key + "-input").Label(tr("Edit worktree branch prefix")).Style(s.Width(s.Fill))
+		input.OnSubmit(a.settingsInputCommit(field, commit))
+	})
+}
+
+func (a *App) promptLanguageSetting() {
+	const key = "prompt-language"
+	value := &a.state.Settings.General.PromptLanguage
+	ui.Column().Key(key).Style(s.Width(180), s.NoShrink(true)).Children(func() {
+		draft := ui.NewSignal(*value)
+		commit := func() {
+			language := strings.TrimSpace(draft.Peek())
+			draft.Set(language)
+			if language != *value {
+				*value = language
+				a.saveSettings()
+			}
+		}
+		placeholder := "中文"
+		if i18n.Normalize(a.state.Settings.General.Language) == i18n.English {
+			placeholder = "English"
+		}
+		input := designsystem.TextInputSignal(draft).Placeholder(placeholder)
+		field := input.Element.Key(key + "-input").Label(tr("Edit prompt language")).Style(s.Width(s.Fill))
 		input.OnSubmit(a.settingsInputCommit(field, commit))
 	})
 }

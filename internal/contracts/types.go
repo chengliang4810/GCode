@@ -447,6 +447,7 @@ type GeneralSettings struct {
 	RecordModelWire        bool   `json:"recordModelWire"`
 	OpenLinksExternally    bool   `json:"openLinksExternally"`
 	Language               string `json:"language"`
+	PromptLanguage         string `json:"promptLanguage,omitempty"`
 	SendBehavior           string `json:"sendBehavior"`
 	ActiveTurnSendBehavior string `json:"activeTurnSendBehavior"`
 	CompactMode            bool   `json:"compactMode"`

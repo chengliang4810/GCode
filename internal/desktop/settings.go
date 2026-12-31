@@ -543,6 +543,10 @@ func (a *App) generalSettings() {
 			a.languageChoice()
 		})
 		line()
+		a.settingsRow("Prompt language", "Leave blank to follow the interface language.", func() {
+			a.promptLanguageSetting()
+		})
+		line()
 		a.retentionSettings()
 	})
 	a.settingsCard(func() {
