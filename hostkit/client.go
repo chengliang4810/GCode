@@ -105,6 +105,7 @@ type sessionRow struct {
 	row
 	TopLevel, CanSend bool
 	RunID             string `json:",omitempty"`
+	RetryableRunID    string `json:",omitempty"`
 	QueuePauseID      string `json:",omitempty"`
 }
 type projectRow struct {
@@ -225,6 +226,9 @@ func project(s contracts.Snapshot, id string, scope hostauth.Scope, offline, wor
 		item := sessionRow{row: entry, TopLevel: r.TopLevel(), CanSend: control && !r.ManagedExecution()}
 		if id != "" && r.ID == id && item.CanSend {
 			item.RunID = contracts.ActiveRunID(s, id)
+			if !offline && s.HasSessionModel(id) {
+				item.RetryableRunID = contracts.RetryableRunID(s, id)
+			}
 			if !offline && r.Status == contracts.AwaitingInput {
 				stopRunID = item.RunID
 			}
@@ -387,6 +391,13 @@ func (c *Client) Stop(id, runID, questionID string) error {
 	ctx, cancel := context.WithTimeout(c.ctx, 15*time.Second)
 	defer cancel()
 	return controlError(c.client.StopMessage(ctx, contracts.StopMessage{SessionID: id, RunID: runID, QuestionID: questionID}))
+}
+
+// Resume binds the request to the run shown when the user chose to continue.
+func (c *Client) Resume(id, runID string) error {
+	ctx, cancel := context.WithTimeout(c.ctx, 15*time.Second)
+	defer cancel()
+	return controlError(c.client.RetryMessage(ctx, contracts.RetryMessage{SessionID: id, RunID: runID}))
 }
 
 func (c *Client) Answer(id, questionID, answers string) error {

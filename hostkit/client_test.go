@@ -1,6 +1,7 @@
 package hostkit
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -8,6 +9,7 @@ import (
 	"fmt"
 	"gcode/internal/contracts"
 	"gcode/internal/host"
+	"gcode/internal/hostauth"
 	"gcode/internal/model"
 	"gcode/internal/remote"
 	"gcode/internal/storage"
@@ -37,6 +39,184 @@ func nextView(t *testing.T, c *Client, version int64) view {
 		t.Fatal("no mobile frame")
 	}
 	return view{}
+}
+
+func TestMobileResumeProjection(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		scope     hostauth.Scope
+		offline   bool
+		archived  bool
+		agent     string
+		status    contracts.SessionStatus
+		modelID   string
+		runStatus string
+		want      string
+	}{
+		{name: "interrupted", scope: hostauth.Control, want: `"latest"`},
+		{
+			name: "failed", scope: hostauth.Admin, status: contracts.Errored,
+			runStatus: contracts.RunStatusFailed, want: `"latest"`,
+		},
+		{name: "offline", scope: hostauth.Control, offline: true},
+		{name: "read only", scope: hostauth.Read},
+		{name: "archived", scope: hostauth.Control, archived: true},
+		{name: "managed", scope: hostauth.Control, agent: "Explore"},
+		{name: "working", scope: hostauth.Control, status: contracts.Working},
+		{name: "awaiting input", scope: hostauth.Control, status: contracts.AwaitingInput},
+		{name: "model outside project", scope: hostauth.Control, modelID: "global"},
+		{name: "completed after interruption", scope: hostauth.Control, runStatus: contracts.RunStatusCompleted},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			session := contracts.Session{
+				ID: "chat", ProjectID: "project", ModelID: cmp.Or(tc.modelID, "private"),
+				Status: cmp.Or(tc.status, contracts.Idle), Archived: tc.archived, SubagentType: tc.agent,
+			}
+			state := contracts.Snapshot{
+				Models: []contracts.Model{{ID: "global"}},
+				Projects: []contracts.Project{{
+					ID: "project", ModelChoices: &contracts.ModelChoices{Models: []contracts.Model{{ID: "private"}}},
+				}},
+				Sessions: []contracts.Session{session, {ID: "other", ModelID: "global", Status: contracts.Idle}},
+				Runs: []contracts.Run{
+					{
+						SessionID: "chat", ID: "latest", StartedAt: time.Unix(1, 0),
+						Status: cmp.Or(tc.runStatus, contracts.RunStatusInterrupted),
+					},
+					{SessionID: "chat", ID: "older", Status: contracts.RunStatusInterrupted},
+					{SessionID: "other", ID: "unselected", Status: contracts.RunStatusFailed},
+				},
+			}
+			data := project(
+				state,
+				"chat",
+				tc.scope,
+				tc.offline,
+				false,
+			)
+			var frame struct{ Sessions []map[string]json.RawMessage }
+			if err := json.Unmarshal([]byte(data), &frame); err != nil {
+				t.Fatal(err)
+			}
+			if len(frame.Sessions) != 2 {
+				t.Fatalf("expected both sessions, got %d", len(frame.Sessions))
+			}
+			if got := string(frame.Sessions[0]["RetryableRunID"]); got != tc.want {
+				t.Fatalf("RetryableRunID = %q, want %q", got, tc.want)
+			}
+			if frame.Sessions[1]["RetryableRunID"] != nil {
+				t.Fatal("unselected session exposed a resume action")
+			}
+		})
+	}
+}
+
+func TestMobileResumeFromAlert(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	const prompt = "inspect the mobile workspace"
+	requests := make(chan []string, 2)
+	provider := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Messages []struct{ Role, Content string }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			return
+		}
+		inputs := []string{}
+		for _, m := range body.Messages {
+			if m.Role == "user" && !strings.HasPrefix(m.Content, "<system-reminder>") {
+				inputs = append(inputs, m.Content)
+			}
+		}
+		select {
+		case requests <- inputs:
+			<-r.Context().Done()
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(provider.Close)
+	core, phone := mobileHost(t, func(h http.Handler) http.Handler { return h })
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	nextRequest := func() []string {
+		t.Helper()
+		select {
+		case inputs := <-requests:
+			return inputs
+		case <-time.After(10 * time.Second):
+			t.Fatal("host did not issue a model request")
+			return nil
+		}
+	}
+	ctx := t.Context()
+	cfg := model.Provider{
+		ID: "local", Name: "Local", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "chat"}},
+	}
+	must(core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: cfg}}))
+	must(core.CreateSession(ctx, contracts.CreateSession{Name: "Resume"}))
+	id := nextView(t, phone, phone.Watch("")).Sessions[0].ID
+	must(core.SendMessage(ctx, contracts.SendMessage{SessionID: id, ModelID: "local/chat", Text: prompt}))
+	if inputs := nextRequest(); !slices.Equal(inputs, []string{prompt}) {
+		t.Fatal("expected only the original input")
+	}
+	active := nextView(t, phone, phone.Watch(id)).Sessions[0]
+	if active.RunID == "" || active.RetryableRunID != "" {
+		t.Fatalf("unexpected running actions: %+v", active)
+	}
+	alerts := phone.WatchAlerts()
+	if frame := nextView(t, phone, alerts); len(frame.Alerts) != 0 {
+		t.Fatal("unexpected alert before interruption")
+	}
+	must(phone.Stop(id, active.RunID, ""))
+	frame := nextView(t, phone, alerts)
+	if len(frame.Alerts) != 1 || frame.Alerts[0].Kind != contracts.RunStatusInterrupted {
+		t.Fatalf("expected interruption alert: %+v", frame.Alerts)
+	}
+	version := phone.Watch(frame.Alerts[0].SessionID)
+	stopped := nextView(t, phone, version).Sessions[0]
+	if stopped.RetryableRunID != active.RunID || stopped.RunID != "" {
+		t.Fatalf("resume target after alert: %+v", stopped)
+	}
+	rejected := func(target string) {
+		t.Helper()
+		if err := phone.Resume(id, target); err == nil || err.Error() != controlError(contracts.ErrRunChanged).Error() {
+			t.Fatalf("invalid resume target %q: %v", target, err)
+		}
+	}
+	rejected("")
+	rejected("expired")
+	must(phone.Resume(id, stopped.RetryableRunID))
+	inputs := nextRequest()
+	if len(inputs) != 2 || inputs[0] != prompt {
+		t.Fatal("original input missing from the resumed context")
+	}
+	if inputs[1] == prompt || inputs[1] == "" {
+		t.Fatal("expected original input and a continuation")
+	}
+	rejected(stopped.RetryableRunID)
+	state, err := core.Snapshot(ctx, id)
+	must(err)
+	second := contracts.ActiveRunID(state, id)
+	if len(state.Runs) != 2 || second == "" || second == active.RunID {
+		t.Fatalf("unexpected runs after resume: %+v", state.Runs)
+	}
+	must(phone.Stop(id, second, ""))
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		current := nextView(t, phone, version).Sessions[0]
+		if current.RetryableRunID == second {
+			rejected(stopped.RetryableRunID)
+			return
+		}
+	}
+	t.Fatal("second interruption was not projected")
 }
 
 func TestNativeChat(t *testing.T) {
