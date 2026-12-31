@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -66,6 +67,14 @@ type Journal struct {
 }
 
 type State map[string][]json.RawMessage
+
+var readOptions = jsonv2.JoinOptions(json.DefaultOptionsV1(), json.ReportErrorsWithLegacySemantics(false))
+
+// DecodeValue reads one journal value without a separate syntax scan.
+// The destination must be private to the read and discarded on failure.
+func DecodeValue(data []byte, dst any) error {
+	return jsonv2.Unmarshal(data, dst, readOptions)
+}
 
 type Revision struct {
 	Head        string
@@ -210,7 +219,7 @@ func (d *Decoder) consume(line []byte) error {
 		return nil
 	}
 	var e entry
-	if err := json.Unmarshal(line, &e); err != nil {
+	if err := DecodeValue(line, &e); err != nil {
 		return fmt.Errorf("read session journal line %d: %w", len(j.entries)+2, err)
 	}
 	if _, duplicate := j.index[e.ID]; duplicate || e.ID == "" || e.Type == "" || e.Type == root {

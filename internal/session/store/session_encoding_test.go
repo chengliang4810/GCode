@@ -40,6 +40,52 @@ func decodeSessionRecord(data []byte, disk *Record) error {
 	return err
 }
 
+func TestSessionRecordLargeRows(t *testing.T) {
+	text := strings.Repeat("消息\n", 1<<18)
+	disk := Record{
+		SessionID: "id", Session: contracts.Session{ID: "id"},
+		Changes: []contracts.Change{
+			{ID: "one", Additions: 1, Hunks: []contracts.DiffHunk{{Lines: []contracts.DiffLine{{Kind: "addition", Text: text}}}}},
+			{ID: "two", Deletions: 1, Hunks: []contracts.DiffHunk{{Lines: []contracts.DiffLine{{Kind: "deletion", Text: text + "!"}}}}},
+			{ID: "tail", Hunks: []contracts.DiffHunk{}},
+		},
+		Queue: []contracts.QueuedMessage{},
+	}
+	raw, err := (&Repository{}).marshalSessionRecord(disk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got Record
+	if err := decodeSessionRecord(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.Changes, disk.Changes) || got.Queue == nil || got.Messages != nil {
+		t.Fatal("large rows, empty queue or nil messages changed on restore")
+	}
+
+	first := bytes.Replace(raw, []byte(`"additions":1`), []byte(`"additions":false`), 1)
+	invalidSecond := func(data []byte) []byte {
+		return bytes.Replace(data, []byte(`"deletions":1`), []byte(`"deletions":[]`), 1)
+	}
+	for _, tc := range []struct {
+		name  string
+		data  []byte
+		field string
+	}{
+		{"first", first, "additions"},
+		{"second", invalidSecond(raw), "deletions"},
+		{"both", invalidSecond(first), "additions"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var partial Record
+			err := decodeSessionRecord(tc.data, &partial)
+			if err == nil || !strings.Contains(err.Error(), tc.field) || !reflect.DeepEqual(partial, Record{}) {
+				t.Fatalf("expected no record and the first invalid field %s, got session %q with error %v", tc.field, partial.SessionID, err)
+			}
+		})
+	}
+}
+
 func TestSessionRecordStreamingPreservesUncachedTail(t *testing.T) {
 	core := &Repository{}
 	base := strings.Repeat("large\n<text>", 4096)

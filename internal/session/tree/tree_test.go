@@ -149,6 +149,8 @@ func TestJournalRejectsIncompleteOrMismatchedEntries(t *testing.T) {
 		"missing newline": raw[:len(raw)-1],
 		"missing commit":  bytes.Join(lines[:2], []byte{'\n'}),
 		"invalid version": bytes.Replace(raw, []byte(`"version":1`), []byte(`"version":3`), 1),
+		"invalid value":   bytes.Replace(raw, []byte(`"value":`), []byte(`"value":!`), 1),
+		"trailing value":  bytes.Replace(raw, lines[1], append(bytes.Clone(lines[1]), ' ', '0'), 1),
 		"invalid parent":  bytes.Replace(raw, []byte(`"parentId":""`), []byte(`"parentId":"other"`), 1),
 		"duplicate id":    bytes.Join([][]byte{lines[0], lines[1], lines[1], lines[2], nil}, []byte{'\n'}),
 	}

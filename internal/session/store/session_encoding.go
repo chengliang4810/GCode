@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"sync"
 	"time"
 
 	"gcode/internal/contracts"
@@ -256,12 +257,32 @@ func decodeRows[T any](d *sessionDecoder, kind string, dst *[]T) {
 		return
 	}
 	out := make([]T, len(values))
-	for i, value := range values {
-		if d.err = json.Unmarshal(value, &out[i]); d.err != nil {
+	const parallelRowBytes = 1 << 20
+	for i := 0; i < len(values); i++ {
+		if i+1 < len(values) && min(len(values[i]), len(values[i+1])) >= parallelRowBytes {
+			d.err = decodePair(values[i], &out[i], values[i+1], &out[i+1])
+			i++
+		} else {
+			d.err = tree.DecodeValue(values[i], &out[i])
+		}
+		if d.err != nil {
 			return
 		}
 	}
 	*dst = out
+}
+
+// Join both reads before publishing results and report errors in journal order.
+func decodePair(first []byte, a any, second []byte, b any) error {
+	var wg sync.WaitGroup
+	var secondErr error
+	wg.Go(func() { secondErr = tree.DecodeValue(second, b) })
+	err := tree.DecodeValue(first, a)
+	wg.Wait()
+	if err != nil {
+		return err
+	}
+	return secondErr
 }
 
 // JSON decoding gives display, history and context separate copies of the
