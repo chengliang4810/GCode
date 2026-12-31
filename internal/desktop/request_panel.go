@@ -43,6 +43,7 @@ func (a *App) requestPanel(id string) {
 	revision := a.metricsRevision()
 	scroll := ui.NewScrollState()
 	opened := ui.NewSignal(-1)
+	selection := ui.NewSelector(opened)
 	folded := map[string]bool{}
 	changed := ui.NewSignal(0)
 	system := ui.NewSignal(false)
@@ -71,8 +72,12 @@ func (a *App) requestPanel(id string) {
 				a.requestTotals(stats.Summary.Totals)
 				if len(stats.Sources) > 0 {
 					title := a.t("System prompt and tools")
-					controlRequestHeader(title, "", system.Get()).Key("request-system").OnClick(func() { system.Set(!system.Peek()) })
-					if system.Get() {
+					ui.Dynamic(func() {
+						show := system.Get()
+						controlRequestHeader(title, "", show).Key("request-system").OnClick(func() { system.Set(!show) })
+						if !show {
+							return
+						}
 						var defs []contextGroup
 						for _, g := range contextGroups(stats.Sources, a.palette.Dark) {
 							if g.kind != "messages" && g.kind != "results" {
@@ -80,7 +85,7 @@ func (a *App) requestPanel(id string) {
 							}
 						}
 						a.contextBreakdown(defs, category)
-					}
+					})
 				}
 				turns := requestTurns(rows)
 				newest := ""
@@ -106,7 +111,7 @@ func (a *App) requestPanel(id string) {
 					if closed {
 						continue
 					}
-					a.requestRows(rows, turn.rows, opened)
+					a.requestRows(rows, turn.rows, selection, opened.Set)
 				}
 			})
 		})
@@ -190,7 +195,7 @@ func (a *App) requestDetail(rows []contracts.RequestReading, i int, cost string)
 	})
 }
 
-func (a *App) requestRows(rows []contracts.RequestReading, indices []int, opened *ui.Signal[int]) {
+func (a *App) requestRows(rows []contracts.RequestReading, indices []int, selection *ui.Selector[int], open func(int)) {
 	a.requestColumns([]string{a.t("Request"), a.t("Request input"), a.t("Request output"), a.t("Cache"), a.t("Time taken")}, false)
 	for _, i := range indices {
 		r := rows[i]
@@ -212,19 +217,21 @@ func (a *App) requestRows(rows []contracts.RequestReading, indices []int, opened
 		default:
 			name += " " + r.At.Add(-r.Duration).Local().Format("15:04:05")
 		}
-		selected := opened.Get() == i
-		controlRequestLine(name, selected).Key(fmt.Sprintf("request-row:%d", i)).OnClick(func() {
+		ui.Dynamic(func() {
+			selected := selection.Is(i)
+			controlRequestLine(name, selected).Key(fmt.Sprintf("request-row:%d", i)).OnClick(func() {
+				if selected {
+					open(-1)
+				} else {
+					open(i)
+				}
+			}).Children(func() {
+				a.requestColumns([]string{name, values.input, values.output, values.hit, elapsed}, true)
+			})
 			if selected {
-				opened.Set(-1)
-			} else {
-				opened.Set(i)
+				a.requestDetail(rows, i, values.cost)
 			}
-		}).Children(func() {
-			a.requestColumns([]string{name, values.input, values.output, values.hit, elapsed}, true)
 		})
-		if selected {
-			a.requestDetail(rows, i, values.cost)
-		}
 	}
 }
 

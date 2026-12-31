@@ -73,6 +73,7 @@ func (a *App) contextPanel(session contracts.Session, read func() contracts.Cont
 		revision.Get()
 		metrics := a.state.Metrics[session.ID]
 		usage := read()
+		showDetails := expanded.Get()
 		ui.Column().Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(6, 9), s.Gap(6)).Children(func() {
 			if i := a.state.SessionIndex(session.ID); i >= 0 {
 				session = a.state.Sessions[i]
@@ -115,16 +116,16 @@ func (a *App) contextPanel(session contracts.Session, read func() contracts.Cont
 				a.contextText(footerContextSummary(usage, lang), false)
 				if len(groups) > 0 {
 					title, glyph := "Details", "alt-arrow-down"
-					if expanded.Get() {
+					if showDetails {
 						title, glyph = "Hide details", "alt-arrow-up"
 					}
-					controlContextAction(a.t(title), glyph, false).Key("context-details").OnClick(func() { expanded.Set(!expanded.Peek()) })
+					controlContextAction(a.t(title), glyph, false).Key("context-details").OnClick(func() { expanded.Set(!showDetails) })
 				}
 			})
 			if reserve > 0 {
 				a.contextText(i18n.In(lang, "Auto-compact at %s tokens", a.metricNumber(int64(usage.Threshold))), false).Tooltip(footerCount(uint64(usage.Threshold)))
 			}
-			if expanded.Get() && len(groups) > 0 {
+			if showDetails && len(groups) > 0 {
 				a.contextBreakdown(groups, group)
 				if reserve > 0 {
 					contextRow(func() {
@@ -153,17 +154,21 @@ func (a *App) contextPanel(session contracts.Session, read func() contracts.Cont
 func (a *App) contextBreakdown(groups []contextGroup, open *ui.Signal[string]) {
 	controlMenuDivider()
 	a.contextText(a.t("Estimated by source"), false)
+	selection := ui.NewSelector(open)
 	for _, g := range groups {
-		selected := open.Get() == g.label
 		title := a.t(g.label)
-		controlContextCategory(title, footerCount(uint64(g.segment.Tokens)), g.segment.Color, selected).Key("context-group:" + g.kind).OnClick(func() {
-			if selected {
-				open.Set("")
-			} else {
-				open.Set(g.label)
+		ui.Dynamic(func() {
+			selected := selection.Is(g.label)
+			controlContextCategory(title, footerCount(uint64(g.segment.Tokens)), g.segment.Color, selected).Key("context-group:" + g.kind).OnClick(func() {
+				if selected {
+					open.Set("")
+				} else {
+					open.Set(g.label)
+				}
+			})
+			if !selected {
+				return
 			}
-		})
-		if selected {
 			for _, part := range g.sources {
 				name := part.Name
 				if part.Kind == "messages" || part.Kind == "skills" {
@@ -190,7 +195,7 @@ func (a *App) contextBreakdown(groups []contextGroup, open *ui.Signal[string]) {
 					a.contextText(footerCount(uint64(part.Tokens)), false)
 				})
 			}
-		}
+		})
 	}
 }
 
@@ -221,7 +226,7 @@ func (a *App) usageBlock(title string, t contracts.ModelRequestTotals) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 		contextRow(func() {
 			a.contextText(title, true)
-			a.contextText(v.total+" tokens · "+v.cost, true).Tooltip(a.t("Estimated cost") + " · " + v.cost)
+			a.contextText(v.total+" tokens  "+v.cost, true).Tooltip(fmt.Sprintf(a.t("Estimated cost %s"), v.cost))
 		})
 		contextRow(func() {
 			a.contextText(a.t("Request input")+" "+v.input, false).Tooltip(footerCount(uint64(t.Input)))

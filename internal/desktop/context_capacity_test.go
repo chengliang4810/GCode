@@ -16,7 +16,7 @@ import (
 
 func TestContextCapacityReferenceLayout(t *testing.T) {
 	usage := contracts.ContextUsage{Tokens: footerNumber(329000), Window: footerNumber(1000000)}
-	if got := footerContextSummary(usage, "zh-CN"); got != "33% · 32.9万 / 100万" {
+	if got := footerContextSummary(usage, "zh-CN"); got != "33%  32.9万 / 100万" {
 		t.Fatal(got)
 	}
 	for _, dark := range []bool{false, true} {
@@ -33,6 +33,9 @@ func TestContextCapacityReferenceLayout(t *testing.T) {
 		}, 360, 100)
 		tt.SetLocale("zh-CN")
 		tt.Advance(time.Second)
+		if reads := tt.Untracked(); len(reads) != 0 {
+			t.Fatalf("context panel: untracked signal reads %v", reads)
+		}
 		bar, ok := tt.Find("context-capacity-progress")
 		if !ok || bar.W != 342 || bar.H != 6 {
 			t.Fatalf("progress geometry: %+v", bar)
@@ -97,10 +100,14 @@ func TestContextPanelRequestsAndSources(t *testing.T) {
 		tt.Advance(time.Second)
 		click := func(label string) {
 			t.Helper()
+			before := len(tt.Untracked())
 			if err := tt.Click(label); err != nil {
 				t.Fatalf("%s %v %v", label, err, tt.Texts())
 			}
 			tt.Advance(time.Second)
+			if reads := tt.Untracked()[before:]; len(reads) != 0 {
+				t.Fatalf("%s: untracked signal reads %v", label, reads)
+			}
 		}
 		capture := func(name string) {
 			dir := os.Getenv("GCODE_CONTEXT_EVIDENCE")
@@ -109,6 +116,11 @@ func TestContextPanelRequestsAndSources(t *testing.T) {
 			}
 			if dark {
 				name += "-dark"
+			}
+			for _, label := range []string{"context-capacity-progress", "详情", "收起", "每次请求", "项目指令", "系统提示词和工具", "#2 12:30:26", "预估费用"} {
+				if bounds, ok := tt.Find(label); ok {
+					t.Logf("%s %s %+v", name, label, bounds)
+				}
 			}
 			if err := os.MkdirAll(dir, 0755); err != nil {
 				t.Fatal(err)
@@ -123,21 +135,46 @@ func TestContextPanelRequestsAndSources(t *testing.T) {
 			}
 		}
 		tt.Key(0, ui.KeyTab)
+		before := len(tt.Untracked())
 		tt.Key(0, ui.KeyEnter)
 		tt.Advance(time.Second)
+		if reads := tt.Untracked()[before:]; len(reads) != 0 {
+			t.Fatalf("opening context: untracked signal reads %v", reads)
+		}
 		capture("overview")
-		for _, label := range []string{"本会话", "本轮任务", "上次请求", "缓存命中 4%", "2% · 1.8万 / 100万"} {
+		for _, label := range []string{"本会话", "本轮任务", "上次请求", "缓存命中 4%", "2%  1.8万 / 100万"} {
 			if !tt.HasText(label) {
 				t.Fatalf("%s missing %v", label, tt.Texts())
 			}
 		}
+		cost, ok := tt.Find("3.4万 tokens  ≈ 0.16")
+		if !ok {
+			t.Fatal(tt.Texts())
+		}
+		tt.MoveTo(cost.Center())
+		tt.Advance(time.Second)
+		if !tt.HasExactText("预估费用 ≈ 0.16") {
+			t.Fatal(tt.Texts())
+		}
+		capture("cost")
 		click("详情")
 		click("项目指令")
 		if !tt.HasText("AGENTS.md") {
 			t.Fatal(tt.Texts())
 		}
 		capture("sources")
+		click("内置工具")
+		if !tt.HasExactText("shell") || tt.HasExactText("AGENTS.md") {
+			t.Fatal(tt.Texts())
+		}
+		click("内置工具")
+		if tt.HasExactText("shell") {
+			t.Fatal(tt.Texts())
+		}
 		click("收起")
+		if tt.HasExactText("项目指令") || !tt.HasExactText("详情") {
+			t.Fatal(tt.Texts())
+		}
 
 		tt.Resize(285, 416)
 		tt.Advance(time.Second)
@@ -164,6 +201,16 @@ func TestContextPanelRequestsAndSources(t *testing.T) {
 		}, 420, 620)
 		tt.SetLocale("zh-CN")
 		tt.Advance(time.Second)
+		click("系统提示词和工具")
+		click("项目指令")
+		if !tt.HasExactText("AGENTS.md") || tt.HasExactText("消息") {
+			t.Fatal(tt.Texts())
+		}
+		capture("request-sources")
+		click("系统提示词和工具")
+		if tt.HasExactText("AGENTS.md") || tt.HasExactText("项目指令") {
+			t.Fatal(tt.Texts())
+		}
 		click("#2 12:30:26")
 		if !tt.HasText("+2000") {
 			t.Fatal(tt.Texts())
@@ -171,6 +218,11 @@ func TestContextPanelRequestsAndSources(t *testing.T) {
 		tt.MoveTo(ui.Point{X: 1, Y: 1})
 		tt.Advance(time.Second)
 		capture("requests")
+		click("#2 12:30:26")
+		if tt.HasExactText("+2000") || tt.HasExactText("缓存读取") {
+			t.Fatal(tt.Texts())
+		}
+		click("#2 12:30:26")
 		click("第 1 轮")
 		if !tt.HasText("#1 12:30:29") {
 			t.Fatal(tt.Texts())
@@ -178,6 +230,16 @@ func TestContextPanelRequestsAndSources(t *testing.T) {
 		tt.Resize(320, 500)
 		tt.Advance(time.Second)
 		capture("requests-narrow")
+		tt.Scroll(ui.Point{X: 160, Y: 400}, 0, 500)
+		tt.Advance(time.Second)
+		if cost, ok := tt.AccessNamed("预估费用"); !ok || cost.Offscreen {
+			t.Fatal("request cost unreachable in narrow viewport")
+		}
+		capture("requests-scrolled")
+		click("#1 12:30:29")
+		if !tt.HasExactText("16,000") || tt.HasExactText("+2000") {
+			t.Fatal(tt.Texts())
+		}
 		tt = ui.NewTester(func() {
 			c := ui.Current()
 			theme := a.palette.UI()
@@ -205,6 +267,14 @@ func TestContextPanelRequestsAndSources(t *testing.T) {
 		if a.workspace.ActiveKind() != "requests" {
 			t.Fatal("workspace lost its requests tab")
 		}
+		panel := ui.NewTester(func() {
+			ui.Current().SetTheme(a.palette.UI())
+			a.requestPanel(id)
+		}, 420, 620)
+		if reads := panel.Untracked(); len(reads) != 0 {
+			t.Fatalf("request panel: untracked signal reads %v", reads)
+		}
+		panel.Close()
 	}
 }
 

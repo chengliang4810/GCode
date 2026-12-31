@@ -43,7 +43,7 @@ func TestFooterContextDetailsKeepUnknownZeroAndOverCapacity(t *testing.T) {
 		{contracts.ContextUsage{}, "—"},
 		{contracts.ContextUsage{Tokens: footerNumber(12000)}, "12,000/—"},
 		{contracts.ContextUsage{Window: footerNumber(200000)}, "—/200,000"},
-		{contracts.ContextUsage{Tokens: footerNumber(0), Window: footerNumber(200000)}, "0% · 0 / 200,000"},
+		{contracts.ContextUsage{Tokens: footerNumber(0), Window: footerNumber(200000)}, "0%  0 / 200,000"},
 	} {
 		if got := footerContextSummary(tc.usage, "en"); got != tc.want {
 			t.Errorf("summary = %q, want %q", got, tc.want)
@@ -90,7 +90,7 @@ func TestFooterUsageIsIndependentAcrossMainAndSide(t *testing.T) {
 	}
 	tt.MoveTo(ui.Point{X: ring.X + ring.W/2, Y: ring.Y + ring.H/2})
 	tt.Advance(time.Second)
-	if !tt.HasText("9% · 18,000 / 200,000") || tt.HasText("75% · 150,000 / 200,000") {
+	if !tt.HasText("9%  18,000 / 200,000") || tt.HasText("75%  150,000 / 200,000") {
 		t.Fatal("side card borrowed the main conversation's context")
 	}
 	if a.footerUsage.contextVisible.Peek() || !a.sideComposer(child.ID).FooterUsage.contextVisible.Peek() {
@@ -99,7 +99,7 @@ func TestFooterUsageIsIndependentAcrossMainAndSide(t *testing.T) {
 	applyFooterContext(a, child.ID, contracts.ContextUsage{})
 	tt.Frame()
 	if _, ok := tt.Find("Context usage in " + child.Title); ok ||
-		tt.HasText("9% · 18,000 / 200,000") || tt.HasText("75% · 150,000 / 200,000") {
+		tt.HasText("9%  18,000 / 200,000") || tt.HasText("75%  150,000 / 200,000") {
 		t.Fatal("side ring must hide without its own context and never borrow the parent context")
 	}
 	if _, ok := tt.Find("Context usage"); !ok {
@@ -151,7 +151,7 @@ func TestFooterContextHoverShowsDetailsAndDismisses(t *testing.T) {
 	}
 	enter()
 	panel, ok := tt.Find("Context window menu")
-	if !ok || !tt.HasText("9% · 18,000 / 200,000") || tt.HasText("Context usage: 9%") {
+	if !ok || !tt.HasText("9%  18,000 / 200,000") || tt.HasText("Context usage: 9%") {
 		t.Fatalf("hover did not replace the tooltip with full details: %v", tt.Texts())
 	}
 	tt.MoveTo(ui.Point{X: panel.X + 4, Y: panel.Y + 4})

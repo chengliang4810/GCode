@@ -1,5 +1,5 @@
 {
-  "History %d/%d · Esc": "历史输入 %d/%d · Esc",
+  "History %d/%d  Esc": "历史输入 %d/%d  Esc",
   "Continue with this step: %s": "继续完成这一步：%s",
   "Review the changes and run the relevant tests.": "检查这次改动，运行相关测试。",
   "Investigate the failure and propose a fix.": "排查失败原因，给出修复方案。",

@@ -321,7 +321,7 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 				}
 				if input.Focused() {
 					if hint := a.nextPrompt(p, prompt); hint != "" {
-						return "Tab  ·  " + hint
+						return "Tab  " + hint
 					}
 				}
 				return defaultPlaceholder
@@ -423,7 +423,7 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 			if h.next == 0 {
 				return ""
 			}
-			return tr("History %d/%d · Esc", len(h.entries)-h.next+1, len(h.entries))
+			return tr("History %d/%d  Esc", len(h.entries)-h.next+1, len(h.entries))
 		}, func(label string) {
 			if label != "" {
 				controlResourceBadge(label).Key(p.keyPrefix+"prompt-history").PassThrough(true).Style(s.Position(s.Absolute), s.Right(8), s.Bottom(s.Percent(100)))

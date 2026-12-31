@@ -135,7 +135,7 @@ func footerContextSummary(usage contracts.ContextUsage, language string) string 
 		return "—/" + count(*usage.Window)
 	}
 	fraction, _ := usage.Fraction()
-	return fmt.Sprintf("%.0f%% · %s / %s", math.Round(fraction*100), count(*usage.Tokens), count(*usage.Window))
+	return fmt.Sprintf("%.0f%%  %s / %s", math.Round(fraction*100), count(*usage.Tokens), count(*usage.Window))
 }
 
 func (a *App) footerRing(label string, value func() string, fraction func() float64, arc func() style.Color, text style.Color, open func() bool) ui.Element {

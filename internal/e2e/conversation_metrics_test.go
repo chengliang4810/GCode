@@ -492,7 +492,7 @@ func TestDesktopLocalConversationMetricsVisibility(t *testing.T) {
 				if visible != want {
 					return fmt.Errorf("context panel visible=%v want=%v", visible, want)
 				}
-				if want && !activityTreeContains(tree, "0% · 100 / 200,000") {
+				if want && !activityTreeContains(tree, "0%  100 / 200,000") {
 					return fmt.Errorf("full context details missing")
 				}
 				return nil

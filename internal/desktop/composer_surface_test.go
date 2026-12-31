@@ -2,9 +2,47 @@ package desktop
 
 import (
 	"testing"
+	"time"
+
+	"gcode/internal/contracts"
 
 	"github.com/egoist/mygo/ui"
 )
+
+func TestComposerHistoryBadge(t *testing.T) {
+	a := testApp(t)
+	a.sidebar = false
+	a.selectSession(a.state.Sessions[0].ID)
+	a.state.Settings.General.Language = "zh-CN"
+	for i := range a.state.Devices {
+		a.state.Devices[i].Name = "This device"
+	}
+	a.state.Messages[a.sessionID] = []contracts.Message{
+		composerHistoryMessage("user", "检查分屏布局"),
+		composerHistoryMessage("user", "运行相关测试"),
+	}
+	tt := ui.NewTester(a.View, 720, 480)
+	defer tt.Close()
+	tt.SetLocale("zh-CN")
+	tt.Advance(time.Second)
+	if err := tt.Click("消息"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyUp)
+	tt.Advance(time.Second)
+	captureTitlebarImage(t, "history", tt)
+	if !tt.HasExactText("历史输入 2/2  Esc") {
+		t.Fatal(tt.Texts())
+	}
+	tt.Key(0, ui.KeyUp)
+	if !tt.HasExactText("历史输入 1/2  Esc") {
+		t.Fatal(tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	if tt.HasText("历史输入") || !tt.Focused("消息") {
+		t.Fatal(tt.Texts())
+	}
+}
 
 func TestSendButtonCarriesTheAccentAndStopsWithoutIt(t *testing.T) {
 	a := testApp(t)

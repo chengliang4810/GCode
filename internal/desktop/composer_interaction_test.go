@@ -41,6 +41,9 @@ func TestComposerSuggestTabInConversation(t *testing.T) {
 	a := testApp(t)
 	a.sidebar = false
 	a.selectSession(a.state.Sessions[0].ID)
+	for i := range a.state.Devices {
+		a.state.Devices[i].Name = "This device"
+	}
 	msg := composerHistoryMessage("assistant", "下一步：验证对话卡片布局")
 	msg.ID = "latest"
 	msg.Streaming = true
@@ -50,18 +53,19 @@ func TestComposerSuggestTabInConversation(t *testing.T) {
 	if err := tt.Click("Message"); err != nil {
 		t.Fatal(err)
 	}
-	if tt.HasText("Tab  ·") {
+	const suggestion = "Continue with this step: 验证对话卡片布局"
+	if tt.HasText("Tab  ") || tt.HasText(suggestion) {
 		t.Fatal("suggestion during streaming")
 	}
 	a.state.Messages[a.sessionID][0].Streaming = false
 	a.publishTranscriptUpdates()
 	tt.Advance(time.Second)
-	if !tt.HasText("Tab  ·") {
+	if !tt.HasExactText("Tab  " + suggestion) {
 		t.Fatalf("missing suggestion %v", tt.Texts())
 	}
 	captureTitlebarImage(t, "suggestion", tt)
 	tt.Key(0, ui.KeyTab)
-	if a.draft != "Continue with this step: 验证对话卡片布局" {
+	if a.draft != suggestion {
 		t.Fatalf("got %q", a.draft)
 	}
 }
