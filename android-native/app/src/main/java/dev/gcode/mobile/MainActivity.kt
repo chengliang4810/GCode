@@ -565,7 +565,7 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
                     }
                 }
             }
-                if (browser != null && session?.optString("Status") == "working") {
+            if (browser != null && session?.optString("Status") == "working") {
                 val active = remember(snapshot, id) { browserActivity(messages) }
                 val turn = messages.lastOrNull { it.optString("Role") == "user" }?.optString("ID")
                 var hidden by remember(browser, turn) { mutableStateOf(false) }

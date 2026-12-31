@@ -250,11 +250,14 @@ func project(s contracts.Snapshot, id string, scope hostauth.Scope, offline, wor
 	for _, t := range s.Terminals {
 		v.Terminals = append(v.Terminals, row{ID: t.ID, Title: t.Title, Project: t.ProjectID, Status: t.Status})
 	}
-	liveDuration := v.appendMessages(s.Messages[id], s.Settings.General.CompactMode, s.Settings.General.AutoExpandToolGroups)
+	liveDuration, promptRow := v.appendMessages(s.Messages[id], s.Settings.General.CompactMode, s.Settings.General.AutoExpandToolGroups)
 	if i := s.SessionIndex(id); !control || i < 0 || s.Sessions[i].Status != contracts.AwaitingInput {
 		v.Question = nil
 	} else if v.Question != nil {
 		v.Question.StopRunID = stopRunID
+		if !offline && v.Question.ID != "" && len(v.Question.Pages) != 0 {
+			v.Messages = slices.Delete(v.Messages, promptRow, promptRow+1)
+		}
 	}
 	for _, q := range s.Queue {
 		if q.SessionID == id && !q.Internal() {
@@ -421,14 +424,14 @@ func (c *Client) Answer(id, questionID, answers string) error {
 	return controlError(c.client.AnswerQuestion(ctx, contracts.AnswerQuestion{SessionID: id, ID: questionID, QuestionAnswers: pages}))
 }
 
-func (v *view) appendMessages(messages []contracts.Message, compact, autoExpand bool) bool {
+func (v *view) appendMessages(messages []contracts.Message, compact, autoExpand bool) (liveDuration bool, promptRow int) {
 	// 一条回复的多个工具通常合并为一组，按工具数预留会放大长历史的内存占用。
 	slots := 0
 	for i := range messages {
 		slots += min(2, len(messages[i].Blocks))
 	}
 	v.Messages = slices.Grow(v.Messages, slots)
-	liveDuration := false
+	promptRow = -1
 	for _, m := range transcript.Entries(messages) {
 		rows := transcript.LayoutRows(m, compact && m.Role == "assistant")
 		for n, row := range rows {
@@ -443,6 +446,7 @@ func (v *view) appendMessages(messages []contracts.Message, compact, autoExpand 
 				case b.Question != nil:
 					if !b.Question.Resolved {
 						v.Question = &questionPrompt{Question: b.Question}
+						promptRow = len(v.Messages)
 					}
 					var pages []string
 					for _, page := range b.Question.Pages {
@@ -509,5 +513,5 @@ func (v *view) appendMessages(messages []contracts.Message, compact, autoExpand 
 			v.Messages = append(v.Messages, out)
 		}
 	}
-	return liveDuration
+	return liveDuration, promptRow
 }

@@ -757,9 +757,58 @@ func TestMobileQuestionStopRequiresSelectedLiveControl(t *testing.T) {
 		if err := json.Unmarshal([]byte(data), &frame); err != nil {
 			t.Fatal(err)
 		}
-		if len(frame.Messages) != 1 || frame.Messages[0].Text != "Proceed?" || (frame.Question != nil) != tc.answer ||
+		showSummary := !tc.answer || tc.offline
+		if showSummary && (len(frame.Messages) != 1 || frame.Messages[0].Text != "Proceed?") ||
+			!showSummary && len(frame.Messages) != 0 || (frame.Question != nil) != tc.answer ||
 			frame.Question != nil && (frame.Question.StopRunID != tc.stop || frame.Question.ID != "q") || frame.Sessions[0].CanSend != tc.answer {
 			t.Fatalf("invalid prompt actions for %+v: %+v", tc, frame)
 		}
 	}
+}
+
+func TestMobilePromptHidesOnlyItsOwnRowUntilResolved(t *testing.T) {
+	current := &contracts.Question{ID: "q", Pages: []contracts.QuestionPage{{Question: "Next?"}, {Question: "Also?"}}}
+	const prompt = "Next?\nAlso?"
+	state := contracts.Snapshot{
+		Sessions: []contracts.Session{{ID: "one", Status: contracts.AwaitingInput}},
+		Messages: map[string][]contracts.Message{"one": {{ID: "m", Role: "assistant", SessionID: "one", Blocks: []contracts.Block{
+			{ID: "earlier", Kind: "question", Question: &contracts.Question{ID: "old", Resolved: true, Pages: current.Pages}},
+			{ID: "before", Kind: "text", Text: "Context"},
+			{ID: "current", Kind: "question", Question: current},
+			{ID: "after", Kind: "text", Text: "Details"},
+		}}}},
+	}
+	check := func(label string, messages []item, want []string) {
+		t.Helper()
+		var got []string
+		for _, row := range messages {
+			got = append(got, row.ID+"="+row.Text)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: got %q, want %q", label, got, want)
+		}
+	}
+	full := []string{"m:earlier=" + prompt, "m:before=Context", "m:current=" + prompt, "m:after=Details"}
+	projected := func() view {
+		t.Helper()
+		data, _ := project(state, "one", hostauth.Control, false, false)
+		var frame view
+		if err := json.Unmarshal([]byte(data), &frame); err != nil {
+			t.Fatal(err)
+		}
+		return frame
+	}
+	var history view
+	history.appendMessages(state.Messages["one"], false, false)
+	check("history", history.Messages, full)
+	frame := projected()
+	if frame.Question == nil || frame.Question.ID != "q" || len(frame.Question.Pages) != 2 {
+		t.Fatal("missing active form")
+	}
+	check("form", frame.Messages, []string{full[0], full[1], full[3]})
+	current.Resolved = true
+	check("resolved", projected().Messages, full)
+	current.Resolved = false
+	state.Sessions[0].Status = contracts.Idle
+	check("interrupted", projected().Messages, full)
 }

@@ -2,6 +2,8 @@ package dev.gcode.mobile
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -13,8 +15,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.*
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -36,7 +39,7 @@ internal fun QuestionForm(
     val focus = LocalFocusManager.current
     val answers = remember(draft) { draft.answers() }
     val actions: @Composable () -> Unit = {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        Row(Modifier.fillMaxWidth().padding(top = Theme.Spacing.compact), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Theme.Spacing.inline, Alignment.End)) {
             if (stopRunID.isNotBlank()) {
                 IconButton(enabled = !disabled, onClick = { stop(stopRunID) }) {
@@ -51,7 +54,8 @@ internal fun QuestionForm(
         }
     }
     BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = 310.dp)) {
-        val short = maxHeight < Theme.Spacing.action * 3 * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val viewportHeight = maxHeight
+        val short = viewportHeight < Theme.Spacing.action * 3
         Column {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(Theme.Spacing.group)) {
@@ -66,12 +70,21 @@ internal fun QuestionForm(
                         }
                         val free = page.options.isEmpty()
                         val label = if (free) "回答" else "自定义回答"
+                        val field = remember { BringIntoViewRequester() }
+                        var focused by remember { mutableStateOf(false) }
+                        var fieldHeight by remember { mutableIntStateOf(0) }
+                        LaunchedEffect(focused, viewportHeight, fieldHeight) {
+                            if (focused) field.bringIntoView()
+                        }
                         OutlinedTextField(
                             value = page.text, onValueChange = { value -> edit(i) { it.copy(text = value) } },
-                            modifier = Modifier.fillMaxWidth().onPreviewKeyEvent { event ->
-                                if (event.type != KeyEventType.KeyDown || event.key != Key.Tab) return@onPreviewKeyEvent false
-                                focus.moveFocus(if (event.isShiftPressed) FocusDirection.Previous else FocusDirection.Next)
-                            },
+                            modifier = Modifier.fillMaxWidth().bringIntoViewRequester(field)
+                                .onFocusChanged { focused = it.hasFocus }
+                                .onSizeChanged { fieldHeight = it.height }
+                                .onPreviewKeyEvent { event ->
+                                    if (event.type != KeyEventType.KeyDown || event.key != Key.Tab) return@onPreviewKeyEvent false
+                                    focus.moveFocus(if (event.isShiftPressed) FocusDirection.Previous else FocusDirection.Next)
+                                },
                             enabled = !disabled, maxLines = 4,
                             label = {
                                 T(label, IosFont.callout, modifier = Modifier.clearAndSetSemantics {
