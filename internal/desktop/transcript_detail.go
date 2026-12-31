@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"gcode/internal/transcript"
 	"strings"
+	"unicode/utf8"
 
 	"gcode/internal/contracts"
 	"gcode/internal/design"
@@ -61,23 +62,46 @@ func detailLines(source activityDetailSource) []thoughtLine {
 	if source.todo && invocation != "" && strings.HasPrefix(source.output, invocation+"\n\n") {
 		invocation = ""
 	}
-	lines := []thoughtLine{}
-	appendText := func(text string) {
-		// Existing logical wrapping retains every character.
-		for _, line := range activityInvocation(strings.TrimRight(text, "\r\n")) {
-			lines = append(lines, thoughtLine{{text: line, style: thoughtStyle{code: true}}})
-		}
-	}
+	command := strings.TrimRight(invocation, "\r\n")
+	output := strings.TrimRight(source.output, "\r\n")
+	runs := make([]thoughtRun, 0, strings.Count(command, "\n")+strings.Count(output, "\n")+2)
 	if invocation != "" {
-		appendText(invocation)
+		runs = appendDetailCode(runs, command)
 	}
+	separator := len(runs)
 	if source.output != "" {
-		if len(lines) > 0 {
+		runs = appendDetailCode(runs, output)
+	}
+	lines := make([]thoughtLine, 0, len(runs)+1)
+	for i := range runs {
+		if i == separator && i > 0 {
 			lines = append(lines, nil)
 		}
-		appendText(source.output)
+		lines = append(lines, runs[i:i+1:i+1])
 	}
 	return lines
+}
+
+func appendDetailCode(runs []thoughtRun, text string) []thoughtRun {
+	const columns = 80
+	for raw := range strings.SplitSeq(text, "\n") {
+		if !utf8.ValidString(raw) {
+			raw = string([]rune(raw))
+		}
+		start := 0
+		if len(raw) > columns {
+			count := 0
+			for i := range raw {
+				if count == columns {
+					runs = append(runs, thoughtRun{text: raw[start:i], style: thoughtStyle{code: true}})
+					start, count = i, 0
+				}
+				count++
+			}
+		}
+		runs = append(runs, thoughtRun{text: raw[start:], style: thoughtStyle{code: true}})
+	}
+	return runs
 }
 
 func readableDetailSource(block contracts.Block, live bool) activityDetailSource {

@@ -91,7 +91,7 @@ func estimateDetailWidth(line thoughtLine, size float32) float32 {
 			switch {
 			case r == '\t':
 				units += 4 * .65
-			case unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Me, r) || r == '\u200d' || r == '\ufe0f':
+			case r > unicode.MaxASCII && (unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Me, r) || r == '\u200d' || r == '\ufe0f'):
 			case r >= 0x1f000:
 				units += 2
 			case r >= 0x2e80:

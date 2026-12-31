@@ -11,6 +11,26 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestToolDetailWrapping(t *testing.T) {
+	full := strings.Repeat("界", 79) + "🙂"
+	lines := detailLines(activityDetailSource{
+		command: full + "\r\n",
+		output:  full + "尾\n\n" + strings.Repeat("x", 160) + "\n\xff\xfe\r\n",
+	})
+	want := []string{full, "", full, "尾", "", strings.Repeat("x", 80), strings.Repeat("x", 80), "��"}
+	if len(lines) != len(want) || lines[1] != nil {
+		t.Fatalf("unexpected rows or separator: %#v", lines)
+	}
+	for i, text := range want {
+		if i == 1 {
+			continue
+		}
+		if len(lines[i]) != 1 || !lines[i][0].style.code || lines[i][0].text != text {
+			t.Fatalf("row %d = %#v, want code %q", i, lines[i], text)
+		}
+	}
+}
+
 func TestActivityDetailTenThousandLinesShapesOnlyVisibleRows(t *testing.T) {
 	a := testApp(t)
 	a.palette = design.Palette("gcode", false)

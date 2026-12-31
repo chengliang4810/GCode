@@ -914,16 +914,3 @@ func activityRibbon(path *ui.Path, points [][2]float32) {
 	}
 	path.Close()
 }
-
-func activityInvocation(text string) []string {
-	var lines []string
-	for _, raw := range strings.Split(text, "\n") {
-		runes := []rune(raw)
-		for len(runes) > 80 {
-			lines = append(lines, string(runes[:80]))
-			runes = runes[80:]
-		}
-		lines = append(lines, string(runes))
-	}
-	return lines
-}
