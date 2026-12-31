@@ -1,0 +1,6 @@
+target	file	bytes	sha256
+windows/amd64	GCode.exe	85361152	235b58b4e05e7bfef89e6b7b740975acbeff9e7ec2c52c5cfb9eeab8c74942b3
+windows/amd64	gcode-setup-0.0.16-beta-x86.exe	25686310	84a923a041f5a83e2a3f11bb0dcc229afe02acd6a50b1e171d9ac8d87b87d198
+linux/amd64	gcode-server	25948423	1893409daaad31cfc1b9f9bb613b915d3652f769b2a9365d950e1c9608d565ce
+linux/amd64	gcode-relay	8634528	78bbddbbf3bc7e1c5630755857e7bc6594d281f5741f0aadaff87fcdbd4334ca
+android/arm64	app-debug.apk	323972894	8e509140693def50d077ebaea176135488d1ee4576fd6c287e73291a3ba8f5be
