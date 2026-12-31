@@ -7,6 +7,7 @@ import (
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/model"
+	"gcode/internal/session/compaction"
 	"gcode/internal/streamtext"
 )
 
@@ -66,10 +67,13 @@ func FinishReply(message *contracts.Message, event agent.MessageEnded, m model.M
 		message.Usage.ContextTokens = usage.Input
 		tokens := uint64(max(usage.Input, 0))
 		next.Tokens = &tokens
+		next.Sources = event.Sources
+		next.Model = m.ID
 	}
 	if m.ContextWindow > 0 {
 		window := uint64(m.ContextWindow)
 		next.Window = &window
+		next.Threshold = (compaction.Limits{Window: m.ContextWindow}).Threshold()
 	}
 	return next
 }

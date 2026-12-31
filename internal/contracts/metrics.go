@@ -2,6 +2,7 @@ package contracts
 
 import (
 	"context"
+	"gcode/internal/model"
 	"slices"
 	"time"
 )
@@ -43,9 +44,29 @@ type ExecutionMetrics struct {
 	ExecutionTime
 }
 
+type RequestReading struct {
+	Provider     string             `json:"provider,omitempty"`
+	HTTPStatus   int                `json:"httpStatus,omitempty"`
+	Tool         string             `json:"tool,omitempty"`
+	HistoryCount int                `json:"historyCount,omitempty"`
+	Stop         model.StopReason   `json:"stop,omitempty"`
+	At           time.Time          `json:"at"`
+	Duration     time.Duration      `json:"duration,omitempty"`
+	Model        string             `json:"model"`
+	TurnID       string             `json:"turnId,omitempty"`
+	Failed       bool               `json:"failed,omitempty"`
+	Handoff      bool               `json:"handoff,omitempty"`
+	Summary      bool               `json:"summary,omitempty"`
+	InputKnown   bool               `json:"inputKnown,omitempty"`
+	OutputKnown  bool               `json:"outputKnown,omitempty"`
+	Totals       ModelRequestTotals `json:"totals"`
+}
+
 type ConversationMetrics struct {
-	Summary ExecutionMetrics            `json:"summary"`
-	Turns   map[string]ExecutionMetrics `json:"turns,omitempty"`
+	Sources  []model.ContextSource       `json:"sources,omitempty"`
+	Requests []RequestReading            `json:"requests,omitempty"`
+	Summary  ExecutionMetrics            `json:"summary"`
+	Turns    map[string]ExecutionMetrics `json:"turns,omitempty"`
 }
 
 type ConversationMetricsSnapshot struct {
@@ -86,6 +107,8 @@ func (m ExecutionTime) Elapsed(now time.Time) (time.Duration, bool) {
 
 // Clone returns an independent conversation metrics snapshot.
 func (m ConversationMetrics) Clone() ConversationMetrics {
+	m.Sources = slices.Clone(m.Sources)
+	m.Requests = slices.Clone(m.Requests)
 	m.Summary = m.Summary.Clone()
 	if m.Turns != nil {
 		cloned := make(map[string]ExecutionMetrics, len(m.Turns))

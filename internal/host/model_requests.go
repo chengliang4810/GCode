@@ -30,17 +30,24 @@ func (m sessionModel) streamAttempts(ctx context.Context, gateway *model.Gateway
 		}
 		return nil
 	}
-	return gateway.StreamWithAttempts(ctx, request, project, m.recordAttempt)
+	return gateway.StreamWithAttempts(ctx, request, project, func(result model.Result) error {
+		return m.recordAttempt(result, request.ContextChange == "summary", len(request.History))
+	})
 }
 
-func (m sessionModel) recordAttempt(result model.Result) error {
+func (m sessionModel) recordAttempt(result model.Result, summary bool, historyCount int) error {
 	m.core.mu.Lock()
 	defer m.core.mu.Unlock()
 	if m.core.state.SessionIndex(m.sessionID) < 0 {
 		return nil
 	}
+	var tool string
+	if len(result.Message.Calls) > 0 {
+		tool = result.Message.Calls[0].Name
+	}
 	m.core.journal.Attempts.Record(m.sessionID, accounting.Attempt{
-		TurnID:    m.run.ID,
+		HTTPStatus: result.HTTPStatus, Tool: tool, HistoryCount: historyCount, Stop: result.Stop,
+		TurnID: m.run.ID, Duration: result.AttemptDuration, Failed: result.Failed, Handoff: result.CachedToolHandoff(), Summary: summary,
 		CreatedAt: time.Now().UTC(), ToolCount: len(result.Message.Calls), Cost: m.target.model.Estimate(result.Usage),
 		ProviderID: m.target.provider.ID, ProviderName: m.target.provider.Name, ModelID: m.target.model.ID,
 		Usage: result.Usage,

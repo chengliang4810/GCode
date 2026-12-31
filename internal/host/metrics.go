@@ -19,6 +19,7 @@ func (e *Host) ReadConversationMetrics(ctx context.Context, sessionIDs ...string
 	}
 	for _, id := range sessionIDs {
 		if metrics, ok := e.state.Metrics[id]; ok {
+			metrics.Sources = e.state.ContextUsage[id].Sources
 			snapshot.Metrics[id] = metrics.Clone()
 		}
 	}

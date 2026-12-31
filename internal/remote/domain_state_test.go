@@ -96,8 +96,9 @@ func domainStatePath(domain contracts.Domain, sessionIDs ...string) string {
 
 func TestReadConversationMetricsUsesExistingScopedDomain(t *testing.T) {
 	data := domainData()
+	data.ContextUsage = map[string]contracts.ContextUsage{"session00007": {Sources: []model.ContextSource{{Kind: "tools", Name: "read", Tokens: 20}}}}
 	data.Metrics = map[string]contracts.ConversationMetrics{
-		"session00007": {Turns: map[string]contracts.ExecutionMetrics{"turn": {Totals: contracts.ModelRequestTotals{Input: 120}}}},
+		"session00007": {Requests: []contracts.RequestReading{{Model: "test", InputKnown: true}}, Turns: map[string]contracts.ExecutionMetrics{"turn": {Totals: contracts.ModelRequestTotals{Input: 120}}}},
 		"session00009": {Summary: contracts.ExecutionMetrics{Totals: contracts.ModelRequestTotals{Input: 40}}},
 	}
 	core := openSnapshotHost(t, data)
@@ -112,6 +113,9 @@ func TestReadConversationMetricsUsesExistingScopedDomain(t *testing.T) {
 	result, err := client.ReadConversationMetrics(t.Context(), "session00007")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got := result.Metrics["session00007"]; len(got.Sources) != 1 || got.Sources[0].Name != "read" || len(got.Requests) != 1 || got.Requests[0].Model != "test" {
+		t.Fatalf("remote detail %+v", got)
 	}
 	if result.Revision != data.Revision || len(result.Metrics) != 1 || result.Metrics["session00007"].Turns["turn"].Totals.Input != 120 {
 		t.Fatalf("conversation metrics = %+v", result)

@@ -139,6 +139,7 @@ func (m sessionModel) Stream(ctx context.Context, request model.Request, emit fu
 	}
 	result, err := m.streamAttempts(ctx, gateway, wire, emit)
 	if err == nil && tracking {
+		result.Sources = request.ContextSources()
 		result.Message.ReplyID = replyID
 		compaction.RecordUsage(request, &result, model.ContextKey(provider, selected, effort))
 	}

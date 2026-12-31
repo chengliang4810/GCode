@@ -50,7 +50,7 @@ func (r *Repository) StageExecution(input *contracts.Session, run *session.Execu
 func (r *Repository) StageCompaction(sessionID string, summary, startup []model.Message) func() {
 	transcript := r.Transcripts[sessionID]
 	previous, usage := *transcript, r.state.ContextUsage[sessionID]
-	r.state.ContextUsage[sessionID] = contracts.ContextUsage{Window: usage.Window}
+	r.state.ContextUsage[sessionID] = contracts.ContextUsage{Window: usage.Window, Threshold: usage.Threshold}
 	transcript.SetCompactedContext(summary)
 	transcript.History = append(transcript.History, model.CloneMessages(startup)...)
 	return func() {

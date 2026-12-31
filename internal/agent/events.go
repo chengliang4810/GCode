@@ -9,6 +9,7 @@ type MessageRetry struct{}
 type MessageDelta struct{ Text, Reasoning string }
 type MessageDisplay struct{ Text string }
 type MessageEnded struct {
+	Sources           []model.ContextSource
 	Usage             model.Usage
 	CachedToolHandoff bool
 }

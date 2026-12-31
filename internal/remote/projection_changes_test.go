@@ -166,13 +166,6 @@ func TestWorkspaceProjectionLargeEditMessage(t *testing.T) {
 	before := workspace.BeforeEdit(path)
 	tools, owner := agent.NewToolSet(t.Context(), agent.RunToolOptions{})
 	defer owner.Close()
-	read := slices.IndexFunc(tools, func(tool agent.Tool) bool { return tool.Definition().Name == "read" })
-	if read < 0 {
-		t.Fatal("read tool unavailable")
-	}
-	if _, err := tools[read].Execute(t.Context(), s.CWD, json.RawMessage(`{"path":"large.txt"}`)); err != nil {
-		t.Fatal(err)
-	}
 	index := slices.IndexFunc(tools, func(tool agent.Tool) bool { return tool.Definition().Name == call.Name })
 	if index < 0 || before == nil {
 		t.Fatal("edit tool or baseline unavailable")

@@ -2,6 +2,7 @@ package projection
 
 import (
 	"testing"
+	"time"
 
 	"gcode/internal/contracts"
 )
@@ -33,10 +34,10 @@ func TestSnapshotOwnsDurableStatisticsAndScopesTurnDetails(t *testing.T) {
 }
 
 func TestSessionProjectionOwnsSelectedRecordsAndScopesPrivateDetails(t *testing.T) {
-	budget := int64(42)
+	since := time.Unix(42, 0)
 	source := contracts.Snapshot{
 		Sessions: []contracts.Session{
-			{ID: "selected", Goal: &contracts.SessionGoal{TokenBudget: &budget}, SourceContext: &contracts.ConversationSourceContext{Branch: "main"}},
+			{ID: "selected", Goal: &contracts.SessionGoal{ActiveSince: &since}, SourceContext: &contracts.ConversationSourceContext{Branch: "main"}},
 			{ID: "hidden", Goal: &contracts.SessionGoal{Objective: "private"}},
 		},
 		Messages: map[string][]contracts.Message{
@@ -64,11 +65,11 @@ func TestSessionProjectionOwnsSelectedRecordsAndScopesPrivateDetails(t *testing.
 			len(view.Terminals) != 1 || view.Terminals[0].ID != "global" || len(view.Changes) != 1 || view.Changes[0].ID != "global" {
 			t.Fatal("snapshot and sections must respect the same subscription")
 		}
-		*view.Sessions[0].Goal.TokenBudget = 0
+		*view.Sessions[0].Goal.ActiveSince = time.Time{}
 		view.Sessions[0].SourceContext.Branch = "other"
 		view.Messages["selected"][0].Blocks[0].Text = "edit"
 		view.Queue[0].Attachments[0].Name = "edit"
-		if budget != 42 || source.Sessions[1].Goal == nil || source.Sessions[0].SourceContext.Branch != "main" ||
+		if since.Unix() != 42 || source.Sessions[1].Goal == nil || source.Sessions[0].SourceContext.Branch != "main" ||
 			source.Messages["selected"][0].Blocks[0].Text != "original" || source.Queue[0].Attachments[0].Name != "note.txt" {
 			t.Fatal("editing a subscriber's copy changed host data")
 		}

@@ -1,11 +1,19 @@
 package contracts
 
+import (
+	"gcode/internal/model"
+	"slices"
+)
+
 // ContextUsage holds the latest reported occupancy and its window for a session.
 // It is independent of the cumulative accounting counters on Message.Usage.
 // A nil field is unreported; a non-nil Tokens pointing to zero is a real zero.
 type ContextUsage struct {
-	Tokens *uint64 `json:"tokens,omitempty"`
-	Window *uint64 `json:"window,omitempty"`
+	Sources   []model.ContextSource `json:"sources,omitempty"`
+	Threshold int                   `json:"threshold,omitempty"`
+	Model     string                `json:"model,omitempty"`
+	Tokens    *uint64               `json:"tokens,omitempty"`
+	Window    *uint64               `json:"window,omitempty"`
 }
 
 // HasWindow reports whether the host supplied a usable context capacity.
@@ -22,7 +30,7 @@ func (u ContextUsage) Fraction() (float64, bool) {
 
 // Clone returns independently owned optional counters.
 func (u ContextUsage) Clone() ContextUsage {
-	return ContextUsage{Tokens: cloneContextCount(u.Tokens), Window: cloneContextCount(u.Window)}
+	return ContextUsage{Model: u.Model, Threshold: u.Threshold, Sources: slices.Clone(u.Sources), Tokens: cloneContextCount(u.Tokens), Window: cloneContextCount(u.Window)}
 }
 
 // Merged applies a host report without erasing fields it did not report.
@@ -31,9 +39,12 @@ func (u ContextUsage) Merged(report ContextUsage) ContextUsage {
 	next := u.Clone()
 	if report.Tokens != nil {
 		next.Tokens = cloneContextCount(report.Tokens)
+		next.Sources = slices.Clone(report.Sources)
+		next.Model = report.Model
 	}
 	if report.HasWindow() {
 		next.Window = cloneContextCount(report.Window)
+		next.Threshold = report.Threshold
 	}
 	return next
 }

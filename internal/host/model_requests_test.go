@@ -125,6 +125,15 @@ func TestModelRequestsAccountRetriesToolsModelsAndRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	detail := reloaded.Metrics[sessionID]
+	if len(detail.Requests) != 4 || !detail.Requests[0].Failed || detail.Requests[1].Failed || detail.Requests[1].Tool != "read" || detail.Requests[1].HTTPStatus != 200 || detail.Requests[3].Totals.Cached != 8 || !detail.Summary.Totals.CacheIncomplete || len(detail.Sources) == 0 {
+		t.Fatalf("request details not restored: %+v, sources=%d", detail.Requests, len(detail.Sources))
+	}
+	for i, request := range detail.Requests {
+		if request.Duration != attempts[i].Duration || request.Duration < 0 {
+			t.Fatalf("request %d duration after restart = %v, recorded %v", i, request.Duration, attempts[i].Duration)
+		}
+	}
 	saved := committedAttempts(t, restored, sessionID)
 	if !reflect.DeepEqual(saved, attempts) {
 		t.Fatalf("accounting changed on fork or restart: %+v", saved)

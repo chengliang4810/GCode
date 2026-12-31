@@ -284,7 +284,12 @@ func (g *Gateway) StreamWithAttempts(ctx context.Context, input Request, emit fu
 			}
 			return consumerErr
 		}
-		result, _, err = g.streamAttempt(ctx, input, deliver, endpoint, body, requestID, attempt)
+		started := time.Now()
+		var status int
+		result, status, err = g.streamAttempt(ctx, input, deliver, endpoint, body, requestID, attempt)
+		result.HTTPStatus = status
+		result.AttemptDuration = time.Since(started)
+		result.Failed = err != nil
 		if c := result.Message.Continuation; err == nil && c != nil {
 			c.scope = target.scope
 			if c.prefix != nil {

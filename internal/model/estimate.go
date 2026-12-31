@@ -38,7 +38,7 @@ func (r Request) EstimatedPromptTokens() int {
 	return (units + 3) / 4
 }
 
-func (r Request) inputBreakdown() []diagnostics.InputPart {
+func (r Request) systemParts() ([]diagnostics.InputPart, int) {
 	parts := make([]diagnostics.InputPart, 0, len(r.Sections)+3)
 	units := 0
 	for i, section := range r.Sections {
@@ -55,6 +55,11 @@ func (r Request) inputBreakdown() []diagnostics.InputPart {
 		units = textUnits(r.System)
 		parts = append(parts, diagnostics.InputPart{Kind: "system", Tokens: (units + 3) / 4})
 	}
+	return parts, units
+}
+
+func (r Request) inputBreakdown() []diagnostics.InputPart {
+	parts, units := r.systemParts()
 	if len(r.Tools) > 0 {
 		parts = append(parts, diagnostics.InputPart{Kind: "definitions", Tokens: r.EstimatedPromptTokens() - (units+3)/4})
 	}

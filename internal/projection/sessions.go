@@ -8,6 +8,10 @@ import (
 
 // ForSessions owns the selected data. An empty selection has no historical bodies.
 func ForSessions(source contracts.Snapshot, sessionIDs []string) contracts.Snapshot {
+	return forSessions(source, sessionIDs, source.ContextUsage)
+}
+
+func forSessions(source contracts.Snapshot, sessionIDs []string, contextUsage map[string]contracts.ContextUsage) contracts.Snapshot {
 	selected := make(map[string]bool, len(sessionIDs))
 	for _, id := range sessionIDs {
 		selected[id] = true
@@ -56,12 +60,24 @@ func ForSessions(source contracts.Snapshot, sessionIDs []string) contracts.Snaps
 		}
 		*s = s.Clone()
 	}
+	// Category names belong to the selected statistics, never to frequent run patches.
+	if source.ContextUsage != nil {
+		out.ContextUsage = make(map[string]contracts.ContextUsage, len(source.ContextUsage))
+		for id, value := range source.ContextUsage {
+			value.Sources = nil
+			out.ContextUsage[id] = value.Clone()
+		}
+	}
 	if source.Metrics != nil {
 		out.Metrics = make(map[string]contracts.ConversationMetrics, len(source.Metrics))
 	}
 	for id, metrics := range source.Metrics {
 		if !selected[id] {
 			metrics.Turns = nil
+			metrics.Requests = nil
+			metrics.Sources = nil
+		} else if usage, ok := contextUsage[id]; ok {
+			metrics.Sources = usage.Sources
 		}
 		out.Metrics[id] = metrics.Clone()
 	}

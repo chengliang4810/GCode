@@ -31,6 +31,20 @@ func Refresh(state *contracts.Snapshot, attempts Attempts, dirty []string) {
 	}
 	for id, runs := range sessions {
 		summary, turns := Measure(id, state.Messages[id], attempts[id], runs)
-		state.Metrics[id] = contracts.ConversationMetrics{Summary: summary, Turns: turns}
+		var readings []contracts.RequestReading
+		if len(attempts[id]) > 0 {
+			readings = make([]contracts.RequestReading, len(attempts[id]))
+		}
+		for i, req := range attempts[id] {
+			u := req.Usage
+			readings[i] = contracts.RequestReading{
+				At: req.CreatedAt, Duration: req.Duration, Provider: req.ProviderName, Model: req.ModelID, TurnID: req.TurnID,
+				HTTPStatus: req.HTTPStatus, Tool: req.Tool, HistoryCount: req.HistoryCount, Stop: req.Stop,
+				Failed: req.Failed, Handoff: req.Handoff, Summary: req.Summary,
+				InputKnown: u.Known || u.InputKnown, OutputKnown: u.Known || u.OutputKnown,
+			}
+			req.AddTo(&readings[i].Totals)
+		}
+		state.Metrics[id] = contracts.ConversationMetrics{Summary: summary, Turns: turns, Requests: readings}
 	}
 }

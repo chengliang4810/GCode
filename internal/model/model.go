@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"gcode/internal/providerlogo"
 	"gcode/internal/providerurl"
@@ -353,9 +354,13 @@ type Delta struct {
 }
 
 type Result struct {
-	Message Message
-	Usage   Usage
-	Stop    StopReason
+	AttemptDuration time.Duration
+	HTTPStatus      int
+	Failed          bool
+	Sources         []ContextSource
+	Message         Message
+	Usage           Usage
+	Stop            StopReason
 }
 
 // Some gateways report a single cached token when handing off another tool

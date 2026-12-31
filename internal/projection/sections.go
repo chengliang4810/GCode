@@ -16,7 +16,7 @@ func SelectSections(state contracts.Snapshot, domains []contracts.Domain, sessio
 	selected := Sections{Domains: slices.Clone(domains)}
 	selected.State.Revision = state.Revision
 	copySections(&selected.State, &state, domains)
-	selected.State = ForSessions(selected.State, sessionIDs)
+	selected.State = forSessions(selected.State, sessionIDs, state.ContextUsage)
 	return &selected
 }
 
