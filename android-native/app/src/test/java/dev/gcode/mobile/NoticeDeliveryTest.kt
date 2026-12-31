@@ -1,9 +1,24 @@
 package dev.gcode.mobile
 
+import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 import org.junit.Test
 
 class NoticeDeliveryTest {
+    @Test fun previewLeadsWithTheEventAndHiddenPreviewExposesNoDetails() {
+        val item = MobileNotice("A", "工作电脑", "1", "question", "提问", "s", "", "", "", 1, true, false)
+        check(item.inAppHeading(false) == "新动态")
+        check(item.inAppHeading(true) == "等待回答 · 工作电脑")
+        check(item.copy(kind = "completed").inAppHeading(true) == "任务完成 · 工作电脑")
+    }
+
+    @Test fun notificationNeverShrinksItsActionToFitAboveTheEditor() {
+        val required = Theme.Spacing.action + (SettingsGrid.controlRowPadY + Theme.Spacing.compact) * 2
+        check(!canShowNotice(0.dp))
+        check(!canShowNotice(required - 1.dp))
+        check(canShowNotice(required))
+    }
+
     @Test fun outstandingActionsAcrossHostsComeFirstInNewestFirstOrder() {
         val question = MobileNotice("A", "工作电脑", "1", "question", "提问", "s", "", "", "", 1, true, true)
         val result = question.copy(id = "2", pending = false, read = false, at = 9)

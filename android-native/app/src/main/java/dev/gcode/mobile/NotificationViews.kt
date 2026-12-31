@@ -4,6 +4,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -14,7 +15,7 @@ import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.window.Popup
+import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Date
@@ -70,30 +71,46 @@ internal fun NotificationCenterSheet(dismiss: () -> Unit) {
 }
 
 @Composable
-internal fun ForegroundNotice(item: MobileNotice) {
-    val preview = MobileNotifications.preview
+internal fun NoticeTimeout() {
+    val item = MobileNotifications.banner ?: return
     val duration = if (item.pending) 7000L else 4000L
     val timeout = LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(
         duration, containsIcons = true, containsText = true, containsControls = true) ?: duration
+    LaunchedEffect(item, timeout) {
+        delay(timeout)
+        if (MobileNotifications.banner == item) MobileNotifications.dismiss()
+    }
+}
+
+internal fun canShowNotice(height: Dp): Boolean =
+    height >= Theme.Spacing.action + (SettingsGrid.controlRowPadY + Theme.Spacing.compact) * 2
+
+internal fun MobileNotice.inAppHeading(preview: Boolean): String =
+    if (preview) "${noticeKinds[kind] ?: "通知"} · $deviceName" else "新动态"
+
+@Composable
+internal fun BoxScope.ForegroundNotice(alignment: Alignment) {
+    val item = MobileNotifications.banner ?: return
     fun close() {
         if (MobileNotifications.banner == item) MobileNotifications.dismiss()
     }
-    LaunchedEffect(item, timeout) {
-        delay(timeout)
-        close()
-    }
-    Popup(alignment = Alignment.TopCenter) {
-        IosSection(modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+    BoxWithConstraints(Modifier.matchParentSize(), contentAlignment = alignment) {
+        if (!canShowNotice(maxHeight)) return@BoxWithConstraints
+        val shape = RoundedCornerShape(Theme.Radius.menu)
+        Box(Modifier.padding(vertical = Theme.Spacing.compact)
+            .softShadow(shape, if (LocalDark.current) .16f else .065f)
+            .floatingChrome(shape, Theme.Palette.popover)
+            .semantics { liveRegion = LiveRegionMode.Polite }
             .pointerInput(item) {
                 var distance = 0f
                 detectVerticalDragGestures(onDragStart = { distance = 0f }, onDragEnd = {
-                    if (distance < -SettingsGrid.rowMinH.toPx()) close()
+                    if (kotlin.math.abs(distance) > SettingsGrid.rowMinH.toPx()) close()
                 }) { change, amount ->
                     change.consume()
                     distance += amount
                 }
             }) {
-            NoticeRow(item, preview, close = { close() }) {
+            NoticeRow(item, MobileNotifications.preview, close = { close() }) {
                 close()
                 MobileNotifications.open(item)
             }
@@ -104,12 +121,12 @@ internal fun ForegroundNotice(item: MobileNotice) {
 @Composable
 private fun NoticeRow(item: MobileNotice, preview: Boolean, close: (() -> Unit)?, open: () -> Unit) {
     val time = remember(item.at) { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(item.at)) }
-    IosRow(onClick = open, separator = false) {
+    IosRow(onClick = open, separator = false,
+        contentPadding = if (close == null) SettingsGrid.rowPadding else SettingsGrid.controlRowPadding) {
         if (!item.read) Sym("envelope", IosFont.body, Theme.accent, contentDescription = "未读")
         Column(Modifier.weight(1f).padding(horizontal = SettingsGrid.rowGapX),
             verticalArrangement = Arrangement.spacedBy(SettingsGrid.subtitleGapY)) {
-            val heading = if (preview) "${item.deviceName} · ${noticeKinds[item.kind] ?: "通知"}" else "有新的任务动态"
-            T(heading, IosFont.headline,
+            T(item.inAppHeading(preview), IosFont.headline,
                 maxLines = if (close == null) Int.MAX_VALUE else 1)
             if (preview && item.title.isNotBlank()) T(item.title, maxLines = if (close == null) Int.MAX_VALUE else 2)
             if (close == null) T(time, IosFont.footnote, Sys.secondaryLabel)

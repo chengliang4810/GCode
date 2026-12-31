@@ -18,6 +18,22 @@ internal class ComputerMenu(
 )
 
 @Composable
+internal fun ColumnScope.ComputerContent(inset: Boolean, showNotice: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    Box(Modifier.fillMaxWidth().weight(1f)) {
+        Column(
+            Modifier.fillMaxSize().padding(horizontal = if (inset) Theme.Spacing.gutter else 0.dp),
+            verticalArrangement = Arrangement.spacedBy(Theme.Spacing.compact),
+            content = content,
+        )
+        if (showNotice && MobileNotifications.banner != null) {
+            Box(Modifier.matchParentSize().padding(horizontal = Theme.Spacing.gutter)) {
+                ForegroundNotice(Alignment.BottomCenter)
+            }
+        }
+    }
+}
+
+@Composable
 internal fun ComputerBar(
     menu: ComputerMenu, title: String? = null, back: (() -> Unit)? = null,
     actions: List<MenuItem> = emptyList(),
@@ -67,10 +83,10 @@ internal fun ComputerBar(
                 for (action in actions) ComputerAction(requireNotNull(action.symbol), action.title, action.action)
             }
         }
-        MobileNotifications.banner?.let { item ->
-            if (center || expanded) LaunchedEffect(item) {
+        if (center || expanded) MobileNotifications.banner?.let { item ->
+            LaunchedEffect(item) {
                 if (MobileNotifications.banner == item) MobileNotifications.dismiss()
-            } else ForegroundNotice(item)
+            }
         }
     }
     if (center) NotificationCenterSheet { center = false }

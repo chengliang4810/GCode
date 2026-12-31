@@ -91,6 +91,7 @@ internal fun hasPairingCodeLength(code: String) = code.trim().count { it !in "- 
 @Composable
 private fun GCode(link: String, pool: ComputerConnections, handled: () -> Unit) {
     HostNotifications()
+    NoticeTimeout()
     val computers = pool.computers
     var adding by pool::adding
     val active = pool.active
@@ -302,9 +303,11 @@ private fun GCode(link: String, pool: ComputerConnections, handled: () -> Unit) 
                     }
                 } else {
                     ComputerBar(menu)
-                    if (pool.failed[active] == true) {
-                        TextButton(onClick = { computers.find { it.key == active }?.let(pool::restore) }) { Text("重新连接") }
-                    } else LinearProgressIndicator(Modifier.fillMaxWidth())
+                    ComputerContent(inset = false, showNotice = true) {
+                        if (pool.failed[active] == true) {
+                            TextButton(onClick = { computers.find { it.key == active }?.let(pool::restore) }) { Text("重新连接") }
+                        } else LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
                 }
             }
         }
@@ -422,9 +425,7 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
         }
         ComputerBar(menu, title, if (title == null) null else ::closeSession, actions)
     } else if (!inputOnly) ComputerBar(menu)
-    Column(Modifier.fillMaxWidth().weight(1f)
-        .padding(horizontal = if (tab == HostTab.Me || watchingWork) 0.dp else Theme.Spacing.gutter),
-        verticalArrangement = Arrangement.spacedBy(Theme.Spacing.compact)) {
+    ComputerContent(inset = tab != HostTab.Me && !watchingWork, showNotice = !viewingChat || activeSession == null) {
         if (watchingWork) {
             pages.SaveableStateProvider(if (memoryOpen) "memory" else HostTab.Work.name) {
                 WorkHome(host, workSnapshot, live, error, session?.optString("Project").orEmpty(),
@@ -435,7 +436,7 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
                         workSession = target
                     })
             }
-            return@Column
+            return@ComputerContent
         }
         if (tab == HostTab.Me && workSession == null) {
             pages.SaveableStateProvider(HostTab.Me.name) {
@@ -444,7 +445,7 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
                     if (canControl) ({ if (connection.ready) desktop.value = menu.active }) else null, live, { menu.forget(menu.active) },
                     if (canManageMemory) ({ memoryRequested = true }) else null)
             }
-            return@Column
+            return@ComputerContent
         }
         if (tab == HostTab.Files || tab == HostTab.Terminal) {
             pages.SaveableStateProvider(tab.name) {
@@ -452,11 +453,11 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
                     Workspace(host, snapshot, session, tab.title, screen, live) { tab = HostTab.Chat }
                 }
             }
-            return@Column
+            return@ComputerContent
         }
         if (history && session != null) {
             Workspace(host, snapshot, session, "历史", screen, live) { history = false }
-            return@Column
+            return@ComputerContent
         }
         if (error.isNotBlank() && live) {
             IosAlert("操作失败", error, listOf(AlertButton("好") { error = "" }), onDismiss = { error = "" })
@@ -466,7 +467,7 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
                 ThreadList(host, threads, snapshot.rows("Projects"), canControl, live, selection, { drafts[it]?.hasDraft == true },
                     searching, { searching = false }, { selected = it }, { error = it })
             }
-            return@Column
+            return@ComputerContent
         }
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri == null || readingFile) return@rememberLauncherForActivityResult
@@ -519,17 +520,17 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
                 selected = target
             }
         }
-        if (messages.isEmpty() && (id.isEmpty() || snapshot.optString("SessionID") == id)) {
+        if (messages.isEmpty()) {
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().then(swipe), contentAlignment = Alignment.Center) {
-                if (maxHeight >= 80.dp) {
+                if (maxHeight >= 80.dp && (id.isEmpty() || snapshot.optString("SessionID") == id)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Image(androidx.compose.ui.res.painterResource(R.drawable.gcode), null, Modifier.size(36.dp))
                         T("GCode", IosFont.title2.semibold, Theme.Text.primary)
                     }
                 }
+                ForegroundNotice(Alignment.TopCenter)
             }
         } else Box(Modifier.weight(1f).fillMaxWidth().then(swipe)) {
-            if (messages.isEmpty()) return@Box
             val list = rememberTranscriptState(screen, id, messages)
             val preview = rememberPicturePreview(host, id, messages)
             LazyColumn(
@@ -580,6 +581,7 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
                     }
                 }
             }
+            ForegroundNotice(Alignment.TopCenter)
         }
         val targets = snapshot.answerTargets(id)
         if (targets.isNotEmpty()) {
@@ -598,7 +600,7 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
             }
             val questionDrafts = screen.questions.drafts
             val questionID = question.getString("id")
-            val questionDraft = questionDrafts[id]?.takeIf { it.id == questionID } ?: return@Column
+            val questionDraft = questionDrafts[id]?.takeIf { it.id == questionID } ?: return@ComputerContent
             fun submit(action: () -> Unit) {
                 if (busy || !connection.ready || screen.sessionID != id || questionDrafts[id] !== questionDraft ||
                     screen.snapshot.pendingQuestion(id)?.optString("id") != questionID) return
@@ -619,9 +621,9 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
                     stop = { target -> submit { host.stop(id, target, questionID) } },
                     answer = { answers: JSONArray -> submit { host.answer(id, questionID, answers.toString()) } })
             }
-            return@Column
+            return@ComputerContent
         }
-        if (answering != null || !snapshot.canCompose(id, session)) return@Column
+        if (answering != null || !snapshot.canCompose(id, session)) return@ComputerContent
         val attachment = file
         val fileName = attachment?.name
         val compactFile = availableHeight < 320.dp
