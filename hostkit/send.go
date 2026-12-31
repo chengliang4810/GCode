@@ -16,8 +16,9 @@ import (
 
 // Submission owns one immutable command. Only resubmitting this handle retries it.
 type Submission struct {
-	client  *Client
-	command contracts.SendMessage
+	client        *Client
+	command       contracts.SendMessage
+	followUpRunID string
 
 	// Protected by client.mu, also used by the event subscription.
 	inFlight, attempted, settled bool
@@ -37,11 +38,12 @@ func prepareCommand(s contracts.Snapshot, id, projectID, modelID, text, delivery
 			return send, errors.New("受托会话不能发送普通消息")
 		}
 		send.Delivery = delivery
+		if (delivery == contracts.DeliverySteer || delivery == contracts.DeliveryFollowUp) &&
+			(runID == "" || contracts.ActiveRunID(s, id) != runID) {
+			return send, contracts.ErrRunChanged
+		}
 		if delivery == contracts.DeliverySteer {
 			send.RunID = runID
-			if runID == "" || contracts.ActiveRunID(s, id) != runID {
-				return send, contracts.ErrRunChanged
-			}
 		}
 		if err := send.Validate(); err != nil {
 			return send, err
@@ -76,7 +78,7 @@ func (c *Client) PrepareSend(id, projectID, modelID, text, delivery, runID, name
 	}
 	command, err := prepareCommand(c.client.LocalSnapshot(), id, projectID, modelID, text, delivery, runID)
 	if err != nil {
-		return nil, err
+		return nil, controlError(err)
 	}
 	if len(file) != 0 {
 		ctx, cancel := context.WithTimeout(c.ctx, 30*time.Second)
@@ -88,7 +90,11 @@ func (c *Client) PrepareSend(id, projectID, modelID, text, delivery, runID, name
 			return nil, err
 		}
 	}
-	return &Submission{client: c, command: command}, nil
+	p := &Submission{client: c, command: command}
+	if command.Delivery == contracts.DeliveryFollowUp {
+		p.followUpRunID = runID
+	}
+	return p, nil
 }
 
 func (c *Client) observeReceipt(e contracts.Event) {
@@ -123,6 +129,13 @@ func (p *Submission) Submit() error {
 	if active := c.pending[id]; active != nil && active.inFlight {
 		c.mu.Unlock()
 		return errors.New("消息正在发送")
+	}
+	// An upload can outlive the run. An explicit retry still needs to
+	// reconcile the original request, even after that run has ended.
+	if !p.attempted && p.followUpRunID != "" && contracts.ActiveRunID(c.client.LocalSnapshot(), id) != p.followUpRunID {
+		p.result, p.settled = controlError(contracts.ErrRunChanged), true
+		c.mu.Unlock()
+		return p.result
 	}
 	if c.pending == nil {
 		c.pending = make(map[string]*Submission)

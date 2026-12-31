@@ -59,6 +59,51 @@ func mobileHost(t *testing.T, wrap func(http.Handler) http.Handler) (*host.Host,
 	return core, client
 }
 
+func TestMobileFollowUpCannotStartAfterObservedStop(t *testing.T) {
+	ctx := t.Context()
+	provider := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		<-r.Context().Done()
+	}))
+	t.Cleanup(provider.Close)
+	core, phone := mobileHost(t, func(h http.Handler) http.Handler { return h })
+	cfg := model.Provider{ID: "test", Name: "Test", Protocol: model.Chat, BaseURL: provider.URL, Models: []model.Model{{ID: "chat"}}}
+	if err := core.SaveProvider(ctx, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: cfg}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := core.SendMessage(ctx, contracts.SendMessage{RequestID: "first", ModelID: "test/chat", Text: "start"}); err != nil {
+		t.Fatal(err)
+	}
+	id := nextView(t, phone, phone.Watch("")).Sessions[0].ID
+	version := phone.Watch(id)
+	run := nextView(t, phone, version).Sessions[0].RunID
+	followUp, err := phone.PrepareSend(id, "", "", "later", contracts.DeliveryFollowUp, run, "details.txt", []byte("example"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := phone.Stop(id, run, ""); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for nextView(t, phone, version).Sessions[0].RetryableRunID != run {
+		if time.Now().After(deadline) {
+			t.Fatal("the phone did not observe the stop")
+		}
+	}
+	for range 2 {
+		if err := followUp.Submit(); err == nil || err.Error() != controlError(contracts.ErrRunChanged).Error() || followUp.Pending() {
+			t.Fatalf("late submission after stop returned %v, pending=%t", err, followUp.Pending())
+		}
+	}
+	if _, err := phone.PrepareSend(id, "", "", "late", contracts.DeliveryFollowUp, run, "", nil); err == nil {
+		t.Fatal("prepared a follow-up for an interrupted run")
+	}
+	s, err := core.Snapshot(ctx, id)
+	if err != nil || len(s.Runs) != 1 || len(s.Queue) != 0 || contracts.ActiveRunID(s, id) != "" {
+		t.Fatalf("late attachment restarted the conversation: runs=%d queue=%d err=%v", len(s.Runs), len(s.Queue), err)
+	}
+}
+
 func TestMobileSendTruncatedReceipt(t *testing.T) {
 	ctx := t.Context()
 	const (
@@ -117,7 +162,12 @@ func TestMobileSendTruncatedReceipt(t *testing.T) {
 	refresh()
 	prepare := func(session, content string) *Submission {
 		t.Helper()
-		p, err := phone.PrepareSend(session, "", "", "same text", contracts.DeliveryFollowUp, "", "a.txt", []byte(content))
+		target := contracts.ActiveRunID(phone.client.LocalSnapshot(), session)
+		delivery := ""
+		if target != "" {
+			delivery = contracts.DeliveryFollowUp
+		}
+		p, err := phone.PrepareSend(session, "", "", "same text", delivery, target, "a.txt", []byte(content))
 		if err != nil {
 			t.Fatal(err)
 		}
