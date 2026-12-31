@@ -7,9 +7,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,9 +19,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -119,20 +114,6 @@ private fun ActivityStep(step: JSONObject, last: Boolean) {
             }
         }
     }
-}
-
-private fun Modifier.disclosure(open: Boolean, toggle: () -> Unit): Modifier =
-    semantics { stateDescription = if (open) "已展开" else "已折叠" }
-        .clickable(role = Role.Button, onClick = toggle)
-
-@Composable
-private fun DisclosureGlyph(open: Boolean, ink: Color) {
-    if (plainEffects) {
-        Sym(if (open) "chevron.down" else "chevron.right", 14.dp, ink)
-        return
-    }
-    val angle = animateFloatAsState(if (open) 90f else 0f, Motion.interactive(), label = "disclosure")
-    Sym("chevron.right", 14.dp, ink, Modifier.graphicsLayer { rotationZ = angle.value })
 }
 
 @Composable

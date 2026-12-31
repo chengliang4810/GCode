@@ -3,10 +3,38 @@ package dev.gcode.mobile
 import org.commonmark.node.FencedCodeBlock
 import org.commonmark.node.StrongEmphasis
 import org.commonmark.node.Text
+import org.commonmark.ext.task.list.items.TaskListItemMarker
 import org.junit.Assert.*
 import org.junit.Test
 
 class MarkdownBlocksTest {
+    @Test fun streamingOnlyRetainsAnAlreadyRenderedPrefix() {
+        val original = "## 工作区\n\n<details><summary>文件清单</summary>\n\n**甲**\n\n</details>\n\n正在扫描。"
+        val layout = MarkdownLayout(original)
+        val initial = requireNotNull(layout.visibleIn(original))
+        assertEquals("文件清单", (initial[1].kind as MdKind.Details).label)
+        assertSame(initial, layout.visibleIn(original + "新内容"))
+        assertNull(layout.visibleIn(original.dropLast(1)))
+        assertNull(layout.visibleIn(original.replace("甲", "乙")))
+        assertNull(layout.visibleIn(""))
+        val next = original + "文件。"
+        val updated = requireNotNull(MarkdownLayout(next).visibleIn(next))
+        assertEquals(initial[1], updated[1])
+        assertEquals("正在扫描。文件。", updated.last().text)
+        assertEquals("详情", (MarkdownSplitter.split("<details>内容</details>").single().kind as MdKind.Details).label)
+    }
+
+    @Test fun taskMarkersAreDistinctFromOrdinaryListItemsAndBodyText() {
+        val list = MarkdownParse.parse("- [x] 构建已通过\n- [ ] 复核回归测试\n- 普通事项").firstChild
+        val done = list.firstChild.firstChild as TaskListItemMarker
+        val pending = list.firstChild.next.firstChild as TaskListItemMarker
+        assertTrue(done.isChecked)
+        assertFalse(pending.isChecked)
+        assertEquals("构建已通过", (done.next.firstChild as Text).literal)
+        assertEquals("复核回归测试", (pending.next.firstChild as Text).literal)
+        assertEquals("普通事项", (list.lastChild.firstChild.firstChild as Text).literal)
+    }
+
     @Test fun codePanelGetsLiteralTextAndOnlyProseGetsRewritten() {
         val prose = "**示例。**后续"
         val literal = "$prose\nC:\\Users\\me\\.config\n表格\n|a|b|\n|---|---|\n\n"

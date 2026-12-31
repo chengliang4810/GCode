@@ -4,8 +4,10 @@
 package dev.gcode.mobile
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -28,6 +30,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
@@ -188,6 +192,32 @@ fun SearchField(
 }
 
 class SwipeAction(val title: String, val symbol: String, val color: Color, val action: () -> Unit)
+
+internal fun Modifier.disclosure(open: Boolean, toggle: () -> Unit): Modifier =
+    semantics { stateDescription = if (open) "已展开" else "已折叠" }
+        .clickable(role = Role.Button, onClick = toggle)
+
+@Composable
+internal fun DisclosureGlyph(open: Boolean, ink: Color) {
+    if (plainEffects) {
+        Sym(if (open) "chevron.down" else "chevron.right", 14.dp, ink)
+        return
+    }
+    val angle = animateFloatAsState(if (open) 90f else 0f, Motion.interactive(), label = "disclosure")
+    Sym("chevron.right", 14.dp, ink, Modifier.graphicsLayer { rotationZ = angle.value })
+}
+
+@Composable
+internal fun DisclosureButton(text: String, open: Boolean, toggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = Theme.Spacing.action).disclosure(open, toggle),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Theme.Spacing.inline),
+    ) {
+        DisclosureGlyph(open, Theme.Text.detail)
+        T(text, IosFont.body.medium, Theme.Text.primary, Modifier.weight(1f))
+    }
+}
 
 @Composable
 internal fun FloatingAction(symbol: String, label: String, onClick: () -> Unit) {

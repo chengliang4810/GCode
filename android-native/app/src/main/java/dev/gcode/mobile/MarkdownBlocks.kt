@@ -9,13 +9,22 @@ sealed interface MdKind {
     /** `> [!NOTE]`…; the text is the quote's body. */
     data class Alert(val kind: String) : MdKind
     /** `<details>`; the text is what it folds. */
-    data class Details(val summary: String) : MdKind
+    data class Details(val summary: String) : MdKind {
+        val label: String get() = summary.ifBlank { "详情" }
+    }
     /** The footnotes, as a markdown ordered list. */
     data object Footnotes : MdKind
 }
 
 data class MarkdownBlock(val id: Int, val text: String, val kind: MdKind) {
     val isCode: Boolean get() = kind is MdKind.Code
+}
+
+internal class MarkdownLayout(private val source: String) {
+    private val blocks = MarkdownSplitter.split(source)
+
+    fun visibleIn(text: String): List<MarkdownBlock>? =
+        blocks.takeIf { source === text || text.startsWith(source) }
 }
 
 // A fence is a single unit before footnotes, link definitions or prose rewrites run.

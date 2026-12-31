@@ -6,6 +6,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -13,7 +14,22 @@ import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.commonmark.node.*
+import org.commonmark.node.BlockQuote
+import org.commonmark.node.Code
+import org.commonmark.node.Emphasis
+import org.commonmark.node.FencedCodeBlock
+import org.commonmark.node.HardLineBreak
+import org.commonmark.node.Heading
+import org.commonmark.node.HtmlBlock
+import org.commonmark.node.HtmlInline
+import org.commonmark.node.IndentedCodeBlock
+import org.commonmark.node.Link
+import org.commonmark.node.ListBlock
+import org.commonmark.node.Node
+import org.commonmark.node.OrderedList
+import org.commonmark.node.SoftLineBreak
+import org.commonmark.node.StrongEmphasis
+import org.commonmark.node.ThematicBreak
 import org.commonmark.ext.gfm.strikethrough.Strikethrough
 import org.commonmark.ext.gfm.tables.*
 import org.commonmark.ext.task.list.items.TaskListItemMarker
@@ -23,9 +39,14 @@ private fun Node.children()=generateSequence(firstChild){it.next}.toList()
 
 @Composable
 fun MarkdownMessage(source: String, loadingHeightPx: Int = 0) {
-    var blocks by remember(source) { mutableStateOf<List<MarkdownBlock>?>(null) }
-    LaunchedEffect(source){ blocks=withContext(Dispatchers.Default){MarkdownSplitter.split(source)} }
-    Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+    val latest by rememberUpdatedState(source)
+    val layout by produceState<MarkdownLayout?>(null) {
+        snapshotFlow { latest }.collect { text ->
+            value = withContext(Dispatchers.Default) { MarkdownLayout(text) }
+        }
+    }
+    val blocks = layout?.visibleIn(source)
+    Column(verticalArrangement = Arrangement.spacedBy(Theme.Spacing.inline)) {
         // 空行低于已保存的滚动偏移时，列表首帧就会跳过正在恢复的回复。
         if (blocks == null && loadingHeightPx > 0) {
             Spacer(Modifier.height(with(LocalDensity.current) { loadingHeightPx.toDp() }))
@@ -34,9 +55,9 @@ fun MarkdownMessage(source: String, loadingHeightPx: Int = 0) {
             key(block.id){
                 when(val kind=block.kind){
                     is MdKind.Details -> {
-                        var open by remember{mutableStateOf(false)}
-                        TextButton(onClick={open=!open}){ Text((if(open)"▾ " else "▸ ")+kind.summary) }
-                        if(open) ParsedBlock(block.text)
+                        var open by remember(kind.summary) { mutableStateOf(false) }
+                        DisclosureButton(kind.label, open) { open = !open }
+                        if (open) ParsedBlock(block.text)
                     }
                     is MdKind.Alert -> Surface(shape=RoundedCornerShape(10.dp),color=MaterialTheme.colorScheme.secondaryContainer){
                         Column(Modifier.padding(10.dp)){Text(kind.kind,fontWeight=FontWeight.Bold);ParsedBlock(block.text)}
@@ -68,10 +89,21 @@ private fun Block(n:Node){
             Text("┃ ",color=colors.primary)
             Column{n.children().forEach{Block(it)}}
         }
-        is ListBlock -> n.children().forEachIndexed{i,li->
-            Row(Modifier.padding(vertical=2.dp)){
-                Text(if(n is OrderedList) "${(n.markerStartNumber?:1)+i}.  " else "•  ",color=colors.primary)
-                Column{li.children().forEach{Block(it)}}
+        is ListBlock -> n.children().forEachIndexed { i, li ->
+            val task = li.firstChild as? TaskListItemMarker
+            Row(Modifier.padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(Theme.Spacing.inline)) {
+                if (task != null) {
+                    val line = with(LocalDensity.current) { IosFont.body.lineHeight.toDp() }
+                    Box(Modifier.height(line), contentAlignment = Alignment.Center) {
+                        Sym(if (task.isChecked) "checkmark.square.fill" else "square",
+                            IosFont.subheadline, Theme.Text.primary,
+                            contentDescription = if (task.isChecked) "已完成" else "未完成")
+                    }
+                } else {
+                    Text(if (n is OrderedList) "${(n.markerStartNumber ?: 1) + i}." else "•",
+                        style = IosFont.body, color = Theme.Text.primary)
+                }
+                Column { li.children().forEach { if (it !== task) Block(it) } }
             }
         }
         is TableBlock -> {
@@ -85,7 +117,6 @@ private fun Block(n:Node){
                 }}
             }
         }
-        is TaskListItemMarker -> Text(if(n.isChecked)"☑" else "☐")
         else -> WebText(inline(n,colors.primary,colors.surfaceVariant))
     }
 }
@@ -115,15 +146,27 @@ private fun inline(root:Node,accent:Color,wash:Color)=buildAnnotatedString {
 }
 
 @Composable
-internal fun CodePanel(language:String,text:String){
-    val clipboard=androidx.compose.ui.platform.LocalClipboardManager.current
-    Surface(shape=RoundedCornerShape(10.dp),color=MaterialTheme.colorScheme.surfaceContainerHigh){
-        Column(Modifier.fillMaxWidth().padding(horizontal=12.dp)){
-            Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
-                Text(language,Modifier.weight(1f),style=MaterialTheme.typography.labelMedium)
-                TextButton(onClick={clipboard.setText(AnnotatedString(text))}){Text("复制")}
+internal fun CodePanel(language: String, text: String) {
+    val clipboard = androidx.compose.ui.platform.LocalContext.current.getSystemService(android.content.ClipboardManager::class.java)
+    Surface(
+        shape = RoundedCornerShape(Theme.Radius.code),
+        color = Theme.Surface.codeBlock,
+        contentColor = Theme.Text.primary,
+        border = BorderStroke(1.dp, Theme.Surface.codeEdge),
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(start = Theme.Spacing.group), verticalAlignment = Alignment.CenterVertically) {
+                T(language, IosFont.footnote.medium, Theme.Text.detail, Modifier.weight(1f), maxLines = 1)
+                IconButton(
+                    onClick = { clipboard.setPrimaryClip(android.content.ClipData.newPlainText("代码", text)) },
+                    modifier = Modifier.size(Theme.Spacing.action),
+                ) {
+                    Sym("doc.on.doc", tint = Theme.Text.primary, contentDescription = "复制代码")
+                }
             }
-            Text(text,Modifier.horizontalScroll(rememberScrollState()).padding(bottom=12.dp),fontFamily=TerminalFont.Jetbrains.fontFamily,fontSize=13.sp,softWrap=false)
+            Text(text, Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Theme.Spacing.group)
+                .padding(bottom = Theme.Spacing.group), fontFamily = TerminalFont.Jetbrains.fontFamily,
+                fontSize = 13.sp, softWrap = false)
         }
     }
 }
@@ -138,7 +181,10 @@ internal fun MessageContent(host: hostkit.Client, message: org.json.JSONObject, 
         "agent"->"person.2"
         "attachment" -> { MessageAttachment(message, preview); return }
         "reasoning"->"brain"
-        else -> { MarkdownMessage(text, loadingHeightPx); return }
+        else -> {
+            key(host, message.getString("ID")) { MarkdownMessage(text, loadingHeightPx) }
+            return
+        }
     }
     val detail=message.optString("Detail")
     var open by remember(message.getString("ID")){mutableStateOf(false)}
