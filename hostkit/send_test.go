@@ -640,7 +640,8 @@ func TestMobileSendSettledRejection(t *testing.T) {
 func TestMobileSteeringIsBoundBeforePreparingAttachments(t *testing.T) {
 	state := contracts.Snapshot{Sessions: []contracts.Session{{ID: "s", Status: contracts.Working}}, Runs: []contracts.Run{{SessionID: "s", ID: "first", Status: contracts.RunStatusRunning}}}
 	var frame view
-	if err := json.Unmarshal([]byte(project(state, "s", hostauth.Control, false, false)), &frame); err != nil {
+	data, _ := project(state, "s", hostauth.Control, false, false)
+	if err := json.Unmarshal([]byte(data), &frame); err != nil {
 		t.Fatal(err)
 	}
 	runID := frame.Sessions[0].RunID
@@ -681,7 +682,8 @@ func TestMobileQuestionStopRequiresSelectedLiveControl(t *testing.T) {
 		{hostauth.Control, true, true, ""}, {hostauth.Read, false, false, ""}, {"", false, false, ""},
 	} {
 		var frame view
-		if err := json.Unmarshal([]byte(project(state, "one", tc.scope, tc.offline, false)), &frame); err != nil {
+		data, _ := project(state, "one", tc.scope, tc.offline, false)
+		if err := json.Unmarshal([]byte(data), &frame); err != nil {
 			t.Fatal(err)
 		}
 		if len(frame.Messages) != 1 || frame.Messages[0].Text != "Proceed?" || (frame.Question != nil) != tc.answer ||

@@ -15,7 +15,8 @@ func TestWorkFlags(t *testing.T) {
 		t.Helper()
 		for _, work := range []bool{false, true} {
 			var frame map[string]json.RawMessage
-			if err := json.Unmarshal([]byte(project(s, "", scope, false, work)), &frame); err != nil {
+			data, _ := project(s, "", scope, false, work)
+			if err := json.Unmarshal([]byte(data), &frame); err != nil {
 				t.Fatal(err)
 			}
 			for key, want := range map[string]bool{"WorkPending": pending, "CanManageMemory": manage} {

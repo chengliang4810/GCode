@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -192,7 +193,7 @@ func workPending(boards []contracts.Board, operations []contracts.LegionOperatio
 	return false
 }
 
-func project(s contracts.Snapshot, id string, scope hostauth.Scope, offline, work bool) string {
+func project(s contracts.Snapshot, id string, scope hostauth.Scope, offline, work bool) (string, bool) {
 	control := hostauth.Allows(scope, hostauth.Control)
 	var stopRunID string
 	v := view{SessionID: id, Offline: offline, Sessions: []sessionRow{}, Projects: []projectRow{}, Messages: []item{}}
@@ -242,7 +243,7 @@ func project(s contracts.Snapshot, id string, scope hostauth.Scope, offline, wor
 	for _, t := range s.Terminals {
 		v.Terminals = append(v.Terminals, row{ID: t.ID, Title: t.Title, Project: t.ProjectID, Status: t.Status})
 	}
-	v.appendMessages(s.Messages[id], s.Settings.General.CompactMode, s.Settings.General.AutoExpandToolGroups)
+	liveDuration := v.appendMessages(s.Messages[id], s.Settings.General.CompactMode, s.Settings.General.AutoExpandToolGroups)
 	if i := s.SessionIndex(id); !control || i < 0 || s.Sessions[i].Status != contracts.AwaitingInput {
 		v.Question = nil
 	} else if v.Question != nil {
@@ -258,7 +259,7 @@ func project(s contracts.Snapshot, id string, scope hostauth.Scope, offline, wor
 		}
 	}
 	b, _ := json.Marshal(v)
-	return string(b)
+	return string(b), liveDuration
 }
 
 // Watch supersedes the prior view. The stream supplies a scoped initial
@@ -288,14 +289,18 @@ func (c *Client) watchState(id string, work, alerts bool) int64 {
 	c.updates = updates
 	go func() {
 		defer close(updates)
+		defer cancel()
+		publish := func(value string) {
+			select {
+			case <-updates:
+			default:
+			}
+			updates <- value
+		}
 		if alerts {
 			c.client.WatchAlerts(ctx, func(v remote.AlertView) {
 				data, _ := json.Marshal(v)
-				select {
-				case <-updates:
-				default:
-				}
-				updates <- string(data)
+				publish(string(data))
 			})
 			return
 		}
@@ -306,22 +311,14 @@ func (c *Client) watchState(id string, work, alerts bool) int64 {
 		events, err := c.client.Subscribe(ctx, scope...)
 		if err != nil {
 			b, _ := json.Marshal(view{Error: err.Error()})
-			updates <- string(b)
+			publish(string(b))
 			return
 		}
 		offline := false
-		var timer <-chan time.Time
-		refresh := time.NewTicker(time.Second)
-		defer refresh.Stop()
+		var batch, tick <-chan time.Time
+		var toolMessage *contracts.Message
 		for {
 			select {
-			case <-refresh.C:
-				value := project(c.client.LocalSnapshot(), id, c.client.DeviceScope(), offline, work)
-				select {
-				case <-updates:
-				default:
-				}
-				updates <- value
 			case <-ctx.Done():
 				return
 			case e, ok := <-events:
@@ -336,12 +333,7 @@ func (c *Client) watchState(id string, work, alerts bool) int64 {
 				}
 				if e.Kind == contracts.EventError && e.Error != "" {
 					data, _ := json.Marshal(view{Error: e.Error})
-					select {
-					case <-updates:
-					default:
-					}
-					updates <- string(data)
-					cancel()
+					publish(string(data))
 					return
 				}
 				if e.Kind == contracts.EventConnectionDisconnected {
@@ -350,21 +342,53 @@ func (c *Client) watchState(id string, work, alerts bool) int64 {
 				if e.Kind == contracts.EventConnectionConnected {
 					offline = false
 				}
-				if timer == nil {
-					timer = time.After(33 * time.Millisecond)
+				// 工具开始和结束由单条消息通知，直到宿主替换消息域才进入镜像。
+				if e.Replaces(contracts.DomainMessages) {
+					toolMessage = nil
+				} else if m := e.Message; m != nil && id != "" && m.SessionID == id {
+					if slices.ContainsFunc(m.Blocks, func(b contracts.Block) bool { return b.Tool != nil }) {
+						toolMessage = m
+					}
 				}
-			case <-timer:
-				timer = nil
-				value := project(c.client.LocalSnapshot(), id, c.client.DeviceScope(), offline, work)
-				select {
-				case <-updates:
-				default:
+				if batch == nil {
+					batch = time.After(33 * time.Millisecond)
 				}
-				updates <- value
+				continue
+			case <-batch:
+			case <-tick:
+				tick = nil
+			}
+			batch = nil
+			value, liveDuration := project(c.viewSnapshot(toolMessage), id, c.client.DeviceScope(), offline, work)
+			publish(value)
+			if !liveDuration {
+				tick = nil
+			} else if tick == nil {
+				tick = time.After(time.Second)
 			}
 		}
 	}()
 	return c.version
+}
+
+func (c *Client) viewSnapshot(toolMessage *contracts.Message) contracts.Snapshot {
+	s := c.client.LocalSnapshot()
+	if toolMessage == nil || toolMessage.TurnID == "" {
+		return s
+	}
+	id := toolMessage.SessionID
+	messages, ok := s.Messages[id]
+	if !ok || contracts.ActiveRunID(s, id) != toolMessage.TurnID {
+		return s
+	}
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].ID == toolMessage.ID {
+			messages[i] = *toolMessage
+			return s
+		}
+	}
+	s.Messages[id] = append(messages, *toolMessage)
+	return s
 }
 
 // Next blocks off the UI thread; an empty result ends this subscription.
@@ -410,7 +434,8 @@ func (c *Client) Answer(id, questionID, answers string) error {
 	return controlError(c.client.AnswerQuestion(ctx, contracts.AnswerQuestion{SessionID: id, ID: questionID, QuestionAnswers: pages}))
 }
 
-func (v *view) appendMessages(messages []contracts.Message, compact, autoExpand bool) {
+func (v *view) appendMessages(messages []contracts.Message, compact, autoExpand bool) bool {
+	liveDuration := false
 	for _, m := range transcript.Entries(messages) {
 		rows := transcript.LayoutRows(m, compact && m.Role == "assistant")
 		for n, row := range rows {
@@ -480,6 +505,9 @@ func (v *view) appendMessages(messages []contracts.Message, compact, autoExpand 
 					if r.Status == transcript.StatusFailed || r.Status == transcript.StatusInterrupted {
 						step.Role = "tool-error"
 					}
+					if r.Kind == transcript.KindTool && r.Status == transcript.StatusRunning && !block.Tool.StartedAt.IsZero() {
+						liveDuration = true
+					}
 					if r.Duration >= time.Second {
 						step.Duration = i18n.Duration("zh", r.Duration.Milliseconds())
 					}
@@ -495,4 +523,5 @@ func (v *view) appendMessages(messages []contracts.Message, compact, autoExpand 
 			v.Messages = append(v.Messages, out)
 		}
 	}
+	return liveDuration
 }

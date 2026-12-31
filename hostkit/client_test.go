@@ -87,7 +87,7 @@ func TestMobileResumeProjection(t *testing.T) {
 					{SessionID: "other", ID: "unselected", Status: contracts.RunStatusFailed},
 				},
 			}
-			data := project(
+			data, _ := project(
 				state,
 				"chat",
 				tc.scope,
