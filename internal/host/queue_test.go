@@ -57,31 +57,55 @@ func TestIdleDrainHandsOverOneQueuedMessage(t *testing.T) {
 
 func TestQueueMoveReordersWithinTheSession(t *testing.T) {
 	core, sessionID := queueCore(t)
+	ctx := t.Context()
 	base := time.Now()
 	core.mu.Lock()
-	defer core.mu.Unlock()
 	core.state.Queue = []contracts.QueuedMessage{
 		queuedRow(sessionID, "a", "A", base),
 		queuedRow(sessionID, "b", "B", base.Add(time.Second)),
 		queuedRow(sessionID, "c", "C", base.Add(2*time.Second)),
 	}
-	if err := core.moveQueuedLocked(contracts.ReorderInput{SourceID: "c", TargetID: "a"}, sessionID); err != nil {
+	core.mu.Unlock()
+	events, err := core.Subscribe(ctx, sessionID)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got := queueIDs(core.state.Queue); got != "c,a,b" {
-		t.Fatalf("move before = %s, want c,a,b", got)
+	<-events
+	check := func(err error, want string) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case event := <-events:
+			if event.Kind != contracts.EventQueueChanged || event.SessionID != sessionID {
+				t.Fatalf("unexpected event %s for session %q", event.Kind, event.SessionID)
+			}
+		default:
+			t.Fatal("missing queue change")
+		}
+		state, err := core.Snapshot(ctx, sessionID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := queueIDs(state.Queue); got != want {
+			t.Fatalf("queue = %s, want %s", got, want)
+		}
 	}
-	if err := core.moveQueuedLocked(contracts.ReorderInput{SourceID: "c", TargetID: "b", After: true}, ""); err != nil {
-		t.Fatal(err)
-	}
-	if got := queueIDs(core.state.Queue); got != "a,b,c" {
-		t.Fatalf("move after = %s, want a,b,c", got)
-	}
+	check(core.MoveQueuedMessage(ctx, contracts.MoveQueuedMessage{SessionID: sessionID, Reorder: &contracts.ReorderInput{SourceID: "c", TargetID: "a"}}), "c,a,b")
+	check(core.MoveQueuedMessage(ctx, contracts.MoveQueuedMessage{Reorder: &contracts.ReorderInput{SourceID: "c", TargetID: "b", After: true}}), "a,b,c")
+	check(core.EditQueuedMessage(ctx, contracts.EditQueuedMessage{ID: "a", Text: "updated"}), "a,b,c")
+	check(core.RemoveQueuedMessage(ctx, contracts.RemoveQueuedMessage{ID: "a"}), "b,c")
+
+	core.mu.Lock()
 	core.state.Queue = append(core.state.Queue, queuedRow("other", "x", "X", base))
-	if err := core.moveQueuedLocked(contracts.ReorderInput{SourceID: "x", TargetID: "a"}, ""); err == nil {
+	core.mu.Unlock()
+	if err := core.MoveQueuedMessage(ctx, contracts.MoveQueuedMessage{Reorder: &contracts.ReorderInput{SourceID: "x", TargetID: "b"}}); err == nil {
 		t.Fatal("a cross-session move was accepted")
 	}
-	if got := queueIDs(core.state.Queue); got != "a,b,c,x" {
+	core.mu.Lock()
+	defer core.mu.Unlock()
+	if got := queueIDs(core.state.Queue); got != "b,c,x" {
 		t.Fatalf("refused move changed the order: %s", got)
 	}
 }
@@ -147,9 +171,6 @@ func TestQueueHandoffFailurePreservesOrder(t *testing.T) {
 	}
 }
 
-// A queue row's Send now stops the live response instead of waiting for it,
-// and the row opens the next turn ahead of the rows that were queued before
-// it. The remaining rows still follow one turn at a time.
 func TestQueueSteeringJoinsTurnAndFollowUpsRunSeparately(t *testing.T) {
 	started, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
@@ -233,12 +254,22 @@ func TestQueueSteeringJoinsTurnAndFollowUpsRunSeparately(t *testing.T) {
 		t.Fatalf("queue did not drain: %+v", state.Queue)
 	}
 	var subscribed contracts.Snapshot
+	queueEvents := 0
 	for len(events) > 0 {
 		event := <-events
+		if event.Kind == contracts.EventQueueChanged {
+			queueEvents++
+			if event.SessionID != sessionID {
+				t.Errorf("queue event %d missing the owning session", queueEvents)
+			}
+		}
 		subscribed, _, err = projection.FoldEvent(subscribed, event)
 		if err != nil {
 			t.Fatalf("fold %s: %v", event.Kind, err)
 		}
+	}
+	if queueEvents < 4 {
+		t.Fatalf("got %d queue events, expected both sends, edit and steering", queueEvents)
 	}
 	if len(subscribed.Queue) != 0 || len(subscribed.Runs) != len(state.Runs) {
 		t.Fatalf("subscriber ended with queue %s and %d runs", queueIDs(subscribed.Queue), len(subscribed.Runs))

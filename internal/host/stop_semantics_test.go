@@ -54,7 +54,7 @@ func waitRunSettled(t *testing.T, core *Host, sessionID string) contracts.Snapsh
 func startBlockingShell(t *testing.T) (*Host, string) {
 	t.Helper()
 	cmd := "echo running > started; sleep 15"
-	args, err := json.Marshal(map[string]string{"command": cmd})
+	args, err := json.Marshal(map[string]string{"command": cmd, "description": "Wait for cancellation"})
 	if err != nil {
 		t.Fatal(err)
 	}

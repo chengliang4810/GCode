@@ -107,9 +107,14 @@ func TestPausedQueueSurvivesReopenRetryAndFailedHandoff(t *testing.T) {
 	index := filepath.Join(core.storage.ConfigDirectory(), "index.json")
 	check(os.Rename(index, index+".held"))
 	check(os.Mkdir(index, 0700))
+	moveErr := core.MoveQueuedMessage(ctx, contracts.MoveQueuedMessage{Reorder: &contracts.ReorderInput{SourceID: d, TargetID: e}})
+	assertQueue(e+","+d, 4)
 	err = core.ResumeQueue(ctx, resume)
 	check(os.Remove(index))
 	check(os.Rename(index+".held", index))
+	if moveErr == nil {
+		t.Fatal("queue reordered without a durable commit")
+	}
 	if err == nil {
 		t.Fatal("queue resumed without a durable handoff")
 	}

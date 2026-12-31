@@ -95,15 +95,9 @@ func (e *Host) RemoveQueuedMessage(ctx context.Context, command contracts.Remove
 	if err := command.Validate(); err != nil {
 		return err
 	}
-	return e.mutate(ctx, mutationScope{sessionID: command.SessionID, queueID: command.ID}, func(tx *mutation) error {
-		index := e.queuedIndexLocked(command.ID, command.SessionID)
-		if index < 0 || e.state.Queue[index].Steering() {
-			return errors.New("queued message not found")
-		}
-
-		id := e.state.Queue[index].SessionID
+	return e.mutateFollowUp(ctx, command.SessionID, command.ID, func(index int) error {
 		queue.Remove(&e.state, index)
-		return tx.commit(contracts.Event{Kind: contracts.EventQueueChanged, SessionID: id})
+		return nil
 	})
 }
 
@@ -111,18 +105,13 @@ func (e *Host) SteerQueuedMessage(ctx context.Context, command contracts.SteerQu
 	if err := command.Validate(); err != nil {
 		return err
 	}
-	return e.mutate(ctx, mutationScope{sessionID: command.SessionID, queueID: command.ID}, func(tx *mutation) error {
-		index := e.queuedIndexLocked(command.ID, command.SessionID)
-		if index < 0 || e.state.Queue[index].Steering() {
-			return errors.New("queued message not found")
-		}
-
+	return e.mutateFollowUp(ctx, command.SessionID, command.ID, func(index int) error {
 		run := e.runs[command.SessionID]
 		if err := run.CheckSteering(command.RunID); err != nil {
 			return err
 		}
 		e.state.Queue[index].Delivery = contracts.DeliverySteer
-		return tx.commit(contracts.Event{Kind: contracts.EventQueueChanged})
+		return nil
 	})
 }
 
@@ -162,16 +151,8 @@ func (e *Host) EditQueuedMessage(ctx context.Context, command contracts.EditQueu
 	if err := command.Validate(); err != nil {
 		return err
 	}
-	return e.mutate(ctx, mutationScope{sessionID: command.SessionID, queueID: command.ID}, func(tx *mutation) error {
-		index := e.queuedIndexLocked(command.ID, command.SessionID)
-		if index < 0 || e.state.Queue[index].Steering() {
-			return errors.New("queued message not found")
-		}
-
-		if err := e.editQueuedLocked(index, command.Text); err != nil {
-			return err
-		}
-		return tx.commit(contracts.Event{Kind: contracts.EventQueueChanged})
+	return e.mutateFollowUp(ctx, command.SessionID, command.ID, func(index int) error {
+		return e.editQueuedLocked(index, command.Text)
 	})
 }
 
@@ -180,8 +161,8 @@ func (e *Host) MoveQueuedMessage(ctx context.Context, command contracts.MoveQueu
 	if err := command.Validate(); err != nil {
 		return err
 	}
-	return e.mutate(ctx, mutationScope{sessionID: command.SessionID, queueID: command.Reorder.SourceID}, func(tx *mutation) error {
-		return e.moveQueuedLocked(*command.Reorder, command.SessionID)
+	return e.mutateFollowUp(ctx, command.SessionID, command.Reorder.SourceID, func(index int) error {
+		return queue.Move(e.state.Queue, e.state.Queue[index].SessionID, *command.Reorder)
 	})
 }
 

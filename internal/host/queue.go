@@ -1,6 +1,7 @@
 package host
 
 import (
+	"context"
 	"errors"
 	sessions "gcode/internal/session"
 	"maps"
@@ -151,16 +152,16 @@ func (e *Host) editQueuedLocked(i int, text string) error {
 	return nil
 }
 
-func (e *Host) moveQueuedLocked(in contracts.ReorderInput, sessionID string) error {
-	if err := queue.Move(e.state.Queue, sessionID, in); err != nil {
-		return err
-	}
-	if sessionID == "" {
-		sessionID = e.state.Queue[queue.Find(e.state.Queue, "", in.SourceID)].SessionID
-	}
-	if err := e.persistLocked(sessionID); err != nil {
-		return err
-	}
-	e.publishLocked(contracts.Event{Kind: contracts.EventQueueChanged, SessionID: sessionID})
-	return nil
+func (e *Host) mutateFollowUp(ctx context.Context, sessionID, id string, apply func(int) error) error {
+	return e.mutate(ctx, mutationScope{sessionID: sessionID, queueID: id}, func(tx *mutation) error {
+		index := e.queuedIndexLocked(id, sessionID)
+		if index < 0 || e.state.Queue[index].Steering() {
+			return errors.New("queued message not found")
+		}
+		owner := e.state.Queue[index].SessionID
+		if err := apply(index); err != nil {
+			return err
+		}
+		return tx.commit(contracts.Event{Kind: contracts.EventQueueChanged, SessionID: owner})
+	})
 }
