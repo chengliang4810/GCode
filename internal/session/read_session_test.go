@@ -43,3 +43,32 @@ func TestReadSessionUnicodeBudgetAndPaging(t *testing.T) {
 		})
 	}
 }
+
+func TestReadSessionLargeBlockReferenceBoundary(t *testing.T) {
+	const limit = 6000
+	long := strings.Repeat("界", 15000)
+	link := contracts.PromptReference{Kind: "file", ID: "readme", Label: "A&B" + long}
+	for _, tc := range []struct {
+		name, text, want string
+		truncated        bool
+	}{
+		{"long label", link.Markdown(), "A&B" + strings.Repeat("界", limit-3), true},
+		{"escaped closing bracket", "[A\\]B" + long + "](gcode://session/one)", "A]B" + strings.Repeat("界", limit-3), true},
+		{"leading whitespace", strings.Repeat(" ", 40000) + "[final](gcode://session/two)", "final", false},
+		{"trailing whitespace", strings.Repeat("a", limit) + strings.Repeat(" ", 40000) + "[](gcode://session/three)", strings.Repeat("a", limit), false},
+		{"plain prefix", long + link.Markdown(), strings.Repeat("界", limit), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			page, err := ReadPage([]contracts.Message{{
+				ID: "one", Role: "assistant", Blocks: []contracts.Block{{Kind: "text", Text: tc.text}},
+			}}, "")
+			if err != nil || len(page.Messages) != 1 {
+				t.Fatalf("read large block: messages=%d err=%v", len(page.Messages), err)
+			}
+			got := page.Messages[0]
+			if got.Text != tc.want || got.Truncated != tc.truncated {
+				t.Fatalf("got %q… (%d bytes, truncated=%t)", got.Text[:min(15, len(got.Text))], len(got.Text), got.Truncated)
+			}
+		})
+	}
+}

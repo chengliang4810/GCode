@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
@@ -127,24 +128,45 @@ func sessionReadText(blocks []contracts.Block, limit int) (string, int, bool) {
 			out.WriteByte('\n')
 			written++
 		}
-		for _, part := range contracts.ParsePrompt(block.Text) {
-			for _, r := range part.Text {
-				space := unicode.IsSpace(r)
-				if space && (written == 0 || written == limit) {
-					continue
-				}
-				if written == limit {
-					return out.String(), written, true
-				}
-				out.WriteRune(r)
-				written++
-				if !space {
-					visible = written
-				}
+		// A link label can extend arbitrarily far past the page boundary.
+		// Only consume plain text before the first possible opening bracket.
+		text := block.Text
+		end := min(len(text), utf8.UTFMax*(limit-written+1))
+		if i := strings.IndexByte(text[:end], '['); i >= 0 {
+			end = i
+		} else {
+			for end > 0 && end < len(text) && !utf8.RuneStart(text[end]) {
+				end--
+			}
+		}
+		if sessionReadTextPart(&out, text[:end], limit, &written, &visible) {
+			return out.String(), written, true
+		}
+		for _, part := range contracts.ParsePrompt(text[end:]) {
+			if sessionReadTextPart(&out, part.Text, limit, &written, &visible) {
+				return out.String(), written, true
 			}
 		}
 	}
 	return strings.TrimRightFunc(out.String(), unicode.IsSpace), visible, false
+}
+
+func sessionReadTextPart(out *strings.Builder, text string, limit int, written, visible *int) bool {
+	for _, r := range text {
+		space := unicode.IsSpace(r)
+		if space && (*written == 0 || *written == limit) {
+			continue
+		}
+		if *written == limit {
+			return true
+		}
+		out.WriteRune(r)
+		(*written)++
+		if !space {
+			*visible = *written
+		}
+	}
+	return false
 }
 
 func sessionReadCursor(cursor string) (page int, anchor string) {
