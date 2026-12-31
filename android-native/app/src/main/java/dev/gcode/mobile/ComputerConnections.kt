@@ -104,6 +104,7 @@ internal class ComputerScreen {
     var attempt by mutableIntStateOf(0)
     var busy by mutableStateOf(false)
     val drafts = mutableStateMapOf<String, ChatDraft<Submission>>()
+    val queueEdits = mutableStateMapOf<String, QueueEdit>()
     val questions = QuestionFrames()
     val projectDrafts = ProjectDrafts<Submission>()
     var fileDraft: FileDraft? = null

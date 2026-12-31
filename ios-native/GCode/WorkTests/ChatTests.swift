@@ -22,6 +22,11 @@ final class ChatTests: XCTestCase {
         XCTAssertEqual(queue[0].AttachmentNames, ["note.txt", "说明.pdf"])
         XCTAssertTrue(queue[0].Text.isEmpty && queue[0].canSaveQueuedText(""))
         XCTAssertFalse(queue[1].canSaveQueuedText("  "))
+        XCTAssertEqual(frame.queuedMessage("queue:q", in: "s")?.AttachmentNames, ["note.txt", "说明.pdf"])
+        XCTAssertNil(frame.queuedMessage("queue:q", in: "another"))
+        frame.Messages = [queue[1]]
+        XCTAssertNil(frame.queuedMessage("queue:q", in: "s"))
+        XCTAssertEqual(queue[0].AttachmentNames?.count, 2)
         frame.CanControl = true
         XCTAssertTrue(frame.canCompose("") && frame.canCompose("s"))
         XCTAssertEqual(frame.swipeTarget(id: "s", project: "p", left: true), "")

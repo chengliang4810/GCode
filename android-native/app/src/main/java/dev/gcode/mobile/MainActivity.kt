@@ -507,6 +507,10 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
         val queue = remember(messages) {
             messages.filter { it.optString("Role") == "queue" }.map { it.getString("ID").removePrefix("queue:") }
         }
+        val canManageQueue = canControl && session?.optBoolean("CanSend") == true
+        screen.queueEdits[id]?.let { edit ->
+            QueueEditor(connection, id, edit, edit.current(messages), canManageQueue)
+        }
         val ripple = remember { SendRipple() }
         val swipe = projectSwipe(id, workSession == null && answering == null && !busy && !readingFile) { left ->
             val scope = session?.optString("Project") ?: project
@@ -539,7 +543,7 @@ private fun ColumnScope.Conversations(connection: ComputerConnection, menu: Comp
                 items(messages.asReversed(), key = { it.getString("ID") }) { msg ->
                     if (msg.optString("Role") == "queue") {
                         QueueCard(host, id, runID, session?.optString("QueuePauseID").orEmpty(), msg, queue,
-                            canControl && session?.optBoolean("CanSend") == true, live) { error = it }
+                            canManageQueue, live, { screen.queueEdits[id] = it }) { error = it }
                         return@items
                     }
                     val user = msg.optString("Role") == "user"

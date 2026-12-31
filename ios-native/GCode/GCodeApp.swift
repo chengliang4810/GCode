@@ -602,6 +602,7 @@ struct Chat: View {
     @State private var importing = false
     @State private var switchingProject: String?
     @State private var reviewing: PreparedSend<HostkitSubmission>?
+    @State private var editingQueue: Message?
     private var answering: AnswerPath.Page? { host.answers.sheet(in: tab, for: id) }
     private var projection: Frame? { answering?.parent ?? host.frame }
 
@@ -627,14 +628,15 @@ struct Chat: View {
     private var messages: [Message] { projection?.SessionID == id ? projection?.Messages ?? [] : [] }
 
     var body: some View {
+        let queued = messages.filter { $0.Role == "queue" }
         VStack(spacing: 6) {
             ScrollView {
                 LazyVStack(spacing: Theme.Spacing.messageGap) {
                     ForEach(messages) { item in
                         if item.Role == "queue" {
                             QueueCard(host: host, client: client, session: id, runID: session?.RunID, pauseID: session?.QueuePauseID,
-                                      item: item, queue: messages.filter { $0.Role == "queue" },
-                                      canManage: projection?.canCompose(id) == true, live: live)
+                                      item: item, queue: queued, canManage: projection?.canCompose(id) == true,
+                                      live: live, edit: { editingQueue = item })
                         } else if item.Role == "user" {
                             VStack(alignment: .leading) {
                                 if !item.Text.isEmpty { LinkedText(item.Text) }
@@ -723,6 +725,9 @@ struct Chat: View {
             }
         }
         .background(Theme.Surface.background)
+        .sheet(item: $editingQueue) { item in
+            QueueEditor(host: host, client: client, session: id, item: item)
+        }
         .sheet(item: Binding(get: { answering }, set: { if $0 == nil { closeAnswer() } })) { child in
             NavigationStack {
                 Group {

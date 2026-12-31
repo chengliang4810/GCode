@@ -4,6 +4,23 @@ import org.junit.Test
 import org.json.JSONObject
 
 class ComputerScreenTest {
+    @Test fun queueEditorsFollowTheirComputerAndSessionAcrossScreenChanges() {
+        val first = ComputerScreen()
+        val second = ComputerScreen()
+        first.selected = "one"
+        val edit = QueueEdit("q", "原文", listOf("note.txt"))
+        edit.draft = "手机草稿"
+        edit.saving = true
+        first.queueEdits[first.sessionID] = edit
+        first.selected = "two"
+        check(first.queueEdits[first.sessionID] == null && second.queueEdits["one"] == null)
+        first.selected = "one"
+        check(first.queueEdits.getValue(first.sessionID).let { it.saving && it.draft == "手机草稿" })
+        first.queueEdits["one"] = QueueEdit("next", "下一条", emptyList())
+        first.queueEdits.remove("one", edit)
+        check(first.queueEdits["one"]?.id == "next")
+    }
+
     @Test fun onlyAFreshFullFrameMatchesTheCurrentSubscription() {
         val screen = ComputerScreen()
         screen.selected = "one"

@@ -440,6 +440,11 @@ extension Frame {
         CanControl && (id.isEmpty || (SessionID == id && Sessions?.contains { $0.id == id && $0.CanSend == true } == true))
     }
 
+    func queuedMessage(_ id: String, in session: String) -> Message? {
+        guard SessionID == session else { return nil }
+        return Messages?.first { $0.Role == "queue" && $0.id == id }
+    }
+
     func catalog(_ project: String) -> ModelCatalog {
         if project.isEmpty { return Catalog ?? .unavailable }
         guard let entry = Projects?.first(where: { $0.id == project }) else { return .unavailable }

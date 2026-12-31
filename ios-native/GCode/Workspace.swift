@@ -370,33 +370,19 @@ struct QueueCard: View {
     let item: Message
     let queue: [Message]
     let canManage, live: Bool
-    private struct EditFailure: Identifiable {
-        let id = UUID()
-        let reason: String
-        let latest: String?
-    }
+    let edit: () -> Void
     @State private var pending = false
-    @State private var editing = false
-    @State private var expectedText = ""
-    @State private var editFailure: EditFailure?
     @State private var removing = false
-    @State private var draft = ""
     private var key: String { String(item.id.dropFirst(6)) }
     private func run(_ work: @escaping () throws -> Void) {
-        guard canManage, live, !pending, host.client === client, host.watchedSession == session,
+        guard canManage, live, !pending, host.client === client, host.liveSubscription == .session(session),
               host.frame?.canCompose(session) == true,
-              host.frame?.Messages?.contains(where: { $0.Role == "queue" && $0.id == item.id }) == true else { return }
+              host.frame?.queuedMessage(item.id, in: session) != nil else { return }
         pending = true
         Task {
             defer { pending = false }
-            do { try await Task.detached { try work() }.value; editing = false }
-            catch {
-                if editing {
-                    let current = host.frame?.Messages?.first { $0.Role == "queue" && $0.id == item.id }?.Text
-                    let latest: String? = current.flatMap { $0.utf8.elementsEqual(expectedText.utf8) ? nil : $0 }
-                    editFailure = EditFailure(reason: error.localizedDescription, latest: latest)
-                } else { host.problem = error.localizedDescription }
-            }
+            do { try await Task.detached { try work() }.value }
+            catch { host.problem = error.localizedDescription }
         }
     }
     var body: some View {
@@ -420,12 +406,7 @@ struct QueueCard: View {
                         Button("单独执行") { run { try client.runQueued(session, id_: key) } }
                     }
                     Menu {
-                        Button("编辑") {
-                            expectedText = item.Text
-                            draft = item.Text
-                            editFailure = nil
-                            editing = true
-                        }
+                        Button("编辑", action: edit)
                         if let n = queue.firstIndex(where: { $0.id == item.id }) {
                             if n > 0 {
                                 Button("上移") { run { try client.moveQueued(session, id_: key, target: String(queue[n-1].id.dropFirst(6)), after: false) } }
@@ -447,40 +428,99 @@ struct QueueCard: View {
         .confirmationDialog("移除排队消息？", isPresented: $removing) {
             Button("移除", role: .destructive) { run { try client.removeQueued(session, id_: key) } }
         }
-        .onChange(of: editing && !item.Text.utf8.elementsEqual(expectedText.utf8)) { _, changed in
-            guard changed, let failure = editFailure, failure.latest == nil else { return }
-            editFailure = EditFailure(reason: failure.reason, latest: item.Text)
+    }
+}
+
+struct QueueEditor: View {
+    @ObservedObject var host: Connection
+    let client: HostkitClient
+    let session: String
+    let item: Message
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: String
+    @State private var expected: String
+    @State private var pending = false
+    @State private var failure: Failure?
+
+    private struct Failure: Identifiable {
+        let id = UUID()
+        let reason: String
+        let latest: String?
+    }
+
+    init(host: Connection, client: HostkitClient, session: String, item: Message) {
+        self.host = host
+        self.client = client
+        self.session = session
+        self.item = item
+        _draft = State(initialValue: item.Text)
+        _expected = State(initialValue: item.Text)
+    }
+
+    private var live: Bool {
+        host.client === client && host.liveSubscription == .session(session) && host.frame?.SessionID == session
+    }
+    private var current: Message? { host.frame?.queuedMessage(item.id, in: session) }
+    private var latest: String? {
+        guard let text = current?.Text, !text.utf8.elementsEqual(expected.utf8) else { return nil }
+        return text
+    }
+    private var canSave: Bool {
+        live && !pending && host.frame?.canCompose(session) == true && current?.canSaveQueuedText(draft) == true
+    }
+    private var showNotice: Bool {
+        live && !pending && (current == nil || host.frame?.canCompose(session) != true)
+    }
+
+    private func save() {
+        guard canSave else { return }
+        let key = String(item.id.dropFirst(6)), basis = expected, text = draft
+        pending = true
+        Task {
+            defer { pending = false }
+            do {
+                try await Task.detached { try client.editQueued(session, id_: key, expectedText: basis, text: text) }.value
+                dismiss()
+            } catch {
+                failure = Failure(reason: error.localizedDescription, latest: latest)
+            }
         }
-        .sheet(isPresented: $editing) {
-            NavigationStack {
-                VStack(alignment: .leading) {
-                    MessageAttachments(item: item)
-                    TextEditor(text: $draft).accessibilityLabel("消息")
-                }.padding().navigationTitle("编辑排队消息").toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("取消") { editing = false } }
-                    ToolbarItem(placement: .confirmationAction) {
-                        if live {
-                            Button("保存") {
-                                let expected = expectedText
-                                let text = draft
-                                run { try client.editQueued(session, id_: key, expectedText: expected, text: text) }
-                            }.disabled(!canManage || !item.canSaveQueuedText(draft))
-                        } else {
-                            Button("重新连接") { host.reconnect() }.disabled(host.client !== client)
-                        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading) {
+                MessageAttachments(item: item)
+                TextEditor(text: $draft).accessibilityLabel("消息")
+                Text(current == nil ? "消息已离开队列，仍可复制草稿。" : "当前不可再编辑，仍可复制草稿。")
+                    .foregroundStyle(Theme.Text.secondary)
+                    .opacity(showNotice ? 1 : 0).accessibilityHidden(!showNotice)
+            }.padding().navigationTitle("编辑排队消息").toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    if live {
+                        Button("保存", action: save).disabled(!canSave)
+                    } else {
+                        Button("重新连接") { host.reconnect() }.disabled(host.client !== client)
                     }
                 }
-            }.disabled(pending).interactiveDismissDisabled(pending)
-            .alert(item: $editFailure) { failure in
-                let title = Text("未能保存排队消息")
-                guard let shown = failure.latest else {
-                    return Alert(title: title, message: Text(verbatim: failure.reason), dismissButton: .cancel(Text("好")))
-                }
-                let message = failure.reason + "\n\n当前正文\n" + (shown.isEmpty ? "（空）" : shown)
-                return Alert(title: title, message: Text(verbatim: message),
-                             primaryButton: .default(Text("基于此版本继续")) { expectedText = shown },
-                             secondaryButton: .cancel(Text("取消")))
             }
+        }
+        .disabled(pending)
+        .interactiveDismissDisabled(pending || !draft.utf8.elementsEqual(item.Text.utf8))
+        .onChange(of: latest != nil) { _, changed in
+            guard changed, let failure, failure.latest == nil else { return }
+            self.failure = Failure(reason: failure.reason, latest: latest)
+        }
+        .alert(item: $failure) { failure in
+            let title = Text("未能保存排队消息")
+            guard let shown = failure.latest else {
+                return Alert(title: title, message: Text(verbatim: failure.reason), dismissButton: .cancel(Text("好")))
+            }
+            let message = failure.reason + "\n\n当前正文\n" + (shown.isEmpty ? "（空）" : shown)
+            return Alert(title: title, message: Text(verbatim: message),
+                         primaryButton: .default(Text("基于此版本继续")) { expected = shown },
+                         secondaryButton: .cancel(Text("取消")))
         }
     }
 }
