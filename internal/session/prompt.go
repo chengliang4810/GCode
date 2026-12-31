@@ -15,7 +15,6 @@ import (
 	"gcode/internal/memory"
 	"gcode/internal/model"
 	"gcode/internal/resources"
-	"gcode/internal/session/delegation"
 )
 
 //go:embed prompts/*.md
@@ -35,7 +34,8 @@ type Prompt struct {
 	Instructions  []resources.Instruction
 	GitRepository *bool
 	Skills        string
-	MCP           string
+	StartDate     string
+	Frozen        model.Prompt
 	Child         *contracts.SubagentProfile
 	ReadOnlyRole  bool
 	Memory        memory.Prompt
@@ -72,30 +72,7 @@ func (b *systemBuilder) markdown(name string, args ...any) {
 	b.add(name, "session/prompts/"+name+".md", text)
 }
 
-func (b *systemBuilder) tools(active map[string]bool, engine browser.Engine, shell string) {
-	var tools, rules []string
-	for _, name := range []string{"read", "grep", "glob", "shell", "edit", "write"} {
-		if !active[name] {
-			continue
-		}
-		snippet, rule, _ := strings.Cut(markdownPrompt(name), "\n")
-		tools = append(tools, snippet)
-		if name == "shell" {
-			rules = append([]string{rule}, rules...)
-		} else {
-			rules = append(rules, rule)
-		}
-	}
-	if len(tools) == 0 {
-		tools = []string{"(none)"}
-	}
-	b.markdown("tools", strings.Join(tools, "\n"))
-	if active["html_render"] {
-		b.markdown("html_render")
-		if active["html_preview"] {
-			b.markdown("html_preview")
-		}
-	}
+func (b *systemBuilder) tools(active map[string]bool, engine browser.Engine) {
 	for name := range active {
 		if contracts.ToolKindFor(name) == contracts.ToolBrowser {
 			scope := "Use only this conversation's isolated temporary tab in GCode. Use page scripts only on the user's own local development or test page."
@@ -109,11 +86,67 @@ func (b *systemBuilder) tools(active map[string]bool, engine browser.Engine, she
 			break
 		}
 	}
-	rules = append(rules, markdownPrompt("rules"))
-	b.add("rules", "session/prompts/rules.md", "<rules>\n"+strings.Join(rules, "\n")+"\n</rules>")
-	if active["shell"] || active["subagent"] {
-		b.markdown("background")
+	if active["tool_search"] {
+		b.markdown("mcp")
 	}
+	if active["html_render"] {
+		b.markdown("html_render")
+		if active["html_preview"] {
+			b.markdown("html_preview")
+		}
+	}
+}
+
+// Stable sections are the persisted snapshot. Missing sections stay absent.
+func (p Prompt) frozenText(kind string) (string, string) {
+	req := model.Request{System: p.Frozen.System, Sections: p.Frozen.Sections}
+	for i, part := range req.Sections {
+		if part.Kind == kind && !part.Dynamic {
+			text, _ := sectionContent(req, i)
+			return text, part.Source
+		}
+	}
+	return "", ""
+}
+
+func (p Prompt) PinnedSkills() string {
+	if p.Frozen.System == "" {
+		return strings.TrimSpace(p.Skills)
+	}
+	block, _ := p.frozenText("skills")
+	_, lines, _ := strings.Cut(block, "\n\n")
+	return lines
+}
+
+func (p Prompt) SessionDate() string {
+	if p.Frozen.System != "" {
+		line, _ := p.frozenText("date")
+		return strings.TrimSuffix(strings.TrimPrefix(line, "Session start date: "), ".")
+	}
+	if p.StartDate != "" {
+		return p.StartDate
+	}
+	return time.Now().Format(time.DateOnly)
+}
+
+func (p Prompt) InstructionText(kind string, frozen bool) (string, string) {
+	if p.Child != nil && p.Child.SkipProjectInstructions {
+		return "", ""
+	}
+	if frozen {
+		return p.frozenText(kind)
+	}
+	for _, file := range p.Instructions {
+		if file.Global == (kind == "global") && strings.TrimSpace(file.Text) != "" {
+			return strings.Trim(file.Text, "\r\n"), file.Path
+		}
+	}
+	return "", ""
+}
+
+func (p Prompt) instructions(b *systemBuilder, kind string) {
+	text, source := p.InstructionText(kind, p.Frozen.System != "")
+	b.add(kind, source, text)
 }
 
 func (p Prompt) Apply(req *model.Request, goal string) {
@@ -122,38 +155,43 @@ func (p Prompt) Apply(req *model.Request, goal string) {
 		active[tool.Name] = true
 	}
 	var b systemBuilder
-	b.markdown("base")
+	if p.Frozen.System != "" {
+		text, source := p.frozenText("base")
+		b.add("base", source, text)
+	} else {
+		b.markdown("base")
+	}
+	if active["shell"] || active["subagent"] {
+		b.markdown("background")
+	}
+	b.markdown("context_management")
+	p.instructions(&b, "global")
 	if active["skill"] {
 		b.markdown("session_guidance")
 	}
-	for _, file := range p.Instructions {
-		if file.Global {
-			b.add("global", file.Path, strings.Trim(file.Text, "\r\n"))
+	b.tools(active, p.Browser)
+	p.instructions(&b, "project")
+	if pinned := p.PinnedSkills(); active["skill"] && pinned != "" {
+		b.markdown("skills", pinned)
+	}
+	if p.Frozen.System != "" {
+		for _, k := range []string{"environment", "date"} {
+			text, source := p.frozenText(k)
+			b.add(k, source, text)
 		}
-	}
-	b.tools(active, p.Browser, p.Shell)
-	for _, file := range p.Instructions {
-		if !file.Global {
-			b.add("project", file.Path, strings.Trim(file.Text, "\r\n"))
+	} else {
+		gitStatus := "unknown"
+		if p.GitRepository != nil {
+			gitStatus = strconv.FormatBool(*p.GitRepository)
 		}
+		b.markdown("environment", filepath.ToSlash(p.Directory), gitStatus, runtime.GOOS, p.Shell, osVersion())
+		b.markdown("date", p.SessionDate())
+
 	}
-	if active["skill"] && strings.TrimSpace(p.Skills) != "" {
-		b.markdown("skills", strings.TrimSpace(p.Skills))
-	}
-	gitStatus := "unknown"
-	if p.GitRepository != nil {
-		gitStatus = strconv.FormatBool(*p.GitRepository)
-	}
-	b.markdown("environment", filepath.ToSlash(p.Directory), gitStatus, runtime.GOOS, p.Shell, osVersion())
-	if p.Child == nil && active["subagent"] {
-		b.add("delegates", "session/delegation/delegation_prompt.md", delegation.Instructions(p.Delegates))
-	}
-	if active["tool_search"] {
-		b.add("mcp", "tool_search", p.MCP)
-	}
-	b.markdown("date", time.Now().Format(time.DateOnly))
 	b.dynamic = true
-	b.add("memory_rules", "memory/instructions", p.Memory.Rules)
+	if p.Memory.Rules != "" {
+		b.add("memory_rules", "memory/instructions", "# Memory\n\n"+p.Memory.Rules)
+	}
 	b.add("memory", "memory/recall", p.Memory.Recall)
 	if p.Child != nil {
 		b.add("child", p.Child.SourcePath, fmt.Sprintf(markdownPrompt("child"), p.Child.Prompt))
@@ -161,7 +199,9 @@ func (p Prompt) Apply(req *model.Request, goal string) {
 			b.markdown("readonly")
 		}
 	}
-	b.add("goal", "session/goal", goal)
+	if goal != "" {
+		b.add("goal", "session/goal", "# Goal\n\n"+goal)
+	}
 	req.System, req.Sections = b.text.String(), b.sections
 }
 

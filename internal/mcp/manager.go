@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"context"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,9 +12,6 @@ import (
 
 	"gcode/internal/model"
 )
-
-//go:embed servers.md
-var serverInstructions string
 
 type Tool interface {
 	Definition() model.Tool
@@ -30,12 +26,11 @@ type Manager struct {
 }
 
 type session struct {
-	mu           sync.Mutex
-	ctx          context.Context
-	cancel       context.CancelFunc
-	servers      map[string]*connection
-	deferred     map[string]*searchItem
-	instructions string
+	mu       sync.Mutex
+	ctx      context.Context
+	cancel   context.CancelFunc
+	servers  map[string]*connection
+	deferred map[string]*searchItem
 }
 
 type connection struct {
@@ -159,16 +154,6 @@ func (m *Manager) RestoreDiscovery(owner string, prefix []model.Tool) {
 			item.loaded = true
 		}
 	}
-}
-
-func (m *Manager) Instructions(owner string) string {
-	s := m.lookup(owner)
-	if s == nil {
-		return ""
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.instructions
 }
 
 func (m *Manager) Tools(ctx context.Context, owner, cwd string, configs []Config) ([]Tool, []string, error) {
@@ -310,6 +295,7 @@ func (s *session) collect(connections []*connection) []Tool {
 	var visible []RemoteTool
 	deferred := make(map[int]string)
 	var summaries []string
+	resourceServers := map[string]string{}
 	var resources []*Client
 	direct := false
 	for _, c := range connections {
@@ -322,7 +308,6 @@ func (s *session) collect(connections []*connection) []Tool {
 			summary = strings.TrimSpace(c.client.instructions)
 		}
 		summary, _, _ = strings.Cut(c.client.scrub(summary), "\n")
-		start := len(deferred)
 		for _, tool := range c.tools {
 			exposure := config.toolExposure(tool.definition.MCP.Tool)
 			if exposure == "hidden" {
@@ -336,10 +321,10 @@ func (s *session) collect(connections []*connection) []Tool {
 		if config.Exposure != "hidden" && c.client.capabilities["resources"] != nil {
 			resources = append(resources, c.client)
 			direct = direct || config.Exposure == "direct"
-		}
-		if len(deferred) > start || (config.Exposure != "hidden" && config.Exposure != "direct" && c.client.capabilities["resources"] != nil) {
+			resourceServers[config.Name] = summary
 			summaries = append(summaries, strings.TrimSpace(config.Name+" "+summary))
 		}
+
 	}
 	slices.Sort(summaries)
 	summaries = slices.Compact(summaries)
@@ -369,10 +354,8 @@ func (s *session) collect(connections []*connection) []Tool {
 		next[item.Name] = item
 	}
 	s.deferred = next
-	s.instructions = ""
 	if len(index) > 0 {
-		tools = append(tools, SearchTool{session: s, index: index})
-		s.instructions = fmt.Sprintf(strings.TrimSpace(serverInstructions), strings.Join(summaries, "\n"))
+		tools = append(tools, SearchTool{session: s, index: index, resourceServers: resourceServers})
 	}
 	return tools
 }

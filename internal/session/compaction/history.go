@@ -92,9 +92,15 @@ func prepare(h []model.Message, keep int) (segment, bool) {
 	s.partial = cut < len(h) && !user(h[cut])
 
 	summary := model.Message{Role: "user", Summary: true}
+	rebase := map[string]bool{}
 	for i, m := range h[:cut] {
 		if i != pinned {
 			summary.InputIDs = append(summary.InputIDs, m.InputIDs...)
+			for _, item := range m.Listings {
+				if item.Kind == model.InstructionList {
+					rebase[item.Name] = true
+				}
+			}
 		}
 	}
 	collectFiles(&summary, h[:cut])
@@ -111,6 +117,11 @@ func prepare(h []model.Message, keep int) (segment, bool) {
 	s.result = retainReferencedImages(h, model.CloneMessages(s.result))
 	for i := range s.result {
 		s.result[i].ContextUsage = nil
+		// A retained patch cannot stand alone if an earlier edit was archived.
+		// The next request will diff this scope against its frozen text.
+		s.result[i].Listings = slices.DeleteFunc(s.result[i].Listings, func(item model.Listing) bool {
+			return item.Kind == model.InstructionList && rebase[item.Name]
+		})
 	}
 	return s, true
 }

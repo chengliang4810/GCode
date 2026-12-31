@@ -1,7 +1,6 @@
 package delegation
 
 import (
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,9 +8,6 @@ import (
 	"gcode/internal/model"
 	"strings"
 )
-
-//go:embed delegation_prompt.md
-var delegationPrompt string
 
 const MaxTasks = 8
 
@@ -28,29 +24,16 @@ type Batch struct {
 	Background bool
 }
 
-func Definition(profiles []contracts.SubagentProfile) model.Tool {
-	names := make([]string, 0, len(profiles))
-	for _, profile := range profiles {
-		names = append(names, profile.ID)
-	}
-	agent := map[string]any{"type": "string", "enum": names}
+func Definition() model.Tool {
+	agent := map[string]any{"type": "string", "minLength": 1, "description": "Exact ID from the latest available_agents listing."}
 	task := map[string]any{"type": "string", "minLength": 1}
 	item := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"agent", "task"}, "properties": map[string]any{"agent": agent, "task": task}}
-	return model.Tool{Name: "subagent", Description: "Delegate an isolated task (agent, task) or a parallel batch (tasks). Background results arrive automatically.",
+	return model.Tool{Name: "subagent", Description: "Delegate one task or a parallel batch. Give complete instructions because each agent starts with separate context.",
 		Parameters: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
 			"agent": agent, "task": task,
 			"tasks":             map[string]any{"type": "array", "minItems": 1, "maxItems": MaxTasks, "items": item},
 			"run_in_background": map[string]any{"type": "boolean"},
 		}}}
-}
-
-func Instructions(profiles []contracts.SubagentProfile) string {
-	var s strings.Builder
-	s.WriteString(strings.TrimSpace(delegationPrompt))
-	for _, p := range profiles {
-		fmt.Fprintf(&s, "\n- %s: %s", p.ID, strings.Join(strings.Fields(p.Description), " "))
-	}
-	return s.String()
 }
 
 func Parse(raw json.RawMessage, profiles []contracts.SubagentProfile) (Batch, error) {

@@ -1,2 +1,0 @@
-- glob: Find files by path pattern
-- Prefer glob for finding files by name or listing matching paths.

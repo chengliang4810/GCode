@@ -57,6 +57,7 @@ func replayData(message Message, scope string) json.RawMessage {
 func CloneMessages(history []Message) []Message {
 	out := slices.Clone(history)
 	for i := range out {
+		out[i].Listings = slices.Clone(out[i].Listings)
 		out[i].InputIDs = slices.Clone(out[i].InputIDs)
 		out[i].ReadFiles = slices.Clone(out[i].ReadFiles)
 		out[i].ModifiedFiles = slices.Clone(out[i].ModifiedFiles)

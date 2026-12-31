@@ -1,1 +1,1 @@
-Today's date is %s.
+Session start date: %s.

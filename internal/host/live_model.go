@@ -6,7 +6,6 @@ import (
 	"errors"
 	registry "gcode/internal/providers"
 	sessions "gcode/internal/session"
-	"slices"
 
 	"gcode/internal/contracts"
 	"gcode/internal/model"
@@ -125,7 +124,9 @@ func (m sessionModel) Stream(ctx context.Context, request model.Request, emit fu
 	}
 	if tracking {
 		e.mu.Lock()
-		e.journal.Transcripts[session.ID].Prompt = sessions.StoredPrompt(request)
+		stored := sessions.StoredPrompt(request)
+		stored.Directory = session.CWD
+		e.journal.Transcripts[session.ID].Prompt = stored
 		persistErr := e.saveRunLocked(session.ID, m.run)
 		e.mu.Unlock()
 		if persistErr != nil {
@@ -133,8 +134,8 @@ func (m sessionModel) Stream(ctx context.Context, request model.Request, emit fu
 		}
 	}
 	wire := request
-	if sharedPrefix && slices.ContainsFunc(request.Tools, func(d model.Tool) bool { return d.Name == "skill" }) {
-		wire.History = skillMessages(request.History)
+	if sharedPrefix {
+		wire.History = listingMessages(request.History)
 	}
 	result, err := m.streamAttempts(ctx, gateway, wire, emit)
 	if err == nil && tracking {

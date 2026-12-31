@@ -1,3 +1,3 @@
-<skills>
+# Pinned Skills
+
 %s
-</skills>

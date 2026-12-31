@@ -18,12 +18,12 @@ func TestBrowserPromptOnlyWhenAvailable(t *testing.T) {
 	var p Prompt
 	req := model.Request{}
 	p.Apply(&req, "")
-	if strings.Contains(req.System, "<browser>") {
+	if strings.Contains(req.System, "# Browser") {
 		t.Fatal("advertised unavailable tools")
 	}
 	req.Tools = []model.Tool{{Name: "browser_read"}, {Name: "browser_eval"}}
 	p.Apply(&req, "")
-	if strings.Count(req.System, "<browser>") != 1 || !strings.Contains(req.System, "isolated temporary tab") || !strings.Contains(req.System, "local development") {
+	if strings.Count(req.System, "# Browser") != 1 || !strings.Contains(req.System, "isolated temporary tab") || !strings.Contains(req.System, "local development") {
 		t.Fatal("browser scope missing")
 	}
 }

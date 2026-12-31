@@ -37,6 +37,7 @@ func (r Request) SectionText(index int) (string, bool) {
 type Prompt struct {
 	// CacheRoot follows the copied conversation prefix across forks.
 	CacheRoot string          `json:"cacheRoot,omitempty"`
+	Directory string          `json:"directory,omitempty"`
 	System    string          `json:"system"`
 	Sections  []SystemSection `json:"sections,omitempty"`
 	Tools     []Tool          `json:"tools"`

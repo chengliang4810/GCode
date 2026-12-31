@@ -150,17 +150,22 @@ func checkCacheRootRestart(t *testing.T, protocol model.Protocol) {
 	t.Helper()
 	var mu sync.Mutex
 	var keys []string
-	core, _ := goalTestCore(t, protocol, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	core, workspace := goalTestCore(t, protocol, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body := subagentRequest(t, r)
 		key, _ := body["prompt_cache_key"].(string)
 		if protocol == model.Messages {
 			key = r.Header.Get("X-Session-Id")
 		}
 		mu.Lock()
+		raw, _ := json.Marshal(body)
+		if strings.Contains(string(raw), "original-project-rule") != (len(keys) < 4) || strings.Contains(string(raw), "replacement-project-rule") != (len(keys) > 0) {
+			t.Errorf("request %d used the wrong project instructions after fork or restart", len(keys))
+		}
 		keys = append(keys, key)
 		mu.Unlock()
 		goalResponse(w, protocol, "Done.", nil, true)
 	}))
+	writeResourceFile(t, workspace, "AGENTS.md", "original-project-rule")
 	sendGoal(t, core, "Original conversation")
 	original := waitSubagentState(t, core, runsFinished).Sessions[0]
 	child, err := core.fork(t.Context(), tree.Fork{SessionID: original.ID, RequestID: "branch", Title: "Branch"}, nil)
@@ -175,6 +180,7 @@ func checkCacheRootRestart(t *testing.T, protocol model.Protocol) {
 	if err := core.Close(); err != nil {
 		t.Fatal(err)
 	}
+	writeResourceFile(t, workspace, "AGENTS.md", "replacement-project-rule")
 	store, err := storage.Open(storage.Options{Directory: dir})
 	if err != nil {
 		t.Fatal(err)

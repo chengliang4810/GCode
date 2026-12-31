@@ -31,9 +31,10 @@ func TestBuiltinSubagentExecutesAfterReopeningWithNoSavedProfiles(t *testing.T) 
 		if isParent {
 			if parentCalls.Add(1) == 1 {
 				schema, _ := json.Marshal(delegationSchema(t, body))
+				messages, _ := json.Marshal(body["messages"])
 				for _, id := range []string{"general-purpose", "Explore", "Plan"} {
-					if !strings.Contains(string(schema), `"`+id+`"`) {
-						t.Errorf("unsaved built-in %s is missing from the actual tool schema", id)
+					if strings.Contains(string(schema), id) || !strings.Contains(string(messages), id+": ") {
+						t.Errorf("built-in %s must appear in the role listing and stay out of the tool schema", id)
 					}
 				}
 				subagentCall(w, `{"agent":"Explore","task":"Report the evidence."}`)
@@ -96,11 +97,8 @@ func TestSubagentSettingsControlActualInstructionsToolsAndAvailability(t *testin
 		}
 		if parentCalls.Add(1) == 1 {
 			schema := delegationSchema(t, body)
-			types := schema["properties"].(map[string]any)["agent"].(map[string]any)["enum"].([]any)
-			for _, value := range types {
-				if value == "disabled-worker" {
-					t.Error("disabled subagent was advertised")
-				}
+			if _, hasEnum := schema["properties"].(map[string]any)["agent"].(map[string]any)["enum"]; hasEnum || strings.Contains(string(encoded), "disabled-worker") || !strings.Contains(string(encoded), "worker: Read evidence") {
+				t.Error("agent listing did not match active roles or modified the tool schema")
 			}
 			subagentCall(w, `{"agent":"worker","task":"Read evidence.txt"}`)
 		} else {

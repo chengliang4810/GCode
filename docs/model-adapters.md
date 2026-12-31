@@ -22,7 +22,7 @@ Responses 和 Messages 从会话提示词记录中的 `CacheRoot` 派生路由�
 | --- | --- |
 | Chat Completions | 保持原有请求结构，读取供应商返回的缓存计数。 |
 | [Responses](https://developers.openai.com/api/docs/guides/prompt-caching) | 请求体携带 `prompt_cache_key`。 |
-| [Messages](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) | 在全局内容和项目内容末尾各放一个 `cache_control`。项目块从项目指令、常驻技能、环境中首个存在的段落开始，到日期结束。空块省略。合并相邻同角色消息后，从后往前给最近两条可用消息各标记一个内容块。跳过推理块、空文本和一次性的摘要指令。标记在每次编码时重新计算，不写入历史。 |
+| [Messages](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) | 在全局内容和项目内容末尾各放一个 `cache_control`。项目块从项目指令、常驻技能、环境中首个存在的段落开始，到会话开始日期结束。指令更新、跨日和资源目录变化按[增量提醒](system-prompt.md#资源目录如何更新)追加到消息中。空块省略。合并相邻同角色消息后，从后往前给最近两条可用消息各标记一个内容块。跳过推理块、空文本和一次性的摘要指令。标记在每次编码时重新计算，不写入历史。 |
 
 Messages 还会在 `x-session-id` 请求头中发送稳定的 UUID，供支持会话路由的服务使用。无需配置用户身份，也不添加 `metadata.user_id`。服务可以忽略该请求头。
 

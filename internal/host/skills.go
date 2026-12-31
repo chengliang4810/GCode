@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"gcode/internal/agent"
@@ -24,6 +23,7 @@ type turnSkills struct {
 	visited   map[string]bool
 	processed int
 	pinned    string
+	lines     []string
 	source    string
 }
 
@@ -62,9 +62,7 @@ func skillPaths(history []model.Message) []string {
 	return paths
 }
 
-// Reconcile saved listings against the current project, model budget and skill metadata.
-// A listing is attached to its original input while the entry is still available.
-func (s *turnSkills) update(req *model.Request) string {
+func (s *turnSkills) update(req *model.Request) {
 	start := s.processed
 	if start > len(req.History) || req.ContextChange == "compacted" {
 		start = 0
@@ -79,104 +77,11 @@ func (s *turnSkills) update(req *model.Request) string {
 	before := len(s.catalog.Skills)
 	s.catalog.Discover(s.cwd, skillPaths(fresh), s.visited)
 	if start > 0 && before == len(s.catalog.Skills) {
-		return ""
+		return
 	}
 	pinned, normal := s.catalog.SkillLines("", s.fork, s.budget)
 	s.pinned = strings.Join(pinned, "\n")
-	pending := make(map[string]bool, len(normal))
-	for _, line := range normal {
-		pending[line] = true
-	}
-	cloned := false
-	for i, m := range req.History {
-		if m.SkillListing == "" {
-			continue
-		}
-		var kept []string
-		for line := range strings.SplitSeq(m.SkillListing, "\n") {
-			if pending[line] {
-				kept = append(kept, line)
-				delete(pending, line)
-			}
-		}
-		if text := strings.Join(kept, "\n"); text != m.SkillListing {
-			if !cloned {
-				req.History = slices.Clone(req.History)
-				cloned = true
-			}
-			req.History[i].SkillListing = text
-		}
-	}
-	var added []string
-	for _, line := range normal {
-		if pending[line] {
-			added = append(added, line)
-		}
-	}
-	return strings.Join(added, "\n")
-}
-
-// Store metadata on the last input/result without changing transcript indices.
-func withSkillListing(history []model.Message, delta string) []model.Message {
-	if len(history) == 0 {
-		return history
-	}
-	out := slices.Clone(history)
-	last := &out[len(out)-1]
-	if last.SkillListing != "" {
-		last.SkillListing += "\n"
-	}
-	last.SkillListing += delta
-	return out
-}
-
-// Only the wire request sees reminders. Keep user input last and tool results adjacent to their calls.
-func skillMessages(history []model.Message) []model.Message {
-	var out []model.Message
-	start := 0
-	for i, msg := range history {
-		if msg.SkillListing == "" {
-			continue
-		}
-		if out == nil {
-			out = make([]model.Message, 0, len(history)+1)
-		}
-		out = append(out, history[start:i]...)
-		notice := agent.ReminderMessage("<available_skills>\n" + msg.SkillListing + "\n</available_skills>")
-		msg.SkillListing = ""
-		if msg.Role == "user" && !msg.Summary {
-			out = append(out, notice, msg)
-		} else {
-			out = append(out, msg, notice)
-		}
-		start = i + 1
-	}
-	if start == 0 {
-		return history
-	}
-	return append(out, history[start:]...)
-}
-
-func (s *turnSkills) attach(t *turn, req *model.Request) string {
-	delta := s.update(req)
-	if delta == "" {
-		return s.pinned
-	}
-	e, id := t.live.core, t.session.ID
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	transcript := e.journal.Transcripts[id]
-	if transcript == nil || e.runs[id] != t.live.run {
-		return s.pinned
-	}
-	transcript.History = withSkillListing(transcript.History, delta)
-	transcript.Context = withSkillListing(transcript.Context, delta)
-	if n := len(transcript.Context); n > 0 && transcript.Context[n-1].UserInput {
-		t.live.run.SideChat.ReplaceInput(transcript.Context[n-1])
-	}
-	e.journal.MarkDirty(id)
-	req.History = withSkillListing(req.History, delta)
-	return s.pinned
+	s.lines = append(pinned, normal...)
 }
 
 func userPickedSkill(source, name string) bool {

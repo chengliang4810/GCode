@@ -1,2 +1,0 @@
-- read: Read file contents
-- Use read instead of cat or sed. If a file changes externally, read it again before modifying it.

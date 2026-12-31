@@ -55,6 +55,12 @@ func TestSkillToolLoadsSelectedBodyOrForks(t *testing.T) {
 	}
 }
 
+func skillChanges(state *turnSkills, req *model.Request) model.Listings {
+	state.update(req)
+	req.Tools = []model.Tool{{Name: "skill"}}
+	return listingDelta(req.History, pinnedListings(state.pinned), currentListings(req, state.lines, nil, nil), nil)
+}
+
 func TestSkillIncrementalDiscoveryAndProjectLimits(t *testing.T) {
 	root := t.TempDir()
 	writeAgentFile(t, root, ".gcode/skills.json", `{"allow":["pin","plain","manual","inner"]}`)
@@ -67,18 +73,19 @@ func TestSkillIncrementalDiscoveryAndProjectLimits(t *testing.T) {
 	}
 	c := resources.Load(resources.Paths{CWD: root})
 	state := newTurnSkills(&c, root, 8000)
-	delta := state.update(&model.Request{})
+	initialList := skillChanges(state, &model.Request{})
+	delta := initialList.Text()
 	pin := state.pinned
 	if !strings.Contains(pin, "Check pin") || strings.Contains(delta, "Check pin") || !strings.Contains(delta, "Check plain") || strings.Contains(pin+delta, "manual") || strings.Contains(pin+delta, "hidden") || strings.Contains(delta, "inner") {
 		t.Fatalf("pin %q delta %q", pin, delta)
 	}
-	initial := model.Message{Role: "user", UserInput: true, Text: "check", SkillListing: delta}
+	initial := model.Message{Role: "user", UserInput: true, Text: "check", Listings: initialList}
 	history := []model.Message{initial, {Role: "assistant", Calls: []model.Call{{ID: "r", Name: "read", Arguments: `{"path":"src/file.go"}`}}}, {Role: "tool", CallID: "r", IsError: true}}
-	if d := state.update(&model.Request{History: history}); d != "" {
+	if d := skillChanges(state, &model.Request{History: history}).Text(); d != "" {
 		t.Fatal(d)
 	}
 	history = append(history, history[1], model.Message{Role: "tool", CallID: "r"})
-	d := state.update(&model.Request{History: history})
+	d := skillChanges(state, &model.Request{History: history}).Text()
 	if !strings.Contains(d, "Check inner") || strings.Contains(d, "Check plain") {
 		t.Fatal(d)
 	}
@@ -98,7 +105,7 @@ func TestSkillIncrementalDiscoveryAndProjectLimits(t *testing.T) {
 	if err != nil || !strings.Contains(out.Text, "BODY_inner") {
 		t.Fatal(out, err)
 	}
-	if delta := state.update(&model.Request{ContextChange: "compacted", History: []model.Message{{Summary: true, ReadFiles: []string{"src/file.go"}}}}); !strings.Contains(delta, "Check inner") || !strings.Contains(delta, "Check plain") {
+	if delta := skillChanges(state, &model.Request{ContextChange: "compacted", History: []model.Message{{Summary: true, ReadFiles: []string{"src/file.go"}}}}).Text(); !strings.Contains(delta, "Check inner") || !strings.Contains(delta, "Check plain") {
 		t.Fatal(delta)
 	}
 }
@@ -110,7 +117,7 @@ func TestSkillSummaryBudgetAndQuery(t *testing.T) {
 	}
 	c.Skills = append(c.Skills, resources.Markdown{Name: "zzz", Description: "pinned", Always: true})
 	state := newTurnSkills(&c, "", 32000)
-	list := state.update(&model.Request{})
+	list := skillChanges(state, &model.Request{}).Text()
 	pin := state.pinned
 	if !strings.Contains(pin, "zzz") || strings.Contains(list, "item149") || len(pin)+len(list) > 1650 || !strings.Contains(list, "item000") {
 		t.Fatal("budget or priority")
@@ -123,17 +130,18 @@ func TestSkillSummaryBudgetAndQuery(t *testing.T) {
 
 func TestSkillListingFollowsLiveCatalogWithoutChangingMessageIndices(t *testing.T) {
 	c := resources.Catalog{Skills: []resources.Markdown{{Name: "two", Description: "still available"}}}
-	original := []model.Message{{Role: "user", Text: "original", UserInput: true, SkillListing: "<name>one</name> revoked\n<name>two</name> still available"}, {Role: "assistant", Calls: []model.Call{{Name: "read", ID: "r"}}}, {Role: "tool", CallID: "r", Text: "data"}}
+	original := []model.Message{{Role: "user", Text: "original", UserInput: true, Listings: model.Listings{skillEntry("<name>one</name> revoked"), skillEntry("<name>two</name> still available")}}, {Role: "assistant", Calls: []model.Call{{Name: "read", ID: "r"}}}, {Role: "tool", CallID: "r", Text: "data"}}
 	req := model.Request{History: original}
 	state := newTurnSkills(&c, "", 0)
-	if d := state.update(&req); d != "" {
-		t.Fatal(d)
+	delta := skillChanges(state, &req)
+	if len(delta) != 1 || delta[0].Name != "one" || delta[0].Line != "" {
+		t.Fatal(delta)
 	}
-	if !strings.Contains(original[0].SkillListing, "revoked") || strings.Contains(req.History[0].SkillListing, "revoked") {
-		t.Fatal("stale listing or history mutated")
+	history := withListings(req.History, append(delta, skillEntry("<name>three</name> new")))
+	wire := listingMessages(history)
+	if !strings.Contains(wire[4].Text, "Removed: one") || !strings.Contains(wire[0].Text, "revoked") {
+		t.Fatal("changed original prefix or lost revocation")
 	}
-	history := withSkillListing(req.History, "<name>three</name> new")
-	wire := skillMessages(history)
 	if len(history) != 3 || len(wire) != 5 || wire[1].Text != "original" || wire[2].Calls[0].ID != wire[3].CallID || !strings.Contains(wire[4].Text, "three") || !strings.Contains(wire[0].Text, "two") {
 		t.Fatalf("unexpected listing order: %+v", wire)
 	}
@@ -150,7 +158,7 @@ func TestSkillProjectDenyAndManualFork(t *testing.T) {
 		t.Fatalf("%s %v", msg, err)
 	}
 	for _, input := range []string{"do it", "/skill:scan item", "a different request"} {
-		state.update(&model.Request{ContextChange: "compacted", History: []model.Message{{Role: "user", UserInput: true, SourceText: input}}})
+		skillChanges(state, &model.Request{ContextChange: "compacted", History: []model.Message{{Role: "user", UserInput: true, SourceText: input}}})
 		out, err := tool.Execute(t.Context(), root, json.RawMessage(`{"skill":"scan"}`))
 		if err == nil || strings.Contains(out.Text, "FORK_PRIVATE") || strings.Contains(err.Error(), "requires explicit") != (input != "/skill:scan item") {
 			t.Fatalf("%q: %+v %v", input, out, err)

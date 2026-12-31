@@ -130,3 +130,14 @@ func TestDefaultThresholdAndImageEstimate(t *testing.T) {
 		t.Fatalf("got %d", got)
 	}
 }
+
+func TestCompactionRebasesOnlyIncompleteInstructionChains(t *testing.T) {
+	first := model.Listing{Kind: model.InstructionList, Name: "project", Edits: []model.InstructionEdit{{Added: []string{"first"}}}}
+	second := model.Listing{Kind: model.InstructionList, Name: "project", Edits: []model.InstructionEdit{{Removed: []string{"first"}, Added: []string{"second"}}}}
+	global := model.Listing{Kind: model.InstructionList, Name: "global", Edits: []model.InstructionEdit{{Added: []string{"global"}}}}
+	h := []model.Message{{Role: "user", UserInput: true, Text: "one", Listings: model.Listings{first}}, {Role: "assistant", Text: "done"}, {Role: "user", UserInput: true, Text: "two", Listings: model.Listings{second, global}}}
+	s, ok := prepare(h, 1)
+	if !ok || len(s.result) != 2 || len(s.result[1].Listings) != 1 || s.result[1].Listings[0].Name != "global" || len(h[2].Listings) != 2 {
+		t.Fatal("partial instruction chain retained or original history changed", s.result)
+	}
+}

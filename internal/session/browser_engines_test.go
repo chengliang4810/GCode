@@ -18,7 +18,7 @@ func TestBrowserPromptDescribesOnlyTheSelectedPage(t *testing.T) {
 			p := Prompt{Browser: engine}
 			req := model.Request{Tools: []model.Tool{{Name: "browser_read"}}}
 			p.Apply(&req, "")
-			if strings.Count(req.System, "<browser>") != 1 || !strings.Contains(req.System, scope) || strings.Contains(req.System, "%s") {
+			if strings.Count(req.System, "# Browser") != 1 || !strings.Contains(req.System, scope) || strings.Contains(req.System, "%s") {
 				t.Fatalf("incorrect browser scope %s", engine)
 			}
 			if engine == browser.Chrome && (strings.Contains(req.System, "isolated temporary tab") || !strings.Contains(req.System, "Stay on that origin")) {
@@ -29,7 +29,7 @@ func TestBrowserPromptDescribesOnlyTheSelectedPage(t *testing.T) {
 			}
 			req = model.Request{}
 			p.Apply(&req, "")
-			if strings.Contains(req.System, "<browser>") {
+			if strings.Contains(req.System, "# Browser") {
 				t.Fatal("browser prompt remained without tools")
 			}
 		})

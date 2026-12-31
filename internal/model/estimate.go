@@ -18,7 +18,7 @@ func textUnits(text string) int {
 }
 
 func (m Message) EstimatedTokens() int {
-	n := textUnits(m.Text) + textUnits(m.SkillListing) + textUnits(m.Reasoning) + len(m.Images)*4800
+	n := textUnits(m.Text) + textUnits(m.Listings.Text()) + textUnits(m.Reasoning) + len(m.Images)*4800
 	for _, c := range m.Calls {
 		n += textUnits(c.Name) + textUnits(c.Arguments)
 	}

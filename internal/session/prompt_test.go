@@ -18,7 +18,7 @@ import (
 func TestPromptToolGuidance(t *testing.T) {
 	req := model.Request{Tools: []model.Tool{{Name: "shell"}, {Name: "bash_output"}, {Name: "kill_shell"}, {Name: "task_status"}}}
 	Prompt{}.Apply(&req, "")
-	for _, token := range []string{"bash_output", "kill_shell", "task_status", "/<skill-name>", "# Session-specific guidance"} {
+	for _, token := range []string{"bash_output", "kill_shell", "task_status", "/<skill-name>", "# Skills"} {
 		if strings.Contains(req.System, token) {
 			t.Errorf("unexpected guidance for %s", token)
 		}
@@ -28,7 +28,7 @@ func TestPromptToolGuidance(t *testing.T) {
 	}
 	req.Tools = append(req.Tools, model.Tool{Name: "skill"})
 	Prompt{}.Apply(&req, "")
-	if strings.Count(req.System, "/<skill-name>") != 1 || strings.Contains(req.System, "<skills>") {
+	if strings.Count(req.System, "/<skill-name>") != 1 || strings.Contains(req.System, "# Pinned Skills") {
 		t.Error("expected skill guidance without an empty catalog")
 	}
 }
@@ -53,14 +53,14 @@ func TestPromptEnvironmentEndsStaticPrefix(t *testing.T) {
 	}
 	env := "# Environment\n\nYou have been invoked in the following environment:\n- Primary working directory: " + filepath.ToSlash(p.Directory) + "\n- Is a Git repository: true\n- Platform: " + runtime.GOOS + "\n- Shell: " + p.Shell + "\n- OS version: " + osVersion()
 	prefix := req.System[:req.Sections[n-2].Start]
-	if !strings.HasSuffix(prefix, env+"\n\nToday's date is "+before+".\n\n") && !strings.HasSuffix(prefix, env+"\n\nToday's date is "+after+".\n\n") {
+	if !strings.HasSuffix(prefix, env+"\n\nSession start date: "+before+".\n\n") && !strings.HasSuffix(prefix, env+"\n\nSession start date: "+after+".\n\n") {
 		t.Fatalf("unexpected environment or date: %s", prefix[req.Sections[n-4].Start:])
 	}
 	t.Log(prefix[req.Sections[n-4].Start:])
 }
 
 func TestPromptUsesAvailableToolsOnly(t *testing.T) {
-	p := Prompt{Shell: "bash", Directory: t.TempDir(), Skills: "\nSKILL.md", MCP: "discovery list", Instructions: []resources.Instruction{{Path: "AGENTS.md", Text: "Project instructions"}}}
+	p := Prompt{Shell: "bash", Directory: t.TempDir(), Skills: "\nSKILL.md", Instructions: []resources.Instruction{{Path: "AGENTS.md", Text: "Project instructions"}}}
 	read := []model.Tool{{Name: "read"}}
 	req := model.Request{Tools: read}
 	p.Apply(&req, "")
@@ -73,7 +73,7 @@ func TestPromptUsesAvailableToolsOnly(t *testing.T) {
 	req.Tools = tools
 	p.Apply(&req, "")
 	text = req.System
-	if !strings.Contains(text, "Shell: "+p.Shell) || !strings.Contains(text, "Read only.") || !strings.Contains(text, "rg --files") || !strings.Contains(text, "# Session-specific guidance") || !strings.Contains(text, "discovery list") || strings.Contains(text, "Implement requested changes") {
+	if !strings.Contains(text, "Shell: "+p.Shell) || !strings.Contains(text, "Read only.") || strings.Contains(text, "rg --files") || !strings.Contains(text, "# Skills") || !strings.Contains(text, "# MCP Servers") || strings.Contains(text, "Implement requested changes") {
 		t.Fatal(text)
 	}
 }
@@ -97,7 +97,7 @@ func TestStablePromptAcrossGoalAndResourceChanges(t *testing.T) {
 		}
 	}
 	p.Apply(&req, "")
-	if req.System != strings.TrimSuffix(first, "\n\nfirst goal") {
+	if req.System != strings.TrimSuffix(first, "\n\n# Goal\n\nfirst goal") {
 		t.Fatal("changing mode lost the stable prefix or retained stale context")
 	}
 }
@@ -134,7 +134,7 @@ func TestSearchToolsRespectReadOnlyAndAllowlist(t *testing.T) {
 		p.Apply(&req, "")
 		for _, name := range []string{"grep", "glob", "write", "edit"} {
 			want := (name == "grep" || name == "glob") && (only == "" || only == name)
-			if strings.Contains(req.System, "- "+name+":") != want || strings.Contains(req.System, "Prefer "+name+" ") != want {
+			if slices.ContainsFunc(req.Tools, func(tool model.Tool) bool { return tool.Name == name }) != want {
 				t.Fatalf("filter %q tool %s: %s", only, name, req.System)
 			}
 		}
@@ -148,8 +148,8 @@ func TestPromptInsertsRawInstructionsAroundTools(t *testing.T) {
 	}}
 	req := model.Request{Tools: []model.Tool{{Name: "skill"}}}
 	p.Apply(&req, "")
-	if !strings.HasPrefix(req.System, markdownPrompt("base")+"\n\n"+markdownPrompt("session_guidance")+"\n\n# Global & <text>\n\n<tools>") ||
-		!strings.Contains(req.System, "</rules>\n\n# Local\n\n    code\n\n<skills>") {
+	if !strings.HasPrefix(req.System, markdownPrompt("base")+"\n\n"+markdownPrompt("context_management")+"\n\n# Global & <text>\n\n"+markdownPrompt("session_guidance")+"\n\n# Local") ||
+		!strings.Contains(req.System, "# Local\n\n    code\n\n# Pinned Skills") {
 		t.Fatal("instruction order, spacing or body changed")
 	}
 	for _, file := range p.Instructions {

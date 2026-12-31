@@ -17,7 +17,7 @@ import (
 )
 
 func (e *Host) delegationTool(parentID string, run *sessions.Execution, profiles []contracts.SubagentProfile) agent.Tool {
-	return sessionTool{definition: delegation.Definition(profiles), execute: func(ctx context.Context, raw json.RawMessage) (model.ToolOutput, error) {
+	return sessionTool{definition: delegation.Definition(), execute: func(ctx context.Context, raw json.RawMessage) (model.ToolOutput, error) {
 		batch, err := delegation.Parse(raw, profiles)
 		if err != nil {
 			return model.ToolOutput{}, err

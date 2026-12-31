@@ -57,7 +57,7 @@ func historyHash(history []model.Message) string {
 	h := sha256.New()
 	encoder := json.NewEncoder(h)
 	for _, m := range history {
-		if err := encoder.Encode(model.Message{Role: m.Role, Text: m.Text, SkillListing: m.SkillListing, Reasoning: m.Reasoning, Calls: m.Calls,
+		if err := encoder.Encode(model.Message{Role: m.Role, Text: m.Text, Listings: m.Listings, Reasoning: m.Reasoning, Calls: m.Calls,
 			CallID: m.CallID, IsError: m.IsError, Continuation: m.Continuation}); err != nil {
 			return ""
 		}

@@ -1,2 +1,0 @@
-- shell: Execute shell commands
-- Use shell for commands without a dedicated tool. Without timeout, foreground commands move to the background after 60s and stop after 90s without output, even after promotion. Start quiet long jobs with run_in_background. An explicit timeout is a hard limit and disables automatic promotion and stall detection.

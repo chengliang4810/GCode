@@ -12,6 +12,7 @@ import (
 	"gcode/internal/agent"
 	"gcode/internal/contracts"
 	"gcode/internal/gitworkspace"
+	"gcode/internal/mcp"
 	"gcode/internal/memory"
 	"gcode/internal/model"
 	"gcode/internal/resources"
@@ -57,8 +58,14 @@ func (t *turn) tools(ctx context.Context, loaded resources.Runtime, skills *turn
 			return prompt, nil, fmt.Errorf("assigned agent %q is unavailable", t.assignedAgent)
 		}
 	}
-	if prompt.Child == nil || !prompt.Child.SkipProjectInstructions {
-		prompt.Instructions = resources.Instructions(root, session.CWD)
+	e.mu.Lock()
+	saved := e.journal.Transcripts[session.ID].Prompt
+	if saved.Directory == session.CWD {
+		prompt.Frozen = saved
+	}
+	e.mu.Unlock()
+	if !session.CreatedAt.IsZero() {
+		prompt.StartDate = session.CreatedAt.Local().Format(time.DateOnly)
 	}
 	tools, toolErr := e.sessionRuntimeTools(session, loaded)
 	if t.browser.check() == nil {
@@ -70,7 +77,6 @@ func (t *turn) tools(ctx context.Context, loaded resources.Runtime, skills *turn
 	reportResourceWarnings(len(loaded.Warnings), len(mcpWarnings), len(skipped))
 	tools = append(tools, remote...)
 	toolErr = errors.Join(toolErr, mcpErr)
-	prompt.MCP = e.mcpSessions.Instructions(session.ID)
 	tools = append(tools, progress.Tool{})
 	if prompt.Child == nil && !t.boardTask {
 		tools = append(tools, e.goalTools(session.ID, run)...)
@@ -114,6 +120,20 @@ func (t *turn) execute(ctx context.Context, history []model.Message) error {
 		return toolErr
 	}
 	prompt.GitRepository = isRepo
+	var search *mcp.SearchTool
+	for _, tool := range tools {
+		if v, ok := tool.(mcp.SearchTool); ok {
+			search = &v
+			break
+		}
+	}
+	preparePrompt := func(req *model.Request, goal string) {
+		if prompt.Child == nil || !prompt.Child.SkipProjectInstructions {
+			prompt.Instructions = resources.Instructions(e.storage.ConfigDirectory(), session.CWD)
+		}
+		delta := prepareListings(req, &prompt, skills, search, goal, time.Now().Format(time.DateOnly))
+		t.attachListings(req, delta)
+	}
 	auxiliary := t.live
 	auxiliary.trackReply = false
 	_, invokeHook := e.runHookRunner(session, run, append(t.hooks, loaded.Hooks...), hooks.Options{
@@ -177,15 +197,10 @@ func (t *turn) execute(ctx context.Context, history []model.Message) error {
 			if remember != nil {
 				prompt.Memory = e.memories.Prompt(session, remember.input)
 			}
-			hasSkill := slices.ContainsFunc(req.Tools, func(d model.Tool) bool { return d.Name == "skill" })
-			if hasSkill {
-				prompt.Skills = skills.attach(t, &req)
-			}
-			prompt.Apply(&req, goal)
+			preparePrompt(&req, goal)
 			prepared, err := t.live.prepareRequest(ctx, req, overflow)
-			if err == nil && hasSkill && prepared.ContextChange == "compacted" {
-				prompt.Skills = skills.attach(t, &prepared)
-				prompt.Apply(&prepared, goal)
+			if err == nil && prepared.ContextChange == "compacted" {
+				preparePrompt(&prepared, goal)
 			}
 			return prepared, err
 		},

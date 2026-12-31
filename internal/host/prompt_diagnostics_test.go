@@ -27,7 +27,7 @@ func TestRequestPrefixAndDiagnosticsAcrossProtocols(t *testing.T) {
 			}))
 			config := core.storage.ConfigDirectory()
 			writeResourceFile(t, config, "AGENTS.md", "GLOBAL_DIAGNOSTIC")
-			writeResourceFile(t, dir, "AGENTS.override.md", "OVERRIDE_DIAGNOSTIC SYSTEM_PROMPT_DYNAMIC_BOUNDARY")
+			writeResourceFile(t, dir, "AGENTS.override.md", "OVERRIDE_DIAGNOSTIC SYSTEM_PROMPT_DYNAMIC_BOUNDARY\nUNCHANGED_PROJECT_LINE")
 			writeResourceFile(t, dir, "AGENTS.md", "SHADOWED_DIAGNOSTIC")
 			for _, name := range []string{"zeta", "alpha"} {
 				writeResourceFile(t, dir, ".gcode/skills/"+name+"/SKILL.md", "---\nname: "+name+"\ndescription: Test skill\n---\nHIDDEN_BODY")
@@ -44,6 +44,9 @@ func TestRequestPrefixAndDiagnosticsAcrossProtocols(t *testing.T) {
 			writeResourceFile(t, dir, ".gcode/skills/pin/SKILL.md", "---\nname: pin\ndescription: Always there\nalways-inject: true\n---\nHIDDEN_BODY")
 			sendGoal(t, core, "First request")
 			state = waitSubagentState(t, core, runsFinished)
+			writeResourceFile(t, config, "AGENTS.md", "CHANGED_GLOBAL")
+			writeResourceFile(t, dir, "AGENTS.override.md", "CHANGED_PROJECT\nUNCHANGED_PROJECT_LINE")
+			writeResourceFile(t, dir, ".gcode/skills/pin/SKILL.md", "---\nname: pin\ndescription: Updated pin\nalways-inject: true\n---\nHIDDEN_BODY")
 			writeResourceFile(t, dir, ".gcode/skills/new/SKILL.md", "---\nname: fresh\ndescription: New skill\n---\nHIDDEN_BODY")
 			if err := core.SendMessage(t.Context(), contracts.SendMessage{SessionID: state.Sessions[0].ID, ModelID: "goal/model", Text: "Follow up token=private-example"}); err != nil {
 				t.Fatal(err)
@@ -52,11 +55,16 @@ func TestRequestPrefixAndDiagnosticsAcrossProtocols(t *testing.T) {
 			if len(sent) != 2 {
 				t.Fatalf("captured %d calls", len(sent))
 			}
+			guidance := map[string]string{
+				"read": "UTF-8 text", "edit": "batch changes", "write": "missing directories",
+				"grep": "ripgrep regex", "glob": "path pattern", "shell": "run_in_background",
+				"subagent": "separate context",
+			}
 			var prefix, definitions string
 			for i := range 2 {
 				call := <-sent
 				payload := fmt.Sprint(call)
-				if strings.Count(payload, "<name>fresh</name>") != i || strings.Contains(payload, "HIDDEN_BODY") {
+				if strings.Count(payload, "<available_agents>") != 1 || strings.Count(payload, "Updated pin") != i || strings.Count(payload, "CHANGED_GLOBAL") != i || strings.Count(payload, "+CHANGED_PROJECT") != i || strings.Count(payload, "-OVERRIDE_DIAGNOSTIC") != i || strings.Count(payload, "UNCHANGED_PROJECT_LINE") != 1 || strings.Count(payload, "<name>fresh</name>") != i || strings.Contains(payload, "HIDDEN_BODY") {
 					t.Fatalf("incorrect skill delta on turn %d", i)
 				}
 				for _, name := range []string{"alpha", "zeta"} {
@@ -71,12 +79,40 @@ func TestRequestPrefixAndDiagnosticsAcrossProtocols(t *testing.T) {
 					if protocol == model.Chat {
 						item = item["function"].(map[string]any)
 					}
-					names = append(names, item["name"].(string))
+					name := item["name"].(string)
+					names = append(names, name)
+					if name == "subagent" {
+						schema := item["parameters"]
+						if protocol == model.Messages {
+							schema = item["input_schema"]
+						}
+						fields := schema.(map[string]any)["properties"].(map[string]any)
+						task := fields["tasks"].(map[string]any)["items"].(map[string]any)
+						for _, props := range []map[string]any{fields, task["properties"].(map[string]any)} {
+							desc, _ := props["agent"].(map[string]any)["description"].(string)
+							if !strings.Contains(desc, "latest available_agents") {
+								t.Fatal("missing subagent ID source")
+							}
+						}
+					}
+					if marker := guidance[name]; marker != "" && !strings.Contains(item["description"].(string), marker) {
+						t.Fatalf("%s lost its guidance: %v", name, item["description"])
+					}
 				}
 				if !slices.IsSorted(names) || !slices.Contains(names, "shell") || !slices.Contains(names, "skill") {
 					t.Fatal(names)
 				}
 				toolsJSON, _ := json.Marshal(tools)
+				for _, rule := range []string{"90s without output", "short, unique match", "Replace all exact matches", "numbered matching lines"} {
+					if strings.Count(string(toolsJSON), rule) != 1 {
+						t.Fatalf("missing or duplicated tool parameter guidance %q", rule)
+					}
+				}
+				for _, redundant := range []string{"Reread externally changed files", "entire file before overwriting", "2,000 lines or 50 KiB", "cat or sed", "newest first"} {
+					if strings.Contains(string(toolsJSON), redundant) {
+						t.Fatalf("redundant tool guidance %q", redundant)
+					}
+				}
 				var system string
 				if protocol == model.Messages {
 					blocks := call["system"].([]any)
@@ -85,11 +121,11 @@ func TestRequestPrefixAndDiagnosticsAcrossProtocols(t *testing.T) {
 					}
 					global := blocks[0].(map[string]any)["text"].(string)
 					project := blocks[1].(map[string]any)["text"].(string)
-					if !strings.HasPrefix(project, "OVERRIDE_DIAGNOSTIC") || !strings.Contains(project, "Available subagents") {
+					if !strings.HasPrefix(project, "OVERRIDE_DIAGNOSTIC") || strings.Contains(global, "# Subagents") || strings.Contains(project, "Explore:") {
 						t.Fatal("incorrect project prefix")
 					}
 					dynamic := blocks[2].(map[string]any)["text"].(string)
-					if !strings.HasPrefix(dynamic, "Use memory") {
+					if !strings.HasPrefix(dynamic, "# Memory\n\nUse memory") {
 						t.Fatal("unexpected dynamic prefix")
 					}
 					system = global + "\n\n" + project + "\n\n" + dynamic
@@ -108,7 +144,15 @@ func TestRequestPrefixAndDiagnosticsAcrossProtocols(t *testing.T) {
 					t.Fatal("changed system prefix or tools between turns")
 				}
 				prefix, definitions = system, string(toolsJSON)
-				for _, name := range []string{"GLOBAL_DIAGNOSTIC", "<tools>", "<rules>", "OVERRIDE_DIAGNOSTIC SYSTEM_PROMPT_DYNAMIC_BOUNDARY", "<skills>", "<name>pin</name>", "# Environment", "- Primary working directory: ", "- Is a Git repository: false", "- Platform: ", "- Shell: ", "- OS version: ", "Today's date is "} {
+				for name, marker := range guidance {
+					if !slices.Contains(names, name) || strings.Contains(system, marker) {
+						t.Fatalf("incorrect guidance placement for %s", name)
+					}
+				}
+				if strings.Contains(system, "# Tool Usage") || strings.Contains(system, "# Subagents") {
+					t.Fatal("obsolete system section")
+				}
+				for _, name := range []string{"GLOBAL_DIAGNOSTIC", "# Skills", "OVERRIDE_DIAGNOSTIC SYSTEM_PROMPT_DYNAMIC_BOUNDARY", "# Pinned Skills", "<name>pin</name>", "# Environment", "- Primary working directory: ", "- Is a Git repository: false", "- Platform: ", "- Shell: ", "- OS version: ", "Session start date: "} {
 					if strings.Count(system, name) != 1 {
 						t.Fatalf("missing or repeated %s", name)
 					}
@@ -123,7 +167,7 @@ func TestRequestPrefixAndDiagnosticsAcrossProtocols(t *testing.T) {
 			record := core.journal.Records[session.ID]
 			core.mu.Unlock()
 			disk, readErr := core.journal.Read(session, record)
-			if readErr != nil || len(disk.History) != 4 || !strings.Contains(disk.History[0].SkillListing, "alpha") || !strings.Contains(disk.History[2].SkillListing, "fresh") || strings.Contains(disk.History[2].SkillListing, "alpha") {
+			if readErr != nil || len(disk.History) != 4 || !strings.Contains(disk.History[0].Listings.Text(), "alpha") || !strings.Contains(disk.History[2].Listings.Text(), "fresh") || strings.Contains(disk.History[2].Listings.Text(), "alpha") {
 				t.Fatalf("skill listings changed history or failed to persist: %d %v", len(disk.History), readErr)
 			}
 			list, err := core.ListModelRequests(t.Context(), diagnostics.RequestQuery{})
@@ -139,7 +183,7 @@ func TestRequestPrefixAndDiagnosticsAcrossProtocols(t *testing.T) {
 				for _, part := range record.Parts {
 					got[part.Kind] = part
 				}
-				if got["date"].Tokens == 0 || got["environment"].Tokens == 0 || got["project"].Source != filepath.Join(dir, "AGENTS.override.md") || got["global"].Tokens == 0 || got["definitions"].Tokens == 0 || got["delegates"].Tokens == 0 || got["delegates"].Dynamic || got["input"].Tokens == 0 {
+				if got["date"].Tokens == 0 || got["environment"].Tokens == 0 || got["project"].Source != filepath.Join(dir, "AGENTS.override.md") || got["global"].Tokens == 0 || got["definitions"].Tokens == 0 || got["delegates"].Tokens != 0 || got["shell_environment"].Tokens != 0 || got["input"].Tokens == 0 {
 					t.Fatal(got)
 				}
 				for _, view := range []diagnostics.RequestView{diagnostics.System, diagnostics.Tools, diagnostics.History, diagnostics.Raw} {
@@ -153,7 +197,7 @@ func TestRequestPrefixAndDiagnosticsAcrossProtocols(t *testing.T) {
 					if view == diagnostics.System && !strings.HasPrefix(content, prefix) {
 						t.Fatal("missing prompt prefix")
 					}
-					if view == diagnostics.History && (!strings.Contains(content, "First request") || strings.Contains(content, "GLOBAL_DIAGNOSTIC")) {
+					if view == diagnostics.History && (!strings.Contains(content, "First request") || strings.Contains(content, "UNCHANGED_PROJECT_LINE") || strings.Contains(strings.ReplaceAll(content, "-GLOBAL_DIAGNOSTIC", ""), "GLOBAL_DIAGNOSTIC")) {
 						t.Fatal("history includes system content or lost user input")
 					}
 					if view == diagnostics.Tools && !strings.Contains(content, "shell") {

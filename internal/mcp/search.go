@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"math"
 	"slices"
 	"strings"
@@ -40,8 +41,9 @@ func (item searchItem) sameSource(other *searchItem) bool {
 }
 
 type SearchTool struct {
-	session *session
-	index   []searchItem
+	resourceServers map[string]string
+	session         *session
+	index           []searchItem
 }
 
 // Restrict returns a per-request view without changing the session's catalog.
@@ -56,6 +58,45 @@ func (t SearchTool) Restrict(allowed map[string]bool) SearchTool {
 	}
 	t.index = selected
 	return t
+}
+
+// Use the restricted search index so excluded tools never enter reminders.
+func (t SearchTool) Listings() model.Listings {
+	t.session.mu.Lock()
+	defer t.session.mu.Unlock()
+	var out model.Listings
+	seen := map[string]bool{}
+	addServer := func(server, desc string) {
+		if !seen[server] {
+			seen[server] = true
+			out = append(out, model.Listing{Kind: model.ServerList, Name: server, Line: html.EscapeString(strings.TrimSpace(server + ": " + desc))})
+		}
+	}
+	resourcesAdded := false
+	for _, item := range t.index {
+		current := t.session.deferred[item.Name]
+		if !item.sameSource(current) {
+			continue
+		}
+		server := item.MCP.Server
+		if server != "" {
+			addServer(server, current.summary)
+		} else if !resourcesAdded {
+			for name, desc := range t.resourceServers {
+				addServer(name, desc)
+			}
+			resourcesAdded = true
+		}
+		if current.loaded {
+			continue
+		}
+		desc, _, _ := strings.Cut(current.Description, "\n")
+		if runes := []rune(desc); len(runes) > 160 {
+			desc = string(runes[:160]) + "…"
+		}
+		out = append(out, model.Listing{Kind: model.DeferredList, Name: item.Name, Line: html.EscapeString(strings.TrimSpace(item.Name + ": " + desc))})
+	}
+	return out
 }
 
 func (SearchTool) Concurrent() bool { return false }

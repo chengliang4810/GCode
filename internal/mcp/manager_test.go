@@ -246,11 +246,22 @@ func TestMCPManagerDiscoveryExposureAndConnectionLifecycle(t *testing.T) {
 	if tools[name] == nil || manager.Active("first", name) || !manager.Active("first", "mcp__project_tools__echo") || tools["mcp__project_tools__remove"] != nil {
 		t.Fatal("invalid initial tool visibility")
 	}
-	if !strings.Contains(manager.Instructions("first"), "Project exploration") || strings.Contains(manager.Instructions("first"), "Private details") {
-		t.Fatal("missing server summary")
+	search := tools["tool_search"].(SearchTool)
+	listing := search.Listings().Text()
+	if !strings.Contains(listing, "Project exploration") || strings.Contains(listing, "Private details") || !strings.Contains(listing, name) || strings.Contains(listing, "mcp__project_tools__remove") || strings.Contains(listing, "mcp__project_tools__echo") {
+		t.Fatal("unexpected deferred listing", listing)
+	}
+	if denied := search.Restrict(map[string]bool{}).Listings(); len(denied) != 0 {
+		t.Fatal("restricted listing leaked", denied)
+	}
+	if resources := search.Restrict(map[string]bool{"list_mcp_resources": true}).Listings().Text(); !strings.Contains(resources, "Project exploration") || strings.Contains(resources, name) {
+		t.Fatal("restricted resource directory", resources)
 	}
 	if !strings.Contains(run(tools, "tool_search", `{"query":"find files","limit":1}`), name) || !manager.Active("first", name) {
 		t.Fatal("search did not activate tool")
+	}
+	if strings.Contains(search.Listings().Text(), name) {
+		t.Fatal("loaded tool still listed as deferred")
 	}
 	if !strings.Contains(run(tools, name, "{}"), "matched") || calls.Load() != 1 {
 		t.Fatal("tool invocation failed")
@@ -282,12 +293,12 @@ func TestMCPManagerDiscoveryExposureAndConnectionLifecycle(t *testing.T) {
 		t.Fatal("side chat should restore only discovered tools from its copied prompt")
 	}
 	closeFirst := manager.Detach("first")
-	if closeFirst == nil || manager.Detach("first") != nil || stops.Load() != 0 || manager.Instructions("first") != "" {
+	if closeFirst == nil || manager.Detach("first") != nil || stops.Load() != 0 || manager.lookup("first") != nil {
 		t.Fatal("detach must only remove the session from the manager")
 	}
 	load("first", config)
 	closeFirst()
-	if stops.Load() != 1 || starts.Load() != 3 || manager.Instructions("first") == "" {
+	if stops.Load() != 1 || starts.Load() != 3 || manager.lookup("first") == nil {
 		t.Fatalf("detached cleanup affected the replacement session: stops=%d starts=%d", stops.Load(), starts.Load())
 	}
 	manager.Release("first")
