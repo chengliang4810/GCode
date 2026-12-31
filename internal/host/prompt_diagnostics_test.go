@@ -80,13 +80,19 @@ func TestRequestPrefixAndDiagnosticsAcrossProtocols(t *testing.T) {
 				var system string
 				if protocol == model.Messages {
 					blocks := call["system"].([]any)
-					if len(blocks) != 2 || blocks[0].(map[string]any)["cache_control"] == nil || blocks[1].(map[string]any)["cache_control"] != nil {
-						t.Fatal("cache must cover only the stable block")
+					if len(blocks) != 3 || blocks[0].(map[string]any)["cache_control"] == nil || blocks[1].(map[string]any)["cache_control"] == nil || blocks[2].(map[string]any)["cache_control"] != nil {
+						t.Fatalf("expected global and project cache breakpoints followed by dynamic memory, got %d blocks", len(blocks))
 					}
-					system = blocks[0].(map[string]any)["text"].(string)
-					if strings.Contains(system, "Available subagents") {
-						t.Fatal("dynamic text in stable prefix")
+					global := blocks[0].(map[string]any)["text"].(string)
+					project := blocks[1].(map[string]any)["text"].(string)
+					if !strings.HasPrefix(project, "OVERRIDE_DIAGNOSTIC") || !strings.Contains(project, "Available subagents") {
+						t.Fatal("incorrect project prefix")
 					}
+					dynamic := blocks[2].(map[string]any)["text"].(string)
+					if !strings.HasPrefix(dynamic, "Use memory") {
+						t.Fatal("unexpected dynamic prefix")
+					}
+					system = global + "\n\n" + project + "\n\n" + dynamic
 				} else {
 					key, role := "messages", "system"
 					if protocol == model.Responses {
@@ -133,7 +139,7 @@ func TestRequestPrefixAndDiagnosticsAcrossProtocols(t *testing.T) {
 				for _, part := range record.Parts {
 					got[part.Kind] = part
 				}
-				if got["date"].Tokens == 0 || got["environment"].Tokens == 0 || got["project"].Source != filepath.Join(dir, "AGENTS.override.md") || got["global"].Tokens == 0 || got["definitions"].Tokens == 0 || !got["delegates"].Dynamic || got["input"].Tokens == 0 {
+				if got["date"].Tokens == 0 || got["environment"].Tokens == 0 || got["project"].Source != filepath.Join(dir, "AGENTS.override.md") || got["global"].Tokens == 0 || got["definitions"].Tokens == 0 || got["delegates"].Tokens == 0 || got["delegates"].Dynamic || got["input"].Tokens == 0 {
 					t.Fatal(got)
 				}
 				for _, view := range []diagnostics.RequestView{diagnostics.System, diagnostics.Tools, diagnostics.History, diagnostics.Raw} {

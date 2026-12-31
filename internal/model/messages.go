@@ -427,24 +427,33 @@ func systemBlocks(r Request, cache bool) any {
 	if r.System == "" {
 		return ""
 	}
-	stable, dynamic := r.System, ""
-	for _, section := range r.Sections {
-		if section.Dynamic && section.Start >= 0 && section.Start <= len(r.System) {
-			stable = strings.TrimSuffix(r.System[:section.Start], "\n\n")
-			dynamic = r.System[section.Start:]
-			break
-		}
-	}
+	// Two system breakpoints leave two for the rolling conversation prefix.
 	var blocks []any
-	if stable != "" {
-		block := map[string]any{"type": "text", "text": stable}
-		if cache {
+	add := func(text string, stable bool) {
+		if text == "" {
+			return
+		}
+		block := map[string]any{"type": "text", "text": text}
+		if cache && stable {
 			block["cache_control"] = map[string]any{"type": "ephemeral"}
 		}
 		blocks = append(blocks, block)
 	}
-	if dynamic != "" {
-		blocks = append(blocks, map[string]any{"type": "text", "text": dynamic})
+	start := 0
+	for _, section := range r.Sections {
+		if section.Start < start || section.Start > len(r.System) {
+			continue
+		}
+		if section.Dynamic {
+			add(strings.TrimSuffix(r.System[start:section.Start], "\n\n"), true)
+			add(r.System[section.Start:], false)
+			return blocks
+		}
+		if start == 0 && (section.Kind == "project" || section.Kind == "skills" || section.Kind == "environment") {
+			add(strings.TrimSuffix(r.System[:section.Start], "\n\n"), true)
+			start = section.Start
+		}
 	}
+	add(r.System[start:], true)
 	return blocks
 }

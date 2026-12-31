@@ -149,6 +149,12 @@ func (p Prompt) Apply(req *model.Request, goal string) {
 		gitStatus = strconv.FormatBool(*p.GitRepository)
 	}
 	b.markdown("environment", filepath.ToSlash(p.Directory), gitStatus, runtime.GOOS, p.Shell, osVersion())
+	if p.Child == nil && active["subagent"] {
+		b.add("delegates", "session/delegation/delegation_prompt.md", delegation.Instructions(p.Delegates))
+	}
+	if active["tool_search"] {
+		b.add("mcp", "tool_search", p.MCP)
+	}
 	b.markdown("date", time.Now().Format(time.DateOnly))
 	b.dynamic = true
 	b.add("memory_rules", "memory/instructions", p.Memory.Rules)
@@ -158,11 +164,6 @@ func (p Prompt) Apply(req *model.Request, goal string) {
 		if p.ReadOnly() {
 			b.markdown("readonly")
 		}
-	} else if active["subagent"] {
-		b.add("delegates", "session/delegation/delegation_prompt.md", delegation.Instructions(p.Delegates))
-	}
-	if active["tool_search"] {
-		b.add("mcp", "tool_search", p.MCP)
 	}
 	b.add("goal", "session/goal", goal)
 	req.System, req.Sections = b.text.String(), b.sections

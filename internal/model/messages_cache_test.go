@@ -7,6 +7,63 @@ import (
 	"testing"
 )
 
+func TestMessagesCompactionKeepsBothSystemBreakpoints(t *testing.T) {
+	const global = "global rules"
+	const project = "project instructions\n\nlocal skills"
+	const stable = global + "\n\n" + project
+	r := Request{
+		System: stable + "\n\nactive goal",
+		Sections: []SystemSection{
+			{Kind: "base"},
+			{Kind: "project", Start: len(global) + 2},
+			{Kind: "skills", Start: len(stable) - len("local skills")},
+			{Kind: "goal", Dynamic: true, Start: len(stable) + 2},
+		},
+		History: []Message{{Role: "user", Text: "original"}, {Role: "assistant", Text: "reply"}, {Role: "user", Text: "continue"}},
+	}
+	var baseline any
+	for _, change := range []string{"", "summary", "compacted"} {
+		r.ContextChange = change
+		switch change {
+		case "summary":
+			r.History = append(r.History, Message{Role: "user", Text: "temporary instruction"})
+		case "compacted":
+			r.History = []Message{{Role: "user", Summary: true, Text: "digest"}, {Role: "assistant", Text: "reply"}, {Role: "user", Text: "continue"}}
+		}
+		for _, skip := range []bool{false, true} {
+			body, err := (messagesAdapter{}).encode(r, adapterTarget{model: Model{ID: "m"}, skipCache: skip})
+			if err != nil {
+				t.Fatal(err)
+			}
+			wire, err := json.Marshal(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			n := strings.Count(string(wire), `"cache_control"`)
+			if skip {
+				if n != 0 {
+					t.Fatal("cache opt-out ignored")
+				}
+				continue
+			}
+			blocks := body["system"].([]any)
+			if n != 4 || len(blocks) != 3 {
+				t.Fatalf("%s: markers=%d blocks=%d", change, n, len(blocks))
+			}
+			for i, want := range []string{global, project, "active goal"} {
+				block := blocks[i].(map[string]any)
+				if block["text"] != want || (block["cache_control"] != nil) != (i < 2) {
+					t.Fatalf("%s block %d: %v", change, i, block)
+				}
+			}
+			if baseline != nil && !reflect.DeepEqual(baseline, blocks) {
+				t.Fatal("system changed across compression")
+			}
+			baseline = blocks
+		}
+	}
+}
+
 func TestMessagesCacheBreakpointFollowsConversationAndPrecedesSummary(t *testing.T) {
 	target := adapterTarget{model: Model{ID: "m"}}
 	history := []Message{{Role: "user", Text: "task"}, {Role: "assistant", Calls: []Call{{ID: "r", Name: "Read", Arguments: "{}"}}},
