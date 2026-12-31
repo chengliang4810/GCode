@@ -31,15 +31,15 @@ func (t searchTool) Definition() model.Tool {
 		"path":    map[string]any{"type": "string", "minLength": 1, "description": "Search root (default: working directory)"},
 	}
 	if t.name == "glob" {
-		return toolDefinition("glob", "Find files by glob pattern (e.g. **/*.go), newest first. Use path to scope the search.", fields, "pattern")
+		return toolDefinition("glob", "Find files by path pattern (e.g. **/*.go).", fields, "pattern")
 	}
 	fields["glob"] = map[string]any{"type": "string", "minLength": 1, "description": "File filter, e.g. *.go"}
 	fields["type"] = map[string]any{"type": "string", "minLength": 1, "description": "ripgrep file type"}
-	fields["output_mode"] = map[string]any{"type": "string", "enum": []string{"files_with_matches", "content", "count"}, "description": "Default: files_with_matches"}
+	fields["output_mode"] = map[string]any{"type": "string", "enum": []string{"files_with_matches", "content", "count"}, "description": "Defaults to paths. Use content for numbered matching lines or count for matches per file."}
 	fields["context"] = map[string]any{"type": "integer", "minimum": 0, "description": "Surrounding lines in content mode"}
 	fields["-i"] = map[string]any{"type": "boolean", "description": "Ignore case"}
 	fields["multiline"] = map[string]any{"type": "boolean", "description": "Match across lines, including with dot"}
-	return toolDefinition("grep", "Search file contents with a ripgrep regex. Return matching paths, numbered lines or counts per file.", fields, "pattern")
+	return toolDefinition("grep", "Search file contents with a ripgrep regex.", fields, "pattern")
 }
 
 type searchInput struct {

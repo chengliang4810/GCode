@@ -37,10 +37,10 @@ type readTool struct {
 }
 
 func (readTool) Definition() model.Tool {
-	return toolDefinition("read", "Read UTF-8 text or an image. Text is limited to 2,000 lines or 50 KiB.", map[string]any{
+	return toolDefinition("read", "Read UTF-8 text or an image.", map[string]any{
 		"path":   map[string]any{"type": "string", "minLength": 1},
 		"offset": map[string]any{"type": "integer", "minimum": 1, "description": "First line (1-based)"},
-		"limit":  map[string]any{"type": "integer", "minimum": 1, "description": "Number of lines"},
+		"limit":  map[string]any{"type": "integer", "minimum": 1, "description": "Number of lines to read."},
 	}, "path")
 }
 

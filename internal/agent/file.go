@@ -27,7 +27,7 @@ var fileMutationLocks [128]sync.Mutex
 type writeTool struct{ versions *fileVersions }
 
 func (writeTool) Definition() model.Tool {
-	return toolDefinition("write", "Create or overwrite a file in the workspace, including missing directories.", map[string]any{
+	return toolDefinition("write", "Create or fully rewrite a file, creating missing directories.", map[string]any{
 		"path":    map[string]any{"type": "string", "minLength": 1},
 		"content": map[string]any{"type": "string"},
 	}, "path", "content")

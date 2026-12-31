@@ -82,7 +82,7 @@ func chooseWindowsShell(candidates ...ShellRuntime) ShellRuntime {
 	return ShellRuntime{Name: "unavailable"}
 }
 
-func ShellInstructions(shell string) string {
+func shellInstructions(shell string) string {
 	switch shell {
 	case "pwsh", "powershell":
 		return strings.TrimSpace(powershellGuidance)

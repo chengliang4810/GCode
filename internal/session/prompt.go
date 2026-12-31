@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"gcode/internal/agent"
 	"gcode/internal/browser"
 	"gcode/internal/contracts"
 	"gcode/internal/memory"
@@ -112,9 +111,6 @@ func (b *systemBuilder) tools(active map[string]bool, engine browser.Engine, she
 	}
 	rules = append(rules, markdownPrompt("rules"))
 	b.add("rules", "session/prompts/rules.md", "<rules>\n"+strings.Join(rules, "\n")+"\n</rules>")
-	if active["shell"] {
-		b.add("shell", "agent/shell.md", agent.ShellInstructions(shell))
-	}
 	if active["shell"] || active["subagent"] {
 		b.markdown("background")
 	}

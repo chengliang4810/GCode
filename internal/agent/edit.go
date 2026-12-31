@@ -26,11 +26,11 @@ type textEdit struct {
 
 func (editTool) Definition() model.Tool {
 	edit := objectSchema(map[string]any{
-		"oldText":     map[string]any{"type": "string", "minLength": 1},
+		"oldText":     map[string]any{"type": "string", "minLength": 1, "description": "Use a short, unique match unless replace_all is true."},
 		"newText":     map[string]any{"type": "string"},
-		"replace_all": map[string]any{"type": "boolean", "description": "Replace every non-overlapping exact match. Default: false."},
+		"replace_all": map[string]any{"type": "boolean", "description": "Replace all exact matches."},
 	}, "oldText", "newText")
-	return toolDefinition("edit", "Replace non-overlapping text blocks in the original workspace file.", map[string]any{
+	return toolDefinition("edit", "Edit parts of a file. Read the relevant lines first and batch changes to the same file in one call.", map[string]any{
 		"path":  map[string]any{"type": "string", "minLength": 1},
 		"edits": map[string]any{"type": "array", "items": edit, "minItems": 1},
 	}, "path", "edits")
