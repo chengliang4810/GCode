@@ -179,57 +179,67 @@ func TestFooterContextHoverShowsDetailsAndDismisses(t *testing.T) {
 }
 
 func TestFooterUsagePopoversFollowNativeWindowPlacement(t *testing.T) {
-	type windowCase struct {
-		name          string
-		width, height int
-		want          ui.Rect
+	a, tt := footerUsageTester(t, contracts.ContextUsage{Tokens: footerNumber(42000), Window: footerNumber(200000)})
+	defer tt.Close()
+	activate := func() {
+		t.Helper()
+		tt.MoveTo(ui.Point{X: 1, Y: 1})
+		for tries := 0; tries < 10 && !tt.Focused("Context usage"); tries++ {
+			tt.Key(0, ui.KeyTab)
+		}
+		if !tt.Focused("Context usage") {
+			t.Fatal("footer trigger is not keyboard accessible")
+		}
+		tt.Key(0, ui.KeyEnter)
+		tt.Advance(time.Second)
 	}
-	for _, card := range []struct {
-		name, trigger, panel string
-		width, height        float32
-		cases                []windowCase
+	bounds := func(label string) ui.Rect {
+		t.Helper()
+		box, ok := tt.Find(label)
+		if !ok || box.Empty() {
+			t.Fatalf("missing %q in %v", label, tt.Texts())
+		}
+		return box
+	}
+
+	activate()
+	// Native fonts have different line heights. Measure the laid-out content
+	// independently of the popup, including the model chip's vertical inset.
+	title, model := bounds("Context"), bounds(a.currentSession().ModelID)
+	meter, summary := bounds("context-capacity-progress"), bounds("21%  42,000 / 200,000")
+	action := bounds("Each request")
+	const modelInset, contentInset = 3, 11
+	if max(title.Y+title.H, model.Y+model.H+modelInset) > meter.Y ||
+		meter.Y+meter.H > summary.Y || summary.Y+summary.H > action.Y {
+		t.Fatalf("overlapping context rows: %v %v %v %v %v", title, model, meter, summary, action)
+	}
+	height := action.Y + action.H - min(title.Y, model.Y-modelInset) + 2*contentInset
+	ordinary := ui.Rect{X: 494, Y: 506 - height, W: 322, H: height}
+	for _, tc := range []struct {
+		name          string
+		width, height float32
+		want          ui.Rect
 	}{
-		{"context", "Context usage", "Context window menu", 322, 120.26172, []windowCase{
-			{"ordinary", 840, 560, ui.Rect{X: 494, Y: 385.73828, W: 322, H: 120.26172}},
-			{"small-gaps-use-native-insets", 387, 132, ui.Rect{X: 41, Y: 8, W: 322, H: 70}},
-			{"window-edges-use-native-insets", 384, 128, ui.Rect{X: 38, Y: 8, W: 322, H: 66}},
-			{"overflow-on-both-axes", 383, 127, ui.Rect{X: 37, Y: 8, W: 322, H: 65}},
-			{"oversized-card-fits-the-available-space", 160, 80, ui.Rect{X: 8, Y: 8, W: 144, H: 18}},
-		}},
+		{"ordinary", 840, 560, ordinary},
+		{"moved-anchor", 640, 480, ui.Rect{X: 294, Y: 426 - height, W: 322, H: height}},
+		{"small-gaps-use-native-insets", 387, 132, ui.Rect{X: 41, Y: 8, W: 322, H: 70}},
+		{"window-edges-use-native-insets", 384, 128, ui.Rect{X: 38, Y: 8, W: 322, H: 66}},
+		{"overflow-on-both-axes", 383, 127, ui.Rect{X: 37, Y: 8, W: 322, H: 65}},
+		{"oversized-card-fits-the-available-space", 160, 80, ui.Rect{X: 8, Y: 8, W: 144, H: 18}},
 	} {
-		t.Run(card.name, func(t *testing.T) {
-			_, tt := footerUsageTester(t, contracts.ContextUsage{Tokens: footerNumber(42000), Window: footerNumber(200000)})
-			activate := func() {
-				t.Helper()
-				tt.MoveTo(ui.Point{X: 1, Y: 1})
-				for tries := 0; tries < 10 && !tt.Focused(card.trigger); tries++ {
-					tt.Key(0, ui.KeyTab)
-				}
-				if !tt.Focused(card.trigger) {
-					t.Fatal("footer trigger is not keyboard accessible")
-				}
-				tt.Key(0, ui.KeyEnter)
-			}
-			activate()
-			for _, tc := range card.cases {
-				t.Run(tc.name, func(t *testing.T) {
-					tt.Resize(float32(tc.width), float32(tc.height))
-					tt.Advance(time.Second)
-					panel, ok := tt.Find(card.panel)
-					if !ok || !nearRect(panel, tc.want) {
-						t.Fatalf("native popover placement = %+v, %v; want %+v", panel, ok, tc.want)
-					}
-				})
-			}
-			// Reopening after the window moves must use the new anchor, not
-			// the earlier card box or a retained UI Element.
-			tt.Key(0, ui.KeyEscape)
-			tt.Resize(840, 560)
-			activate()
+		t.Run(tc.name, func(t *testing.T) {
+			tt.Resize(tc.width, tc.height)
 			tt.Advance(time.Second)
-			if panel, ok := tt.Find(card.panel); !ok || panel.W != card.width || panel.H != card.height {
-				t.Fatalf("reopened card lost production geometry: %+v, %v", panel, ok)
+			panel, ok := tt.Find("Context window menu")
+			if !ok || !nearRect(panel, tc.want) {
+				t.Fatalf("native popover placement = %+v, %v; want %+v", panel, ok, tc.want)
 			}
 		})
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Resize(840, 560)
+	activate()
+	if panel := bounds("Context window menu"); !nearRect(panel, ordinary) {
+		t.Fatalf("reopened popover = %+v, want %+v", panel, ordinary)
 	}
 }
