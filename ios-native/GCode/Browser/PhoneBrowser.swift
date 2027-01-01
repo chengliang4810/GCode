@@ -52,9 +52,10 @@ struct PhoneBrowser: View {
             }.padding(.horizontal).frame(minHeight: 48)
         }
         .onAppear {
-            if canSend { page.send = send }
+            page.send = canSend ? send : nil
             if page.web.url == nil && !page.web.isLoading { page.load(url) }
         }
+        .onChange(of: canSend ? session : nil) { page.send = canSend ? send : nil }
         .onDisappear { page.send = nil }
         .confirmationDialog("选择电脑上的对话", isPresented: Binding(get: { choosing != nil }, set: {
             if !$0 { choosing = nil }
@@ -136,15 +137,17 @@ private final class PhonePage: NSObject, ObservableObject, WKNavigationDelegate,
         decisionHandler(.allow)
     }
 
-    func webView(_ webView: WKWebView, contextMenuConfigurationFor elementInfo: WKContextMenuElementInfo,
-                 completionHandler: @escaping @MainActor (UIContextMenuConfiguration?) -> Void) {
+    func webView(_ webView: WKWebView, contextMenuConfigurationForElement elementInfo: WKContextMenuElementInfo,
+                 completionHandler: @escaping @MainActor @Sendable (UIContextMenuConfiguration?) -> Void) {
         guard let raw = elementInfo.linkURL, let url = WebAddress.parse(raw.absoluteString) else {
             completionHandler(nil)
             return
         }
         completionHandler(UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
             var items = [UIAction(title: "在手机打开") { [weak self] _ in self?.load(url) }]
-            if let send = self?.send { items.append(UIAction(title: "在电脑打开") { _ in send(url) }) }
+            if self?.send != nil {
+                items.append(UIAction(title: "在电脑打开") { [weak self] _ in self?.send?(url) })
+            }
             items.append(UIAction(title: "在外部浏览器打开") { _ in UIApplication.shared.open(url) })
             items.append(UIAction(title: "复制链接") { _ in UIPasteboard.general.url = url })
             return UIMenu(title: url.absoluteString, children: items)
