@@ -489,7 +489,9 @@ struct QueueEditor: View {
         Task {
             defer { pending = false }
             do {
-                try await Task.detached { try client.editQueued(session, id_: key, expectedText: basis, text: text) }.value
+                try await Task.detached { [client, session] in
+                    try client.editQueued(session, id_: key, expectedText: basis, text: text)
+                }.value
                 dismiss()
             } catch {
                 failure = Failure(reason: error.localizedDescription, latest: latest)
