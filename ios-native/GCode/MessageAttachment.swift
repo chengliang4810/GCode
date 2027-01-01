@@ -50,6 +50,19 @@ extension View {
     }
 }
 
+// The Go request is immutable. Cancel only signals the context used by Load.
+private struct PictureRequest: @unchecked Sendable {
+    private let resource: HostkitResourceRequest
+
+    init?(_ client: HostkitClient, ref: String) {
+        guard let resource = client.prepareResource(ref) else { return nil }
+        self.resource = resource
+    }
+
+    func load() throws -> Data? { try resource.load() }
+    func cancel() { resource.cancel() }
+}
+
 private struct PicturePreview: View {
     let client: HostkitClient
     let selection: PictureSelection
@@ -88,7 +101,7 @@ private struct PicturePreview: View {
         .onChange(of: devices.selection.id) { dismiss() }
         .task(id: attempt) {
             failed = false
-            guard let request = client.prepareResource(selection.picture.Ref) else {
+            guard let request = PictureRequest(client, ref: selection.picture.Ref) else {
                 failed = true
                 return
             }
