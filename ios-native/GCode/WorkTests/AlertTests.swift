@@ -31,6 +31,7 @@ final class AlertTests: XCTestCase {
         XCTAssertEqual(b.frame?.SessionID, "s")
         XCTAssertFalse(b.frame?.canCompose("") ?? true)
         XCTAssertEqual(a.Alerts, b.Alerts)
+        XCTAssertEqual(a.Alerts?.first?.id, "q")
         XCTAssertEqual(a.Alerts?.first?.destination, .conversation("s"))
     }
 

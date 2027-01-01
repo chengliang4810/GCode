@@ -577,7 +577,7 @@ struct HostAlert: Decodable, Equatable, Identifiable {
     let ID, Kind, Title, SessionID, BoardID, CardID, OperationID: String
     let At: Int64
     let Pending: Bool
-    var id: String { ID }
+    var id: String { self.ID }
 
     var destination: WorkRoute {
         if !OperationID.isEmpty { return .operation(OperationID) }
