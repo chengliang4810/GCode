@@ -31,7 +31,7 @@ func (a *App) splitComposer(leaf worklayout.Leaf, view paneFrame) {
 				a.stagedComposerUpdates().Get()
 				a.transcriptUpdates().Get()
 				content := a.draftContent(id, nil)
-				ready := controls.selectedModel().ID != "" && !controls.modelNoAgents()
+				ready := controls.selectedModel().ID != "" && !controls.needsModelSetup()
 				hasContent := hasText || len(content.attachments)+len(content.annotations) > 0
 				if !hasContent && contracts.RetryableRunID(a.state, id) != "" {
 					return composerResume, ready

@@ -64,7 +64,7 @@ func (a *composerController) modelLabel() string {
 	if a.invalidModelSelection() {
 		return a.t("Please select a model")
 	}
-	if a.modelNoAgents() {
+	if a.needsModelSetup() {
 		return a.t("Configure models")
 	}
 	if model := a.selectedModel(); model.Label != "" {
@@ -218,7 +218,7 @@ func (s *composerControls) setEffortMenu(open bool) {
 
 func (a *composerController) modelTrigger(observePanel ...func(ui.Element)) ui.Element {
 	revision, _ := a.modelListSignals()
-	manageModels := func() bool { return a.modelNoAgents() }
+	manageModels := func() bool { return a.needsModelSetup() }
 	type triggerState struct {
 		label, text, identity, logo string
 		hasLogo                     bool
@@ -287,5 +287,5 @@ func (a *composerController) modelTrigger(observePanel ...func(ui.Element)) ui.E
 
 // Root shell entry points delegate to the central composer.
 func (a *App) modelRows() []modelRow  { return a.centralControls().modelRows() }
-func (a *App) modelNoAgents() bool    { return a.centralControls().modelNoAgents() }
+func (a *App) needsModelSetup() bool  { return a.centralControls().needsModelSetup() }
 func (a *App) restoreModelSelection() { a.centralControls().restoreModelSelection() }

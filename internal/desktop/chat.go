@@ -541,7 +541,7 @@ func (a *App) sendBlockReason() string {
 		return "Finish importing the attachment before sending."
 	case a.composerFooterGitBusy():
 		return "Wait for the running save to finish."
-	case a.selectedModel().ID == "" || a.modelNoAgents():
+	case a.selectedModel().ID == "" || a.needsModelSetup():
 		return "Choose a model before sending."
 	}
 	return ""

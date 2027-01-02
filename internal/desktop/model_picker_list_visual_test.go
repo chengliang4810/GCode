@@ -161,9 +161,9 @@ func TestModelCatalogMenuFollowsTriggerWhenFlipped(t *testing.T) {
 		for _, y := range []float32{20, 530} {
 			t.Run(fmt.Sprintf("%s/y%g", mode, y), func(t *testing.T) {
 				a := modelSurfaceTestApp(t, mode)
-				a.state.Models = nil
+				a.newProjectConversation(a.state.Projects[0].ID)
+				a.state.Projects[0].ModelChoices = &contracts.ModelChoices{Error: "Invalid models.json"}
 				a.modelID = ""
-				a.state.ModelCatalog = contracts.ModelCatalogState{State: contracts.CatalogLoading}
 				a.setEffortMenu(false)
 				tt := ui.NewTester(func() {
 					ui.Current().SetTheme(design.Palette("gcode-"+mode, mode == "dark").UI())
@@ -178,7 +178,7 @@ func TestModelCatalogMenuFollowsTriggerWhenFlipped(t *testing.T) {
 				tt.Advance(time.Second)
 				trigger, found := tt.Find("Select model")
 				item, ok := tt.Find("Model management")
-				if !found || !ok || !tt.HasText("Loading models") {
+				if !found || !ok || !tt.HasText("Retry") {
 					t.Fatalf("missing catalog menu: %v", tt.Texts())
 				}
 				gap := trigger.Y - item.Y - item.H

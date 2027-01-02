@@ -1,20 +1,17 @@
 package desktop
 
 import (
+	"context"
 	"encoding/json"
-	"gcode/internal/model"
-	"gcode/internal/modelcatalog"
-	"net/http"
-	"net/http/httptest"
-
 	"fmt"
-	"gcode/internal/contracts"
-
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"gcode/internal/contracts"
+	"gcode/internal/model"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -208,52 +205,78 @@ func TestModelPickerProviderFiltersDoNotChangeSelection(t *testing.T) {
 
 func TestCaptureModelCatalogAudit(t *testing.T) {
 	for _, mode := range []string{"light", "dark"} {
-		for _, tc := range []struct {
-			state contracts.ModelCatalogStatus
-			want  string
-		}{
-			{contracts.CatalogLoading, "Loading models"},
-			{contracts.CatalogError, "Retry"},
-			{contracts.CatalogEmpty, "Configure models"},
-			{contracts.CatalogNoAgents, "Add provider"},
-		} {
-			t.Run(mode+"/"+string(tc.state), func(t *testing.T) {
-				a := catalogApp(t)
-				a.state.Settings.Appearance.Mode = mode
-				a.state.Settings.Appearance.ThemeID = "gcode-" + mode
-				a.state.Settings.Appearance.ReduceMotion = true
-				if tc.state != contracts.CatalogNoAgents {
-					a.state.ModelCatalog = contracts.ModelCatalogState{State: tc.state}
-					if tc.state == contracts.CatalogError {
-						a.state.ModelCatalog.Error = "The model catalog could not be loaded."
-					} else {
-						a.state.Models = nil
-						a.modelID = ""
-					}
-				}
-				tt := ui.NewTester(a.View, 1320, 880)
-				t.Cleanup(tt.Close)
-				if tc.state != contracts.CatalogEmpty {
-					if err := tt.Click("Select model"); err != nil {
-						t.Fatal(err)
-					}
-				}
-				// With no provider the trigger opens settings. The in-menu prompt
-				// occurs when the last provider disappears from an open list.
-				if tc.state == contracts.CatalogNoAgents {
-					snapshot := a.state
-					snapshot.Revision++
-					snapshot.Providers, snapshot.Models = nil, nil
-					snapshot.ModelCatalog = contracts.ModelCatalogState{State: tc.state}
-					a.apply(snapshot)
-				}
-				tt.Advance(time.Second)
-				if !tt.HasText(tc.want) || a.modelMenuOpen() != (tc.state != contracts.CatalogEmpty) {
-					t.Fatalf("expected %s, got %v", tc.want, tt.Texts())
-				}
-				writeModelSurfaceEvidence(t, "catalog-"+string(tc.state)+"-"+mode, tt, map[string]any{"status": tc.state, "visible": tc.want})
-			})
-		}
+		t.Run(mode, func(t *testing.T) {
+			a := testApp(t)
+			a.state.Settings.Appearance.Mode = mode
+			a.state.Settings.Appearance.ThemeID = "gcode-" + mode
+			a.state.Settings.Appearance.ReduceMotion = true
+			a.state.Settings.General.Language = "zh-CN"
+			a.saveSettings()
+			project := a.state.Projects[0]
+			dir := filepath.Join(project.Path, ".gcode")
+			if err := os.MkdirAll(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, "models.json")
+			if err := os.WriteFile(path, []byte("["), 0600); err != nil {
+				t.Fatal(err)
+			}
+			desktopExecute(t, a.service, contracts.RefreshModelCatalog{ProjectID: project.ID})
+			a.apply(desktopSnapshot(t, a.service))
+			a.newProjectConversation(project.ID)
+			choices := a.state.ChoicesFor(project.ID)
+			if choices.Error == "" || len(choices.Models) != 0 || a.modelID != "" || len(a.state.Models) == 0 {
+				t.Fatalf("invalid project settings fell back to global models: %+v, selected %q", choices, a.modelID)
+			}
+			tt := ui.NewTesterWith(a.View, 900, 620, ui.TesterOptions{Dark: mode == "dark"})
+			t.Cleanup(tt.Close)
+			tt.SetLocale("zh-CN")
+			if err := tt.Click(a.t("Select model")); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(time.Second)
+			summary := a.t("Could not load project models.")
+			retry := a.t("Retry")
+			if summary == "Could not load project models." || !tt.HasExactText(summary) || !tt.HasExactText(retry) {
+				t.Fatalf("missing localized project error or retry: %v", tt.Texts())
+			}
+			if tt.HasText(choices.Error) || tt.HasExactText("assistant") || tt.HasText(a.t("Add provider")) {
+				t.Fatalf("unexpected project error panel: %v", tt.Texts())
+			}
+			writeModelSurfaceEvidence(t, "catalog-error-"+mode, tt, map[string]any{"action": retry})
+			if detail, ok := tt.AccessNamed(summary); !ok || detail.Value != choices.Error {
+				t.Fatalf("missing accessible project error details: %+v", detail)
+			}
+			if err := tt.Hover(summary); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(time.Second)
+			if !tt.HasExactText(choices.Error) {
+				t.Fatalf("missing project error tooltip: %v", tt.Texts())
+			}
+			provider := a.state.CustomProviders[0].Provider
+			provider.Models = []model.Model{{ID: "project-repaired"}}
+			data, err := json.Marshal([]model.Provider{provider})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := tt.Click(retry); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(time.Second)
+			snapshot := desktopSnapshot(t, a.service)
+			restored := snapshot.ChoicesFor(project.ID)
+			if restored.Error != "" || len(restored.Models) != 1 || restored.Models[0].ID != "local/project-repaired" {
+				t.Fatalf("retry did not reload the repaired file: %+v", restored)
+			}
+			if _, ok := tt.Find(a.t("Select model") + " project-repaired"); !ok || !a.modelMenuOpen() || tt.HasText(retry) || tt.HasExactText("assistant") {
+				t.Fatalf("project list did not recover in place: %v", tt.Texts())
+			}
+			writeModelSurfaceEvidence(t, "catalog-repaired-"+mode, tt, map[string]any{"model": restored.Models[0].ID})
+		})
 	}
 }
 
@@ -323,17 +346,15 @@ func TestInitialModelResolutionStaysWithinPreferredProvider(t *testing.T) {
 	}
 }
 
-func TestUnresolvedModelCannotSilentlySendDefaultAndRetryResolvesIt(t *testing.T) {
+func TestUnresolvedModelKeepsDraftUntilLocalProviderRestored(t *testing.T) {
 	a := catalogApp(t)
-	a.state.Models = nil
-	a.state.ModelCatalog = contracts.ModelCatalogState{State: contracts.CatalogError, Error: "Model catalog unavailable"}
 	a.state.Settings.ModelPicker.ProviderID = "team"
 	a.saveSettings()
 	a.state.Models = nil
-	a.state.ModelCatalog = contracts.ModelCatalogState{State: contracts.CatalogError, Error: "Unavailable"}
 	a.modelID = ""
 	a.restoreModelSelection()
 	tt := ui.NewTester(a.View, 1320, 880)
+	t.Cleanup(tt.Close)
 	if err := tt.Click("Message"); err != nil {
 		t.Fatal(err)
 	}
@@ -343,9 +364,11 @@ func TestUnresolvedModelCannotSilentlySendDefaultAndRetryResolvesIt(t *testing.T
 	if len(a.state.Sessions) != count || a.draft != "Keep this task for Team" || a.modelID != "" {
 		t.Fatal("unresolved catalog sent a default model or discarded the draft")
 	}
-	a.dispatch(contracts.RefreshModelCatalog{})
-	if a.selectedModel().ProviderID != "team" {
-		t.Fatalf("retry did not resolve the preferred provider: %s", a.modelID)
+	savePickerProvider(t, a, "team", "Team", []model.Model{{ID: "Pro"}})
+	a.apply(desktopSnapshot(t, a.service))
+	tt.Frame()
+	if a.modelID != "team/Pro" || a.draft != "Keep this task for Team" || len(a.state.Sessions) != count {
+		t.Fatalf("local settings did not restore the preferred provider and draft: %s, %q", a.modelID, a.draft)
 	}
 }
 
@@ -487,76 +510,53 @@ func TestModelPickerPreservesShellFillAndProviderChoice(t *testing.T) {
 	}
 }
 
-func TestModelCatalogLoadingErrorRetryAndNoAgents(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `{"local":{"api":"https://local.example/v1","models":{"assistant":{"id":"assistant","limit":{"context":64000,"output":4000}}}}}`)
-	}))
-	t.Cleanup(server.Close)
-	catalog, err := modelcatalog.Open(modelcatalog.Options{Directory: t.TempDir(), URL: server.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
-	a, core := settingsAppForCore(t, desktopCoreWithCatalog(t, catalog))
-	provider := model.Provider{ID: "local", Name: "Local", Protocol: model.Chat, BaseURL: server.URL, Models: []model.Model{{ID: "assistant"}}}
-	desktopExecute(t, core, contracts.SaveProvider{Provider: &contracts.ProviderInput{Provider: provider}})
-	a.apply(desktopSnapshot(t, core))
-	a.state.Settings.Appearance.ReduceMotion = true
-	a.saveSettings()
-	// The skeleton waits for the remote catalog only while no model is
-	// configured at all; an existing list keeps rendering during loading.
-	models := a.state.Models
-	a.state.Models = nil
+func TestModelPickerKeepsSearchDuringMetadataTimeoutAndDraftWithoutProviders(t *testing.T) {
+	a := testApp(t)
 	a.state.ModelCatalog = contracts.ModelCatalogState{State: contracts.CatalogLoading}
 	var ctx *ui.Context
 	tt := ui.NewTester(func() {
 		ctx = ui.Current()
 		a.View()
 	}, 900, 600)
+	t.Cleanup(tt.Close)
 	if err := openTestModelList(tt, "Select model"); err != nil {
 		t.Fatal(err)
 	}
-	if !tt.HasText("Loading models") || tt.HasText("Search models") {
-		t.Fatal("loading catalog did not replace the unstable list chrome")
+	tt.Type("assi")
+	tt.Advance(time.Second)
+	before, found := tt.Find("Select model assistant")
+	if a.state.ModelCatalog.State != contracts.CatalogLoading || !found || !tt.Focused("Search models") || a.modelQuery != "assi" {
+		t.Fatalf("configured list unavailable during metadata refresh: %v", tt.Texts())
 	}
-	before := tt.Image().RGBAAt(500, 100)
-	tt.Advance(3 * time.Second)
-	if before != tt.Image().RGBAAt(500, 100) {
-		t.Fatal("reduced-motion catalog changed its shell fill")
-	}
+	timeout := contracts.ModelCatalogState{State: contracts.CatalogError, Error: context.DeadlineExceeded.Error()}
 	ctx.Post(func() {
-		a.state.Models = models
-		a.state.ModelCatalog = contracts.ModelCatalogState{State: contracts.CatalogError, Error: "The model catalog could not be loaded."}
-		a.publishTranscriptUpdates()
+		snapshot := a.state
+		snapshot.Revision++
+		snapshot.ModelCatalog = timeout
+		a.apply(snapshot)
 	})
 	tt.Frame()
-	if !tt.HasText(a.state.ModelCatalog.Error) {
-		t.Fatal("catalog error missing")
+	after, found := tt.Find("Select model assistant")
+	if a.state.ModelCatalog != timeout || !found || before != after || !tt.Focused("Search models") || a.modelQuery != "assi" || tt.HasText(timeout.Error) || tt.HasText("Retry") {
+		t.Fatalf("metadata timeout interrupted local search: %v -> %v, %q, %v", before, after, a.modelQuery, tt.Texts())
 	}
-	// The replacement panel is mounted before its first layout.
-	tt.Frame()
-	if err := tt.Click("Retry"); err != nil {
-		t.Fatal(err)
+	tt.Type("stant")
+	if a.modelQuery != "assistant" || len(a.modelRows()) != 1 {
+		t.Fatal("search stopped accepting input after the metadata timeout")
 	}
-	snapshot := awaitDesktopSnapshot(t, a.service, "", func(s contracts.Snapshot) bool {
-		return s.ModelCatalog.State == contracts.CatalogReady
+	provider := a.state.CustomProviders[0]
+	desktopExecute(t, a.service, contracts.DeleteProvider{
+		ID: provider.Provider.ID, Version: contracts.ProviderConfigurationVersion(provider.Provider, provider.HasAPIKey),
 	})
-	ctx.Post(func() { a.apply(snapshot) })
+	empty := desktopSnapshot(t, a.service)
+	empty.Revision = a.state.Revision + 1
+	empty.ModelCatalog = timeout
+	ctx.Post(func() { a.apply(empty) })
 	tt.Frame()
-	if a.state.ModelCatalog.State != contracts.CatalogReady || !tt.HasText("assistant") {
-		t.Fatalf("retry did not restore the catalog: %v error %q open %v texts %v", a.state.ModelCatalog, a.errorText, a.modelMenuOpen(), tt.Texts())
+	if !a.modelMenuOpen() || !tt.HasText("Add provider") || tt.HasText(timeout.Error) || tt.HasText("Retry") {
+		t.Fatalf("no-provider action missing: %v", tt.Texts())
 	}
-	snapshot = a.state
-	snapshot.Revision++
-	snapshot.ModelCatalog = contracts.ModelCatalogState{State: contracts.CatalogNoAgents}
-	snapshot.Providers = nil
-	snapshot.Models = nil
-	ctx.Post(func() { a.apply(snapshot) })
-	tt.Frame()
-	if !tt.HasText("Add your provider to start a conversation.") || !tt.HasText("Add provider") {
-		t.Fatal("no agents state missing")
-	}
-	a.setModelMenu(false)
-	tt.Frame()
+	tt.Key(0, ui.KeyEscape)
 	if err := tt.Click("Message"); err != nil {
 		t.Fatal(err)
 	}
@@ -564,7 +564,7 @@ func TestModelCatalogLoadingErrorRetryAndNoAgents(t *testing.T) {
 	count := len(a.state.Sessions)
 	tt.Key(0, ui.KeyEnter)
 	if len(a.state.Sessions) != count || a.draft != "Keep my draft" {
-		t.Fatal("no-agents send lost the draft or created a session")
+		t.Fatal("no-provider send lost the draft or created a session")
 	}
 }
 
@@ -591,12 +591,17 @@ func TestProjectModelPickerUsesScopedCatalog(t *testing.T) {
 			a.apply(desktopSnapshot(t, a.service))
 			a.state.Settings.Appearance.Mode = scheme
 			a.newProjectConversation(project.ID)
+			a.state.ModelCatalog = contracts.ModelCatalogState{State: contracts.CatalogError, Error: context.DeadlineExceeded.Error()}
 			tt := ui.NewTesterWith(a.View, 900, 620, ui.TesterOptions{Dark: scheme == "dark"})
+			t.Cleanup(tt.Close)
 			if a.modelID != "local/project-small" || a.reasoning != "Low" {
 				t.Fatalf("project defaults: %s, %s", a.modelID, a.reasoning)
 			}
 			if err := openTestModelList(tt, "Select model"); err != nil {
 				t.Fatal(err)
+			}
+			if tt.HasText(context.DeadlineExceeded.Error()) || tt.HasText("Retry") || tt.HasExactText("assistant") {
+				t.Fatalf("global metadata error or models leaked into the project list: %v", tt.Texts())
 			}
 			tt.Type("project-large")
 			tt.Key(0, ui.KeyEnter)

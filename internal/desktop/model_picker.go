@@ -64,7 +64,7 @@ func (e reasoningChoiceState) label() string {
 }
 
 func (a *composerController) reasoningChoice() reasoningChoiceState {
-	if a.modelNoAgents() {
+	if a.needsModelSetup() {
 		return reasoningChoiceState{}
 	}
 	model := a.selectedModel()
@@ -556,25 +556,20 @@ func (a *composerController) activateModelRow(rows []modelRow, index int) {
 // The provider rail owns the overlay's height. The attached model card remains
 // in the same overlay for focus/dismissal, but cannot move the provider rail.
 func (a *composerController) modelListPanel(budget, providerWidth, modelWidth float32, modelsOnLeft bool, catalogAlign func() s.Alignment) {
-	type catalogPanel struct {
-		choices contracts.ModelChoices
-		catalog contracts.ModelCatalogState
-	}
-	panel := ui.NewMemoFunc(func() catalogPanel {
+	panel := ui.NewMemoFunc(func() contracts.ModelChoices {
 		a.transcriptUpdates().Get()
-		return catalogPanel{a.modelChoices(), a.pickerCatalog()}
-	}, func(a, b catalogPanel) bool { return reflect.DeepEqual(a, b) })
+		return a.modelChoices()
+	}, func(x, y contracts.ModelChoices) bool { return reflect.DeepEqual(x, y) })
 	ui.Dynamic(func() {
-		panel.Get()
 		if a.modelProvider != "" && !a.modelProviderAvailable(a.modelProvider) {
 			a.modelProvider, a.modelQuery, a.modelSearchOpen = "", "", false
 			a.modelCursor = 0
 		}
-		a.modelListCards(budget, providerWidth, modelWidth, modelsOnLeft, catalogAlign)
+		a.modelListCards(panel.Get(), budget, providerWidth, modelWidth, modelsOnLeft, catalogAlign)
 	})
 }
 
-func (a *composerController) modelListCards(budget, providerWidth, modelWidth float32, modelsOnLeft bool, catalogAlign func() s.Alignment) {
+func (a *composerController) modelListCards(choices contracts.ModelChoices, budget, providerWidth, modelWidth float32, modelsOnLeft bool, catalogAlign func() s.Alignment) {
 	palette := a.modelPopupPalette()
 	revision, scroll := a.modelListSignals()
 	readRows := func() []modelRow {
@@ -583,11 +578,12 @@ func (a *composerController) modelListCards(budget, providerWidth, modelWidth fl
 		return a.modelRows()
 	}
 	var offered []contracts.Provider
-	for _, provider := range a.pickerProviders() {
+	for _, provider := range choices.Providers {
 		if a.modelProviderOffered(provider) {
 			offered = append(offered, provider)
 		}
 	}
+	showStatus := a.picker == nil && (len(offered) == 0 || choices.Error != "")
 	const spacing, dividerMargin = 2, 3
 	tokens := design.Controls()
 	padding, rowHeight := tokens.PopupPadding, tokens.ButtonHeight
@@ -603,13 +599,13 @@ func (a *composerController) modelListCards(budget, providerWidth, modelWidth fl
 	}
 	leftHeight := min(fixedHeight+float32(count)*rowHeight+float32(max(0, count-1))*spacing, budget)
 	height := func() float32 {
+		if showStatus {
+			return min(modelCatalogHeight, budget)
+		}
 		rows := readRows()
 		total := float32(max(1, min(7, len(rows))))*36 + 2*padding
 		if a.modelSearchVisible() {
 			total += 40
-		}
-		if a.picker == nil && a.modelCatalogReplacesList() {
-			total = modelCatalogHeight
 		}
 		return min(total, budget)
 	}
@@ -677,7 +673,7 @@ func (a *composerController) modelListCards(budget, providerWidth, modelWidth fl
 		if modelsOnLeft {
 			modelX = 0
 		}
-		if a.modelCatalogReplacesList() {
+		if showStatus {
 			modelCard.Style(s.Width(modelWidth), s.Height(height))
 		} else {
 			modelCard.Style(s.Position(s.Absolute), s.Left(modelX), s.Width(modelWidth), s.Height(height), s.Top(func() float32 {
@@ -699,7 +695,8 @@ func (a *composerController) modelListCards(budget, providerWidth, modelWidth fl
 			}))
 		}
 		surface.Children(func() {
-			if a.picker == nil && a.modelCatalogState(max(float32(0), height()-2*padding-2)) {
+			if showStatus {
+				a.emptyModelList(choices.Error)
 				return
 			}
 			searchVisible := func() bool { revision.Get(); return a.modelSearchVisible() }
@@ -768,7 +765,7 @@ func (a *composerController) modelListCards(budget, providerWidth, modelWidth fl
 			list.OnShortcut(0, ui.KeyEnter, func() { a.activateModelRow(a.modelRows(), a.modelCursor) })
 		})
 	}
-	if a.modelCatalogReplacesList() {
+	if showStatus {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(modelPickerGap), s.Align(catalogAlign)).Children(func() {
 			if modelsOnLeft {
 				models()

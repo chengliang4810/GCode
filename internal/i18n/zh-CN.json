@@ -561,7 +561,7 @@
   "Search models": "搜索模型",
   "Search models…": "搜索模型…",
   "No models found": "未找到模型",
-  "Loading models": "正在加载模型",
+  "Could not load project models.": "无法加载项目模型配置。",
   "Loading models…": "正在加载模型…",
   "Agent": "智能体",
   "Thought process": "思考过程",

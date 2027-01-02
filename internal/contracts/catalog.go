@@ -5,11 +5,10 @@ import "slices"
 type ModelCatalogStatus string
 
 const (
-	CatalogReady    ModelCatalogStatus = "ready"
-	CatalogLoading  ModelCatalogStatus = "loading"
-	CatalogError    ModelCatalogStatus = "error"
-	CatalogEmpty    ModelCatalogStatus = "empty"
-	CatalogNoAgents ModelCatalogStatus = "noAgents"
+	CatalogReady   ModelCatalogStatus = "ready"
+	CatalogLoading ModelCatalogStatus = "loading"
+	CatalogError   ModelCatalogStatus = "error"
+	CatalogEmpty   ModelCatalogStatus = "empty"
 )
 
 type ModelCatalogState struct {
