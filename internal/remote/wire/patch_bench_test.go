@@ -35,3 +35,29 @@ func BenchmarkApplyMessageBatch(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkApplyFilePatch(b *testing.B) {
+	source := contracts.Snapshot{Files: make([]contracts.File, 1024)}
+	for i := range source.Files {
+		name := fmt.Sprintf("src/file%d.go", i)
+		source.Files[i] = contracts.File{ID: name, Path: name, Version: 1}
+	}
+	file := source.Files[len(source.Files)-1]
+	file.Version++
+	file.Loaded = true
+	file.Content = "package main"
+	value, err := json.Marshal(file)
+	if err != nil {
+		b.Fatal(err)
+	}
+	patch := PatchSet{Revision: 1, Ops: []PatchOp{{
+		Domain: contracts.DomainFiles, Op: PatchOpUpsert, ID: file.ID, Value: value,
+	}}}
+	b.ReportAllocs()
+	for b.Loop() {
+		target := source
+		if applied, err := ApplyPatch(&target, patch); !applied || err != nil || target.Files[len(target.Files)-1] != file {
+			b.Fatal("file patch failed", err)
+		}
+	}
+}

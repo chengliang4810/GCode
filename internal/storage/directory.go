@@ -25,6 +25,9 @@ func RemoveRoot(root *os.Root, name string) error {
 }
 
 func syncParentRoot(root *os.Root, name string) error {
+	if dir, _ := filepath.Split(name); dir == "" {
+		return syncDirectoryRoot(root)
+	}
 	parent, err := root.OpenRoot(filepath.Dir(name))
 	if err != nil {
 		return err

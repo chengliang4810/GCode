@@ -9,11 +9,18 @@ MIT, copyright 2024 Mitchell Hashimoto, Ghostty contributors; see `Ghostty-MIT.t
 Primary root license:
 https://raw.githubusercontent.com/ghostty-org/ghostty/befcdfd2c3a1cb24d9ec886e93c95b2b5daa7028/LICENSE
 
-MyGo builds the library with `zig build -Demit-lib-vt -Doptimize=ReleaseFast
--Dstrip=true`, at the source commit above. Its manifest pins the separate Windows
-amd64 and macOS amd64/arm64 binary hashes; Universal packaging combines the two
-Mac libraries. The app's release verifier checks architecture and the delivered
-file checksum independently of this notice.
+MyGo v1.0.0-beta.20 applies the five patches in
+`plugins/terminal/internal/libbuild/patches/` to that commit in filename order.
+The SHA-256 of the concatenated patch files is
+`242cf5b515a6572364a2be5d3270033ed90bed95b339fe788367d54941993992`.
+MyGo uses its first eight digits in the release name
+`libghostty-vt-befcdfd2c3a1-242cf5b5`.
+
+MyGo builds each target with `zig build -Demit-lib-vt -Doptimize=ReleaseFast
+-Dstrip=true`. The upstream manifest pins separate binary hashes for Windows,
+macOS, Linux, Android, iOS and the iOS simulator. Universal macOS packaging
+combines the two Mac libraries. The app's release verifier checks architecture
+and the delivered file checksum independently of this notice.
 
 The pinned `GhosttyZig.zig` VT build imports uucode, and enables Wuffs for Kitty
 graphics when configured; SIMD builds use simdutf and Highway. The following

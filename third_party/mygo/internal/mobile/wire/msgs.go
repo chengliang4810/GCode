@@ -110,6 +110,7 @@ const (
 	CallSetCookie                = 104
 	CallDeleteCookie             = 105
 	CallClearSiteData            = 106
+	CallClipboardHolds           = 107
 )
 
 // Numbers of events.
@@ -258,7 +259,7 @@ func (m *TimeZoneReply) Decode(r *Reader) {
 	m.ID = r.String()
 }
 
-// Theme is the appearance, the accessibility preferences, and the thresholds of touch gestures where the system has its own (Android's ViewConfiguration), in DIPs, DIPs a second and milliseconds, 0 for MyGo's.
+// Theme is the appearance, the accessibility preferences, and the thresholds of touch gestures where the system has its own (Android's ViewConfiguration), in DIPs, DIPs a second and milliseconds, 0 for MyGo's; and what points: Touchscreen, and Mouse, a mouse, a touchpad or a pen.
 type Theme struct {
 }
 
@@ -281,6 +282,8 @@ type ThemeReply struct {
 	LongPressTimeout   int
 	MinimumFling       float64
 	MaximumFling       float64
+	Touchscreen        bool
+	Mouse              bool
 }
 
 func (m *ThemeReply) Decode(r *Reader) {
@@ -295,6 +298,8 @@ func (m *ThemeReply) Decode(r *Reader) {
 	m.LongPressTimeout = r.Int()
 	m.MinimumFling = r.Float()
 	m.MaximumFling = r.Float()
+	m.Touchscreen = r.Bool()
+	m.Mouse = r.Bool()
 }
 
 // SetAppearance is the appearance the app asks for: "light", "dark" or "system".
@@ -956,6 +961,7 @@ type OpenFiles struct {
 	Multiple    bool
 	Directories bool
 	Extensions  []string
+	MIMETypes   []string
 }
 
 func (m *OpenFiles) Encode(w *Writer) {
@@ -964,6 +970,7 @@ func (m *OpenFiles) Encode(w *Writer) {
 	w.Bool(m.Multiple)
 	w.Bool(m.Directories)
 	w.Strings(m.Extensions)
+	w.Strings(m.MIMETypes)
 }
 
 // Wait reports whether the caller waits for the host to run it.
@@ -1593,28 +1600,33 @@ func (m *SetCursor) Encode(w *Writer) {
 // Wait reports whether the caller waits for the host to run it.
 func (*SetCursor) Wait() bool { return false }
 
-// AccessibilityChanged is the tree of accessible elements changed; Focus names the one with the focus.
+// AccessibilityChanged is the tree of accessible elements changed; Focus names the one with the focus, and Layout is whether elements came, went or moved, or the focus did, rather than only what they say.
 type AccessibilityChanged struct {
-	ID    int
-	Focus int
+	ID     int
+	Focus  int
+	Layout bool
 }
 
 func (m *AccessibilityChanged) Encode(w *Writer) {
 	w.Uvarint(CallAccessibilityChanged)
 	w.Int(m.ID)
 	w.Int(m.Focus)
+	w.Bool(m.Layout)
 }
 
 // Wait reports whether the caller waits for the host to run it.
 func (*AccessibilityChanged) Wait() bool { return false }
 
+// Announce is a text for the screen reader to read out: after what it is reading, or at once with Interrupt, as an alert's.
 type Announce struct {
-	Text string
+	Text      string
+	Interrupt bool
 }
 
 func (m *Announce) Encode(w *Writer) {
 	w.Uvarint(CallAnnounce)
 	w.String(m.Text)
+	w.Bool(m.Interrupt)
 }
 
 // Wait reports whether the caller waits for the host to run it.
@@ -2228,6 +2240,27 @@ func (m *ClearSiteData) Encode(w *Writer) {
 
 // Wait reports whether the caller waits for the host to run it.
 func (*ClearSiteData) Wait() bool { return false }
+
+// ClipboardHolds is what the clipboard holds, without reading it: a read has iOS ask the user, and Android tell them.
+type ClipboardHolds struct {
+}
+
+func (m *ClipboardHolds) Encode(w *Writer) {
+	w.Uvarint(CallClipboardHolds)
+}
+
+// Wait reports whether the caller waits for the host to run it.
+func (*ClipboardHolds) Wait() bool { return true }
+
+type ClipboardHoldsReply struct {
+	Text  bool
+	Image bool
+}
+
+func (m *ClipboardHoldsReply) Decode(r *Reader) {
+	m.Text = r.Bool()
+	m.Image = r.Bool()
+}
 
 // ReadyEvent is the app finished launching.
 type ReadyEvent struct {
@@ -3167,7 +3200,7 @@ func (m *AccessibilityTreeReply) Encode(w *Writer) {
 	w.Bytes(m.Nodes)
 }
 
-// AccessibilityActionEvent is an assistive technology's action on an element: "press", "increment", "decrement", "focus", "scrollForward", ….
+// AccessibilityActionEvent is an assistive technology's action on an element: "press", "increment", "decrement", "focus", "scrollIntoView", "scrollDown", ….
 type AccessibilityActionEvent struct {
 	ID     int
 	Node   int

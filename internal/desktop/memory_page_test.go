@@ -181,7 +181,7 @@ func TestMemoryPageProtectsDraftAndStaleConfirmation(t *testing.T) {
 	a.apply(desktopSnapshot(t, core))
 	tt.Frame()
 	click("Confirm delete")
-	if len(desktopSnapshot(t, core).Memory.Entries) != 2 || !tt.HasText("The memories have changed. Close this dialog and review the latest entries.") {
+	if len(desktopSnapshot(t, core).Memory.Entries) != 2 || !tt.HasText("memories changed — close this dialog and review the latest entries") {
 		t.Fatal("a stale confirmation could delete memories added after the dialog opened")
 	}
 	click("Cancel")

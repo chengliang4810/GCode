@@ -14,8 +14,20 @@ import (
 //go:embed all:data
 var files embed.FS
 
-//go:embed fonts/*
-var desktopFonts embed.FS
+// MyGo retains these files for the lifetime of the process. Embedding each
+// face directly avoids a second, heap-resident copy from embed.FS.ReadFile.
+//
+//go:embed fonts/IoskeleyMono-Bold.ttf
+var ioskeleyBold []byte
+
+//go:embed fonts/IoskeleyMono-Regular.ttf
+var ioskeleyRegular []byte
+
+//go:embed fonts/JetBrainsMonoNerdFontMono-Bold.ttf
+var jetBrainsBold []byte
+
+//go:embed fonts/JetBrainsMonoNerdFontMono-Regular.ttf
+var jetBrainsRegular []byte
 
 //go:embed branding/app-icon.png
 var appIcon []byte
@@ -38,8 +50,6 @@ var glyphs embed.FS
 //go:embed brands/*.svg
 var brands embed.FS
 
-var fontOnce sync.Once
-var fontError error
 var iconCache sync.Map
 var glyphCache sync.Map
 
@@ -52,43 +62,37 @@ func Read(name string) ([]byte, error) {
 }
 
 // RegisterFonts installs the bundled faces once. Call before opening the first window.
-func RegisterFonts() error {
-	fontOnce.Do(func() {
-		entries, err := fs.Glob(files, "data/fonts/*.ttf")
+func RegisterFonts() error { return registerFonts() }
+
+var registerFonts = sync.OnceValue(func() error {
+	entries, err := fs.Glob(files, "data/fonts/*.ttf")
+	if err != nil {
+		return err
+	}
+	for _, name := range entries {
+		data, err := files.ReadFile(name)
 		if err != nil {
-			fontError = err
-			return
+			return err
 		}
-		extra, err := fs.Glob(desktopFonts, "fonts/*.ttf")
-		if err != nil {
-			fontError = err
-			return
+		if err := ui.RegisterFont(data, ""); err != nil {
+			return fmt.Errorf("register %s: %w", name, err)
 		}
-		for _, name := range append(entries, extra...) {
-			source := files
-			if strings.HasPrefix(name, "fonts/") {
-				source = desktopFonts
-			}
-			data, err := source.ReadFile(name)
-			if err != nil {
-				fontError = err
-				return
-			}
-			family := ""
-			switch {
-			case strings.HasPrefix(name, "fonts/JetBrainsMonoNerdFontMono-"):
-				family = "JetBrains Mono"
-			case strings.HasPrefix(name, "fonts/IoskeleyMono-"):
-				family = "Ioskeley Mono"
-			}
-			if err := ui.RegisterFont(data, family); err != nil {
-				fontError = fmt.Errorf("register %s: %w", name, err)
-				return
-			}
+	}
+	for _, face := range []struct {
+		family string
+		data   []byte
+	}{
+		{"Ioskeley Mono", ioskeleyBold},
+		{"Ioskeley Mono", ioskeleyRegular},
+		{"JetBrains Mono", jetBrainsBold},
+		{"JetBrains Mono", jetBrainsRegular},
+	} {
+		if err := ui.RegisterFont(face.data, face.family); err != nil {
+			return fmt.Errorf("register %s: %w", face.family, err)
 		}
-	})
-	return fontError
-}
+	}
+	return nil
+})
 
 // Glyph returns a control glyph drawn for GCode by its filename stem. These
 // are not part of the frozen upstream artwork and are not subject to the

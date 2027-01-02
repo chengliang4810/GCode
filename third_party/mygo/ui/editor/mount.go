@@ -94,7 +94,8 @@ func (ed *editor) mount(c *ui.Context, st *State, buf *Buffer, opts func() optio
 		}
 		root.AccessChildren(ed.accessLinesFn)
 	}
-	root.OnKey(ed.onKey).OnPointer(ed.onPointer).OnScroll(func(ev ui.ScrollEvent) bool { return ed.onScroll(ev.Distance()) }).
+	root.OnKey(ed.onKey).OnPointer(ed.onPointer).DragWhere(ed.fingerDrags).
+		OnScroll(func(ev ui.ScrollEvent) bool { return ed.onScroll(ev.Distance()) }).
 		OnHover(ed.onHover).OnFocus(ed.onFocus).ContextMenu(ed.menu).Draw(ed.paintBackground)
 	ed.root = root
 	root.Children(func() {
@@ -129,6 +130,9 @@ func (ed *editor) setBuffer(buf *Buffer) {
 		ed.unwatch = nil
 	}
 	if ed.view.buf != nil {
+		if ed.markedActive {
+			ed.UnmarkText()
+		}
 		ed.resetForBuffer()
 	}
 	ed.view.setBuffer(buf)
@@ -343,6 +347,7 @@ func (ed *editor) Place(w, h float32) {
 		// A diff's side: the diff lays itself out around it.
 		ed.beforePlace(w, h)
 	}
+	wrapsBefore := v.heights.wraps.version
 	more := !v.measureWraps(ed.anchorLine, 4*time.Millisecond)
 	if ed.goTo.open {
 		ed.previewGoTo()
@@ -383,6 +388,14 @@ func (ed *editor) Place(w, h float32) {
 		if !v.heights.isHidden(line) {
 			v.line(line)
 		}
+	}
+	if ds, ok := ed.o.decor.(*diffSide); ok && v.heights.wraps.version != wrapsBefore &&
+		ds.d.Layout != DiffUnified && ds.d.Wrap &&
+		(ds.d.eds[0].view.wrapWidth != ds.d.eds[1].view.wrapWidth || ds.d.model.ignoreWhitespace) {
+		// Measuring wraps after beforePlace changed row counts that the
+		// diff's alignment spacers depend on: run another frame so prepare
+		// aligns them even when measureWraps finished the last batch.
+		more = true
 	}
 	ed.paintedW = v.measured.widest()
 	if ed.unclampedX > 0 {
@@ -1131,6 +1144,15 @@ func (ed *editor) onPointer(ev ui.PointerEvent) {
 	}
 	ed.input(in)
 	ed.afterInput()
+}
+
+// Viewer returns the diff viewer the editor is a side of, whose context
+// menu, if the app gave it one, replaces the editor's (ui.TextInputClient).
+func (ed *editor) Viewer() ui.Element {
+	if ds, ok := ed.o.decor.(*diffSide); ok {
+		return ds.d.root
+	}
+	return ui.Element{}
 }
 
 // PointerCursor hears the pointer move over the editor unpressed, and

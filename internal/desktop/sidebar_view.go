@@ -82,7 +82,6 @@ func (a *App) sidebarView() {
 							}
 						})
 					}
-					i := native.Index()
 					if row.Inset {
 						// Indent the nested row by shrinking its box, not by
 						// shifting it: a margin moves a full-width row past the
@@ -105,25 +104,20 @@ func (a *App) sidebarView() {
 							return a.sidebarUI.conversationsClosed
 						}, func(bool) { a.sidebarSection(row) })
 					} else if row.Header != "" {
-						ui.DynamicOn(func() struct {
-							closed, editing bool
-							failure         string
-						} {
+						type headerState struct {
+							first, closed, editing bool
+							failure                string
+						}
+						ui.DynamicOn(func() headerState {
 							a.sidebarUI.updates().Get()
 							editing := row.SessionGroup && a.sidebarUI.renameID == "group:"+row.GroupID
 							failure := ""
 							if editing {
 								failure = a.sidebarUI.renameError
 							}
-							return struct {
-								closed, editing bool
-								failure         string
-							}{a.expanded[row.Key], editing, failure}
-						}, func(_ struct {
-							closed, editing bool
-							failure         string
-						}) {
-							a.sidebarHeader(row, i)
+							return headerState{native.Index() == 0, a.expanded[row.Key], editing, failure}
+						}, func(state headerState) {
+							a.sidebarHeader(row, state.first)
 						})
 					} else {
 						a.sidebarConversationContent(row)

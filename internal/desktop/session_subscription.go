@@ -107,9 +107,9 @@ func (a *App) releaseUnrequestedSessionProjections(scope []string) {
 			delete(a.messageProjections, id)
 		}
 	}
-	for id := range a.streamText {
+	for id := range a.transcriptStreams {
 		if !requested[id] {
-			delete(a.streamText, id)
+			delete(a.transcriptStreams, id)
 		}
 	}
 	for id := range a.loadingSince {

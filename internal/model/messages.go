@@ -3,6 +3,7 @@ package model
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"math"
@@ -36,7 +37,8 @@ func (messagesAdapter) encode(r Request, target adapterTarget) (map[string]any, 
 	if effort == "minimal" {
 		return nil, errors.New("anthropic messages does not support minimal effort")
 	}
-	messages := []any{}
+	messages := make([]any, 0, len(r.History))
+	var replay jsontext.Decoder
 	summary := r.ContextChange == "summary"
 	trailing := 0
 	for i, m := range r.History {
@@ -61,12 +63,9 @@ func (messagesAdapter) encode(r Request, target adapterTarget) (map[string]any, 
 				"type": "tool_result", "tool_use_id": m.CallID, "content": result, "is_error": m.IsError,
 			})
 		} else if raw := replayData(m, target.scope); len(raw) > 0 && role == "assistant" {
-			var blocks []json.RawMessage
-			if err := json.Unmarshal(raw, &blocks); err != nil {
-				return nil, errors.New("invalid model continuation")
-			}
-			for _, block := range blocks {
-				content = append(content, block)
+			content, err = appendReplay(content, raw, &replay)
+			if err != nil {
+				return nil, err
 			}
 		} else {
 			if m.Text != "" {
@@ -211,8 +210,21 @@ type messageBlock struct {
 
 type messagesDecoder struct {
 	streamState
+	event  messagesEvent
 	blocks map[int]*messageBlock
 	input  messageInput
+}
+
+// A single block can share the accumulated stream text. Once another block
+// contributes, keep its replay text separate even when the indices interleave.
+func appendBlockText(b *strings.Builder, current, piece, stream string) string {
+	if len(current)+len(piece) == len(stream) {
+		return stream
+	}
+	if b.Len() == 0 {
+		b.WriteString(current)
+	}
+	return appendFragment(b, piece)
 }
 
 // messageUsageCounters is the usage object of both message_start and
@@ -270,26 +282,29 @@ func (in *messageInput) record(s *streamState) {
 	s.recordUsage(nil, nil, cached)
 }
 
-func (d *messagesDecoder) consume(payload string) (Delta, error) {
-	var event struct {
-		Type         string          `json:"type"`
-		Error        json.RawMessage `json:"error"`
-		Index        int             `json:"index"`
-		ContentBlock messageBlock    `json:"content_block"`
-		Delta        struct {
-			Type      string `json:"type"`
-			Text      string `json:"text"`
-			Thinking  string `json:"thinking"`
-			Signature string `json:"signature"`
-			Partial   string `json:"partial_json"`
-			Stop      string `json:"stop_reason"`
-		} `json:"delta"`
-		Message struct {
-			Usage messageUsageCounters `json:"usage"`
-		} `json:"message"`
+type messagesEvent struct {
+	Type         string          `json:"type"`
+	Error        json.RawMessage `json:"error"`
+	Index        int             `json:"index"`
+	ContentBlock messageBlock    `json:"content_block"`
+	Delta        struct {
+		Type      string `json:"type"`
+		Text      string `json:"text"`
+		Thinking  string `json:"thinking"`
+		Signature string `json:"signature"`
+		Partial   string `json:"partial_json"`
+		Stop      string `json:"stop_reason"`
+	} `json:"delta"`
+	Message struct {
 		Usage messageUsageCounters `json:"usage"`
-	}
-	if err := json.Unmarshal([]byte(payload), &event); err != nil {
+	} `json:"message"`
+	Usage messageUsageCounters `json:"usage"`
+}
+
+func (d *messagesDecoder) consume(payload string) (Delta, error) {
+	d.event = messagesEvent{}
+	event := &d.event
+	if err := json.Unmarshal([]byte(payload), event); err != nil {
 		return Delta{}, errors.New("invalid model streaming event")
 	}
 	if len(event.Error) > 0 && string(event.Error) != "null" {
@@ -312,11 +327,10 @@ func (d *messagesDecoder) consume(payload string) (Delta, error) {
 		if d.blocks[event.Index] != nil {
 			return Delta{}, fmt.Errorf("model reused content block index %d", event.Index)
 		}
-		block.text.WriteString(block.Text)
-		block.thinking.WriteString(block.Thinking)
 		block.signature.WriteString(block.Signature)
 		d.blocks[event.Index] = &block
 		delta.Text, delta.Reasoning = block.Text, block.Thinking
+		d.add(delta)
 		if block.Type == "redacted_thinking" {
 			d.hiddenReasoning = true
 		}
@@ -337,6 +351,7 @@ func (d *messagesDecoder) consume(payload string) (Delta, error) {
 		}
 		delta.Text, delta.Reasoning = change.Text, change.Thinking
 		delta.Output = change.Partial != ""
+		d.add(delta)
 		block := d.blocks[event.Index]
 		if block == nil {
 			// Some compatible endpoints omit an empty text block start.
@@ -347,16 +362,13 @@ func (d *messagesDecoder) consume(payload string) (Delta, error) {
 			d.blocks[event.Index] = block
 		}
 		if change.Text != "" {
-			block.text.WriteString(change.Text)
-			block.Text = block.text.String()
+			block.Text = appendBlockText(&block.text, block.Text, change.Text, d.result.Message.Text)
 		}
 		if change.Thinking != "" {
-			block.thinking.WriteString(change.Thinking)
-			block.Thinking = block.thinking.String()
+			block.Thinking = appendBlockText(&block.thinking, block.Thinking, change.Thinking, d.result.Message.Reasoning)
 		}
 		if change.Signature != "" {
-			block.signature.WriteString(change.Signature)
-			block.Signature = block.signature.String()
+			block.Signature = appendFragment(&block.signature, change.Signature)
 		}
 		if call := d.calls[event.Index]; call != nil {
 			call.append("", change.Partial)
@@ -382,7 +394,6 @@ func (d *messagesDecoder) consume(payload string) (Delta, error) {
 	case "message_stop":
 		d.complete = true
 	}
-	d.add(delta)
 	return delta, nil
 }
 

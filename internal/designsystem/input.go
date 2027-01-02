@@ -27,14 +27,25 @@ func TextInput(value *string) *ui.TextInputElement {
 func TextInputSignal(value *ui.Signal[string]) *ui.TextInputElement {
 	tokens := design.Controls()
 	input := ui.TextInput(value)
-	input.Style(
+	input.Style(singleLineStyle(tokens), style.Padding(tokens.InputPaddingY, tokens.InputPaddingX))
+	return input
+}
+
+// SearchField keeps the native search role, clear button and Escape handling.
+func SearchField(query *ui.Signal[string]) *ui.TextInputElement {
+	input := ui.SearchField(query)
+	input.Style(singleLineStyle(design.Controls()))
+	return input
+}
+
+func singleLineStyle(tokens design.ControlTokens) style.Attr {
+	return style.Of(
 		style.Height(func() float32 {
 			return max(tokens.InputHeight, design.TextSize(tokens.FontSize)*1.5+tokens.InputPaddingY*2)
 		}),
 		style.FontSize(func() float32 { return design.TextSize(tokens.FontSize) }),
-		fieldStyle(tokens), style.Padding(tokens.InputPaddingY, tokens.InputPaddingX),
+		fieldStyle(tokens),
 	)
-	return input
 }
 
 // TextArea creates a shared multiline input. Its height belongs to page layout.

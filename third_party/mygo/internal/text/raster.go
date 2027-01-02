@@ -125,6 +125,16 @@ type atlasEntry struct {
 	used uint64 // the last frame that drew it
 }
 
+func (s *System) newEntry(g GlyphImage) *atlasEntry {
+	if len(s.entrySlab) == 0 {
+		s.entrySlab = make([]atlasEntry, 64)
+	}
+	e := &s.entrySlab[0]
+	s.entrySlab = s.entrySlab[1:]
+	*e = atlasEntry{g, s.frame}
+	return e
+}
+
 // BeginFrame starts painting a frame: the masks drawn for the previous
 // frame alone are forgotten.
 func (s *System) BeginFrame() {
@@ -202,6 +212,9 @@ func (s *System) MakeRoom() {
 const (
 	keptGlyphFrames = 360
 	keptAtlasBytes  = 4 << 20
+	// KeptGlyphFrames is keptGlyphFrames for callers that schedule a retry
+	// once old frames' glyphs have aged out of an oversized atlas.
+	KeptGlyphFrames = keptGlyphFrames
 )
 
 func (s *System) makeRoom(color bool, want int, size image.Point, grow bool) {
@@ -294,6 +307,21 @@ func entrySizes(keep []*atlasEntry) []image.Point {
 		sizes[i] = image.Pt(int(keep[k].W), int(keep[k].H))
 	}
 	return sizes
+}
+
+// Frames returns how many frames EndFrame has ended.
+func (s *System) Frames() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.frame
+}
+
+// AtlasOversized reports whether either shared glyph atlas is larger than
+// the budget TrimAtlases shrinks toward.
+func (s *System) AtlasOversized() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.MaskAtlas.Pix) > keptAtlasBytes || len(s.ColorAtlas.Pix) > keptAtlasBytes
 }
 
 // TrimAtlases gives back unused room between frames when a window goes
@@ -468,8 +496,8 @@ func (s *System) glyphMiss(fe *glyphFastEntry, key glyphKey, scale float32, q, n
 		default:
 			g = s.rasterize(key, scale, float32(q)/float32(n), hint)
 		}
-		e = &atlasEntry{g, s.frame}
 		if s.failed == failed { // not left out of a full atlas
+			e = s.newEntry(g)
 			s.glyphs[key] = e
 		} else {
 			if s.outGlyphs == nil {
@@ -900,7 +928,7 @@ func (s *System) mask(key uint64, draw func() (w, h int, pix []byte), ask bool) 
 	g := GlyphImage{OK: true, X: uint16(x), Y: uint16(y), W: uint16(w), H: uint16(h)}
 	if lasting {
 		delete(s.recent, key)
-		s.masks[key] = &atlasEntry{g, s.frame}
+		s.masks[key] = s.newEntry(g)
 	} else {
 		s.transient[key] = g
 		s.transientSizes = append(s.transientSizes, image.Pt(w, h))

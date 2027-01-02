@@ -724,7 +724,7 @@ t.List.Children(func() {
 |---|---|
 | `ui.Switch(c, &on)` | `ui.Switch(on, "Sync")`: a label, as `Checkbox` has |
 | `ui.Breadcrumbs(c, path, &chosen)` + `.Changed()` | `ui.Breadcrumbs(path, func(i int) { … })` |
-| `ui.FindBar(c, &open, &query, matches, &current)` | `ui.FindBar(open, query, func() int { … }, current)`, returning nothing |
+| `ui.FindBar(c, &open, &query, matches, &current)` | `ui.FindBar(open, query, func() int { … }, current)`, returning `*ui.FindBarElement` (with `Focus`) |
 | `ui.Image(c, src)` with `src ui.ImageSource` | `ui.Image(func() ui.ImageSource { return src })`: `Image` takes a `*ui.Bitmap`, `*ui.SVG` or texture, or a function, signal or memo of an `ImageSource`, not an interface value |
 | `ui.Video(c, player)` | `ui.Video(player)`, an `*ui.ImageElement` |
 | `el.Draggable(&offset, opts)`, `Axis: ui.Horizontal` | `el.Draggable(offset, opts)` with a `*ui.Signal[ui.Point]`, `Axis: s.Horizontal`; `Shown` follows where it shows as it glides, `OnSettle` tells it came to rest |
@@ -1046,6 +1046,13 @@ ignoring a link. Return `false` to let the view handle it as it does
 without `OnLink`. The view opens http, https and mailto links in the
 browser, scrolls to `#anchor` links and ignores other links. Handle paths
 in `OnLink` since they no longer go through the surrounding `ui.Router`.
+
+`Options.LoadImage` and `FileImages` changed from
+`func(url string) (ui.ImageSource, error)` to
+`func(ctx context.Context, url string) (ui.ImageSource, error)`. The
+context is canceled when no mounted view still waits for the URL or
+`SetImage` replaces it, concurrent loads are bounded, and loaded images
+stay in a bounded cache (`ClearImages` empties it).
 
 `Resolve`, `LinkColor` and `CodeLink` are asked when a paragraph shows
 or changes, not on every frame. `Theme.CodeColors` is a

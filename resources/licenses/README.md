@@ -15,7 +15,9 @@ identified explicitly below. `manifest.json` records the delivered bytes.
 | Models.dev catalog | JSON snapshot retrieved 2026-10-30 | `models-dev/LICENSE.txt` — original MIT, copyright 2025 models.dev |
 | Zeron source and artwork | v0.2.128 / `ab189159f10cf8e63c0502be75a59bbc487e0eaf` | `zeron/LICENSE.txt` — original MIT text, copyright 2026 Wing |
 | Pi coding agent system prompt | `ab8c4924274829eadad7d0187ba53a4b66b47bac` | `pi/LICENSE.txt` (MIT) |
-| MyGo | v1.0.0-beta.16 + `rcode-native-ui.64` | `mygo/LICENSE.txt` — original MIT; patch source is fixed by `third_party/mygo.lock.json` in the source distribution |
+| MyGo | v1.0.0-beta.20 + `rcode-native-ui.65` | `mygo/LICENSE.txt` — original MIT. The source distribution pins patches in `third_party/mygo.lock.json` |
+| loading-dev | MyGo's `plugins/loading` | `mygo/loading-NOTICE.md` — original MIT notice for Jakub Krehel's indicators |
+| Ebitengine Kage | `hajimehoshi/ebiten` at `16f18b0`, adapted by MyGo in `internal/shader` and `internal/shaderir` | `go/purego-Apache-2.0.txt` matches MyGo's `internal/shader/LICENSE` byte for byte |
 | Geist / Geist Mono | v1.7.2 | `fonts/Geist-OFL.txt`, `fonts/Geist-NOTICE.md` — original OFL 1.1 and reference font notice |
 | Solar Icons | imported reference Linear SVG set | `icons/Solar-ATTRIBUTION.md`, `icons/CC-BY-4.0.txt` |
 | Symbols file icons | `296ef1b62287fb2315cb5651e552e09e8c8e1de8` | `icons/Symbols-LICENSE.txt` — original MIT, Miguel Solorio |
@@ -40,7 +42,7 @@ identified explicitly below. `manifest.json` records the delivered bytes.
 | dlclark/regexp2 | v1.12.0 | `go/regexp2-MIT.txt`, `go/regexp2-ATTRIB.txt` — original Doug Clark MIT license plus verbatim Microsoft MIT, Go BSD and Mono test-data attribution |
 | santhosh-tekuri/jsonschema/v6 | v6.0.3 | `go/jsonschema-Apache-2.0.txt` — original upstream license |
 | go-text/typesetting-utils | `v0.0.0-20260419141703-4ffe8874dabc` | `go/go-text-typesetting-utils-test-only-LICENSE.txt`; test dependency, not application fixture-font redistribution |
-| Ghostty-VT | `befcdfd2c3a1cb24d9ec886e93c95b2b5daa7028` | `native/Ghostty-MIT.txt`, `native/PROVENANCE.md`, native manifest and component licenses |
+| Ghostty-VT | `befcdfd2c3a1cb24d9ec886e93c95b2b5daa7028` with MyGo patch set `242cf5b5` | `native/Ghostty-MIT.txt`, `native/PROVENANCE.md`, native manifest and component licenses |
 | Fira Math | 0.3.4 | `fonts/OFL-FiraMath.txt` |
 | STIX Two Math | 2.13 | `fonts/OFL-STIXTwoMath.txt` |
 | Libertinus Math | 7.051 | `fonts/OFL-LibertinusMath.txt` |
@@ -63,7 +65,7 @@ former vector generation tools.
 ## Primary sources
 
 - Zeron: `https://github.com/zeronsh/zeron`.
-- MyGo: `https://github.com/egoist/mygo/tree/v1.0.0-beta.16`.
+- [MyGo v1.0.0-beta.20](https://github.com/egoist/mygo/tree/v1.0.0-beta.20).
 - Geist: `https://github.com/vercel/geist-font/tree/v1.7.2`.
 - Symbols: `https://github.com/miguelsolorio/vscode-symbols/tree/296ef1b62287fb2315cb5651e552e09e8c8e1de8`.
 - CC BY 4.0 legal code: `https://creativecommons.org/licenses/by/4.0/legalcode.txt`.

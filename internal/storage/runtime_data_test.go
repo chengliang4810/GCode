@@ -37,6 +37,7 @@ func runtimeTestFile(t *testing.T, root, name, content string, modified time.Tim
 func TestPrepareRuntimeRequiresRegisteredRootIdentity(t *testing.T) {
 	store := runtimeTestStore(t)
 	root := store.Directory()
+	directories := []string{"logs", "cache/gcode", "tmp/gcode", "browser", "downloads", "workspaces", "uploads", "sessions"}
 	marker := filepath.Join(root, rootMarkerFile)
 	if err := os.Rename(marker, marker+".offline"); err != nil {
 		t.Fatal(err)
@@ -44,8 +45,10 @@ func TestPrepareRuntimeRequiresRegisteredRootIdentity(t *testing.T) {
 	if err := PrepareRuntime(store); err == nil {
 		t.Fatal("runtime directories created without registered root identity")
 	}
-	if _, err := os.Stat(filepath.Join(root, "logs")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("failed preparation created runtime state: %v", err)
+	for _, name := range directories {
+		if _, err := os.Lstat(filepath.Join(root, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("failed preparation created %s: %v", name, err)
+		}
 	}
 	if err := os.Rename(marker+".offline", marker); err != nil {
 		t.Fatal(err)
@@ -53,9 +56,56 @@ func TestPrepareRuntimeRequiresRegisteredRootIdentity(t *testing.T) {
 	if err := PrepareRuntime(store); err != nil {
 		t.Fatal(err)
 	}
-	for _, directory := range []string{"logs", "cache/gcode", "tmp/gcode", "browser", "downloads"} {
-		if info, err := os.Stat(filepath.Join(root, filepath.FromSlash(directory))); err != nil || !info.IsDir() {
+	for _, directory := range directories {
+		if info, err := os.Lstat(filepath.Join(root, directory)); err != nil || !info.IsDir() {
 			t.Fatalf("runtime directory %s missing: %v", directory, err)
+		}
+	}
+	saved := runtimeTestFile(t, root, "sessions/keep", "saved", time.Now())
+	if err := PrepareRuntime(store); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(saved); err != nil || string(data) != "saved" {
+		t.Fatalf("repeated preparation changed saved data: %q, %v", data, err)
+	}
+}
+
+func TestPrepareRuntimeRejectsOccupiedDataDirectories(t *testing.T) {
+	for _, name := range []string{"workspaces", "uploads", "sessions"} {
+		t.Run(name+"/file", func(t *testing.T) {
+			store := runtimeTestStore(t)
+			file := runtimeTestFile(t, store.Directory(), name, "keep", time.Now())
+			if err := PrepareRuntime(store); err == nil {
+				t.Fatal("accepted a regular file as a data directory")
+			}
+			if data, err := os.ReadFile(file); err != nil || string(data) != "keep" {
+				t.Fatalf("existing file changed: %q, %v", data, err)
+			}
+		})
+		t.Run(name+"/symlink", func(t *testing.T) {
+			store := runtimeTestStore(t)
+			link := filepath.Join(store.Directory(), name)
+			if err := os.Symlink(t.TempDir(), link); err != nil {
+				t.Skipf("symlink privilege unavailable: %v", err)
+			}
+			if err := PrepareRuntime(store); err == nil {
+				t.Fatal("accepted a symlink as a data directory")
+			}
+			if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+				t.Fatalf("existing symlink changed: %v", err)
+			}
+		})
+	}
+}
+
+func TestPruneRuntimeDoesNotCreateDataDirectories(t *testing.T) {
+	store := runtimeTestStore(t)
+	if err := PruneRuntime(store); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"workspaces", "uploads", "sessions"} {
+		if _, err := os.Lstat(filepath.Join(store.Directory(), name)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("pruning created %s: %v", name, err)
 		}
 	}
 }

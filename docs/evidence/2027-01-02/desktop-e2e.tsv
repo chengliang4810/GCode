@@ -1,0 +1,100 @@
+test	headless	windows_native	windows_native_rerun	windows_tray	headless_rerun	isolated_chrome	overall
+TestDesktopAgentBrowser	SKIP	PASS					PASS
+TestDesktopApplicationIcon	SKIP	PASS					PASS
+TestDesktopBrowserAndroid	SKIP						SKIP
+TestDesktopBrowserEngines	PASS					PASS	PASS
+TestDesktopBrowserLive	SKIP	PASS					PASS
+TestDesktopBrowserPersonal	SKIP	PASS					PASS
+TestDesktopBrowserTranslation	SKIP	PASS					PASS
+TestDesktopHTMLRender	PASS						PASS
+TestDesktopIsolatedBrowser	SKIP					PASS	PASS
+TestDesktopLocalAgentConcurrencySettings	PASS						PASS
+TestDesktopLocalApplicationUsage	PASS						PASS
+TestDesktopLocalAutomations	PASS	PASS	PASS		PASS		PASS
+TestDesktopLocalBackgroundNotifications	PASS		PASS		PASS		PASS
+TestDesktopLocalCollapsedProjectActivity	PASS						PASS
+TestDesktopLocalCollapsedUserTableScrollbar	PASS						PASS
+TestDesktopLocalComposerConversationWidth	PASS						PASS
+TestDesktopLocalComposerHistory	PASS						PASS
+TestDesktopLocalConcurrencyInputSavesWhenChangingPages	PASS						PASS
+TestDesktopLocalConversationMetricsPanels	PASS						PASS
+TestDesktopLocalConversationMetricsVisibility	PASS						PASS
+TestDesktopLocalCustomSubagentSettings	PASS						PASS
+TestDesktopLocalDelayedTitleMetrics	PASS						PASS
+TestDesktopLocalDeviceMenu	PASS						PASS
+TestDesktopLocalFileSubagentModelOverride	PASS						PASS
+TestDesktopLocalGeneratedFileLink	PASS						PASS
+TestDesktopLocalGlobalInstructionsPersistence	PASS						PASS
+TestDesktopLocalGlobalSkillSettings	PASS						PASS
+TestDesktopLocalGoalTodoStack	PASS						PASS
+TestDesktopLocalHistoryTextDoesNotReplay	PASS						PASS
+TestDesktopLocalHookCredentials	PASS						PASS
+TestDesktopLocalHookRecords	PASS		PASS		PASS		PASS
+TestDesktopLocalLiveModelChanges	PASS						PASS
+TestDesktopLocalLongSessionSwitch	PASS	PASS					PASS
+TestDesktopLocalMarkdownTables	PASS						PASS
+TestDesktopLocalMathRendering	PASS						PASS
+TestDesktopLocalMenuBarPanel	SKIP			PASS			PASS
+TestDesktopLocalMessageRail	PASS						PASS
+TestDesktopLocalMessageSendFeedback	PASS						PASS
+TestDesktopLocalModelFetchImport	PASS						PASS
+TestDesktopLocalModelIconActions	PASS						PASS
+TestDesktopLocalModelPickerLayout	PASS						PASS
+TestDesktopLocalModelProviderMenuWidth	PASS						PASS
+TestDesktopLocalModelRequests	PASS						PASS
+TestDesktopLocalModelRetry	PASS						PASS
+TestDesktopLocalModelSettingsRevealsLongProviderNames	PASS						PASS
+TestDesktopLocalNamingAndWorktree	PASS						PASS
+TestDesktopLocalPanelDragToClose	PASS						PASS
+TestDesktopLocalPanelToggleHeight	PASS						PASS
+TestDesktopLocalPerformanceDiagnostics	PASS						PASS
+TestDesktopLocalProjectConversationReorder	PASS						PASS
+TestDesktopLocalProjectCreationWithIgnoredArtifacts	PASS						PASS
+TestDesktopLocalProjectNewConversation	PASS						PASS
+TestDesktopLocalProjectSelectionMenu	PASS						PASS
+TestDesktopLocalProjectSelectionMenuEmptyProfile	PASS						PASS
+TestDesktopLocalProjectWork	PASS	PASS					PASS
+TestDesktopLocalPromptReferenceAlignment	PASS						PASS
+TestDesktopLocalPromptReferences	PASS						PASS
+TestDesktopLocalProviderInputsSaveOnBlur	PASS						PASS
+TestDesktopLocalProviderLogo	PASS						PASS
+TestDesktopLocalQuestionComposer	PASS						PASS
+TestDesktopLocalQueueAndSteering	PASS		PASS				PASS
+TestDesktopLocalRepositoryRefsRefresh	PASS						PASS
+TestDesktopLocalResourceEditorModals	PASS						PASS
+TestDesktopLocalSameNameProviderSwitch	PASS						PASS
+TestDesktopLocalSemanticToolLabels	PASS						PASS
+TestDesktopLocalSessionDeleteConfirmation	PASS		PASS		PASS		PASS
+TestDesktopLocalSettings	PASS						PASS
+TestDesktopLocalSettingsPersistence	PASS	PASS					PASS
+TestDesktopLocalSideChat	PASS						PASS
+TestDesktopLocalSidebarAlignment	PASS						PASS
+TestDesktopLocalSidebarEmpty	PASS						PASS
+TestDesktopLocalSidebarFooter	PASS	PASS					PASS
+TestDesktopLocalSidebarLayout	PASS						PASS
+TestDesktopLocalSmartModelConfiguration	PASS						PASS
+TestDesktopLocalSplitConversationReference	PASS	PASS	PASS				PASS
+TestDesktopLocalStorageSwitchAndContinuation	PASS						PASS
+TestDesktopLocalTerminalQuote	SKIP	PASS					PASS
+TestDesktopLocalTerminalSessionSwitch	PASS						PASS
+TestDesktopLocalTranscriptActivity	PASS						PASS
+TestDesktopLocalTranscriptEditLineCounts	PASS						PASS
+TestDesktopLocalTranscriptFiles	PASS	PASS					PASS
+TestDesktopLocalTranscriptFoldMotion	PASS						PASS
+TestDesktopLocalTranscriptLinks	SKIP	PASS					PASS
+TestDesktopLocalTranscriptScrollbarEdge	PASS						PASS
+TestDesktopLocalTypography	PASS						PASS
+TestDesktopLocalUpdatePlan	PASS						PASS
+TestDesktopLocalWorkbenchFileToolbar	PASS	PASS					PASS
+TestDesktopLocalWorkingToolGroup	PASS						PASS
+TestDesktopNativePairedDeviceSwitch	PASS	PASS	PASS				PASS
+TestDesktopPairedDeviceListAtCapacity	PASS						PASS
+TestDesktopPairingCancelDiscardsDeviceNameDraft	PASS						PASS
+TestDesktopPausedQueueRelease	PASS						PASS
+TestDesktopPromptPickerOverGoalTodos	PASS						PASS
+TestDesktopRemotePairingAndConversation	SKIP						SKIP
+TestDesktopScreenSwitch	PASS						PASS
+TestDesktopSettingsTitlebarSidebarMotion	PASS						PASS
+TestDesktopUnconfiguredModelManagement	PASS						PASS
+TestDesktopWindowCaptionControls	SKIP	PASS					PASS
+TestDesktopWorkspaceToggleSemantics	PASS						PASS

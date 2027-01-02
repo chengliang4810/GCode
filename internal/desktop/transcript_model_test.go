@@ -419,7 +419,7 @@ func TestTranscriptTailUpdateMatchesFullProjection(t *testing.T) {
 
 				after := slices.Clone(messages)
 				after[len(after)-1].Blocks = []contracts.Block{{ID: "partial", Kind: "text", Text: "Partial extended"}}
-				cache.updateTail(2, messages, after)
+				cache.updateTail(2, messages, after, messages[len(messages)-1])
 				entries = cache.entriesFor(2, "chat", after, compact)
 				gotRows := cache.conversationFor(entries, compact)
 				if &gotRows[0] != &rows[0] || &cache.rail[0] != firstTick {
@@ -453,7 +453,7 @@ func TestTranscriptTailUpdateInvalidatesWhenRowsChange(t *testing.T) {
 	}
 	after := slices.Clone(messages)
 	after[1].Blocks = []contracts.Block{{ID: "first", Kind: "text", Text: " First visible text"}}
-	cache.updateTail(2, messages, after)
+	cache.updateTail(2, messages, after, messages[1])
 	if cache.revision != 1 {
 		t.Fatal("the first visible content reused old row geometry")
 	}
@@ -463,7 +463,7 @@ func TestTranscriptTailUpdateInvalidatesWhenRowsChange(t *testing.T) {
 	}
 	afterAgain := slices.Clone(after)
 	afterAgain[1].Blocks = []contracts.Block{{ID: "first", Kind: "text", Text: " First visible text continued"}}
-	cache.updateTail(3, after, afterAgain)
+	cache.updateTail(3, after, afterAgain, after[1])
 	if cache.revision != 3 || cache.rail[0].Reply != "First visible text continued" {
 		t.Fatal("optimized append did not refresh the preview")
 	}

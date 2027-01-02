@@ -47,12 +47,13 @@ func group(s string) (body, tail string, ok bool) {
 				continue
 			}
 		}
-		if c == close {
+		switch c {
+		case close:
 			depth--
 			if depth == 0 {
 				return s[1:i], s[i+1:], true
 			}
-		} else if c == open {
+		case open:
 			depth++
 		}
 	}

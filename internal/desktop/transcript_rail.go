@@ -21,35 +21,31 @@ type messageRailTick struct {
 }
 
 func messageRailTicks(entries []contracts.Message, rows []conversationRow) []messageRailTick {
-	userRows := make(map[int]int)
-	for index, row := range rows {
-		if row.User {
-			userRows[row.Message] = index
+	count := 0
+	for i := range entries {
+		if entries[i].Role == "user" {
+			count++
 		}
 	}
-	var ticks []messageRailTick
+	if count == 0 {
+		return nil
+	}
+	ticks := make([]messageRailTick, 0, count)
 	current := -1
-	for index, entry := range entries {
+	row := 0
+	for index := range entries {
+		entry := &entries[index]
 		if entry.Role == "user" {
-			row, found := userRows[index]
+			// Working groups may move, but never across a user message.
+			for row < len(rows) && (!rows[row].User || rows[row].Message < index) {
+				row++
+			}
 			current = -1
-			if !found {
+			if row == len(rows) || rows[row].Message != index {
 				continue
 			}
-			var text, attachments []string
-			for _, block := range entry.Blocks {
-				if block.Kind == "text" && strings.TrimSpace(block.Text) != "" {
-					text = append(text, block.Text)
-				}
-				if block.Attachment != nil && block.Attachment.Name != "" {
-					attachments = append(attachments, block.Attachment.Name)
-				}
-			}
-			if len(text) == 0 {
-				text = attachments
-			}
 			ticks = append(ticks, messageRailTick{
-				ID: entry.ID, Row: row, Prompt: railPreviewText(strings.Join(text, "\n\n"), 160),
+				ID: entry.ID, Row: row, Prompt: railPromptPreview(entry.Blocks),
 			})
 			current = len(ticks) - 1
 		} else if entry.Role == "assistant" && current >= 0 && ticks[current].Reply == "" {
@@ -59,8 +55,26 @@ func messageRailTicks(entries []contracts.Message, rows []conversationRow) []mes
 	return ticks
 }
 
+func railPromptPreview(blocks []contracts.Block) string {
+	var text, attachments []string
+	for i := range blocks {
+		block := &blocks[i]
+		if block.Kind == "text" && strings.TrimSpace(block.Text) != "" {
+			text = append(text, block.Text)
+		}
+		if block.Attachment != nil && block.Attachment.Name != "" {
+			attachments = append(attachments, block.Attachment.Name)
+		}
+	}
+	if len(text) == 0 {
+		text = attachments
+	}
+	return railPreviewText(strings.Join(text, "\n\n"), 160)
+}
+
 func railReplyPreview(blocks []contracts.Block) string {
-	for _, block := range blocks {
+	for i := range blocks {
+		block := &blocks[i]
 		if block.Kind == "text" && strings.TrimSpace(block.Text) != "" {
 			return railPreviewText(block.Text, 200)
 		}

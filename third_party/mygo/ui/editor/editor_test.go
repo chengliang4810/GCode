@@ -263,9 +263,16 @@ func TestCodeEditorNewlineInsideOtherComments(t *testing.T) {
 		{"trailing comment at its end", "go", "x := 1 // call|", "x := 1 // call\n|"},
 		{"block comment", "go", "x := 1 /* call|) */", "x := 1 /* call\n|) */"},
 		{"line marker in a block comment", "go", "/*// call|) */", "/*// call\n|) */"},
+		{"url in a block comment", "go", "/* https://example.com| more */", "/* https://example.com\n| more */"},
+		{"line marker in a multiline block comment", "go", "/*\nhttps://example.com| more\n*/", "/*\nhttps://example.com\n| more\n*/"},
+		{"line marker starting a line in a block comment", "go", "/*\n// note|more\n*/", "/*\n// note\n|more\n*/"},
+		{"line marker at end of a line in a block comment", "go", "/*\n// note|\n*/", "/*\n// note\n|\n*/"},
+		{"indented line marker in a block comment", "go", "/*\n\t// note|more\n*/", "/*\n\t// note\n\t|more\n*/"},
+		{"trailing comment after a block comment ending on line-marker line", "go", "/*\n// note */ // real|\n*/", "/*\n// note */ // real\n|\n*/"},
 		{"line marker in a string", "go", "x := \"// call|)\"", "x := \"// call\n|)\""},
 		{"line marker in a string between brackets", "go", "s := \"a // b(|)\"", "s := \"a // b(\n\t|\n)\""},
 		{"line marker in a multiline string", "javascript", "const x = `foo\nbar // call|)`", "const x = `foo\nbar // call\n|)`"},
+		{"line marker starting a line in a multiline string", "javascript", "const x = `\n// note|more\n`", "const x = `\n// note\n|more\n`"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ct := newEditorTest(t, tc.lang, tc.input)
@@ -273,6 +280,175 @@ func TestCodeEditorNewlineInsideOtherComments(t *testing.T) {
 			ct.want(tc.want)
 		})
 	}
+	// Lua block comments use [[ and ]], which parseCarets reserves for selections.
+	for _, tc := range []struct {
+		name, before, after string
+	}{
+		{"lua block comment starting a line", "--[[ hello", "world ]]"},
+		{"lua line marker starting a line in a block comment", "--[[\n-- note", "more\n]]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := &State{Buffer: NewBuffer(tc.before + tc.after)}
+			st.Buffer.SetLanguage(LanguageNamed("lua"))
+			tt := newTester(func() {
+				focus(View(st).Style(fillStyle))
+			}, 600, 400)
+			st.Select(len(tc.before), len(tc.before))
+			tt.Frame()
+			tt.Key(0, ui.KeyEnter)
+			if got, want := st.Buffer.String(), tc.before+"\n"+tc.after; got != want {
+				t.Fatalf("got %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+type wrappedHighlighter struct{ inner Highlighter }
+
+func (h *wrappedHighlighter) Edit(old, new Snapshot, changes []Change) {
+	h.inner.Edit(old, new, changes)
+}
+func (h *wrappedHighlighter) Highlight(last int, budget time.Duration) bool {
+	return h.inner.Highlight(last, budget)
+}
+func (h *wrappedHighlighter) Tokens(i int, text string, dst []Token) ([]Token, bool) {
+	return h.inner.Tokens(i, text, dst)
+}
+
+// splitCommentHighlighter splits a single block comment into two adjacent
+// TokenComment runs ("/*" and the rest), as a parser highlighter may.
+type splitCommentHighlighter struct{}
+
+func (splitCommentHighlighter) Edit(Snapshot, Snapshot, []Change) {}
+func (splitCommentHighlighter) Highlight(int, time.Duration) bool { return true }
+func (splitCommentHighlighter) Tokens(_ int, text string, dst []Token) ([]Token, bool) {
+	if strings.HasPrefix(text, "/*") && len(text) > 2 {
+		dst = append(dst, Token{End: 2, Kind: TokenComment}, Token{End: len(text), Kind: TokenComment})
+		return dst, true
+	}
+	if len(text) > 0 {
+		dst = append(dst, Token{End: len(text), Kind: TokenText})
+	}
+	return dst, true
+}
+
+func TestCodeEditorNewlineWithHighlighterFunc(t *testing.T) {
+	type mode struct {
+		name string
+		wrap func(Tokenizer) HighlighterFunc
+	}
+	modes := []mode{
+		{
+			name: "NewTokenHighlighter",
+			wrap: func(tok Tokenizer) HighlighterFunc {
+				return func(snap Snapshot, _ func()) Highlighter {
+					return NewTokenHighlighter(tok, snap)
+				}
+			},
+		},
+		{
+			name: "custom Highlighter",
+			wrap: func(tok Tokenizer) HighlighterFunc {
+				return func(snap Snapshot, _ func()) Highlighter {
+					return &wrappedHighlighter{inner: NewTokenHighlighter(tok, snap)}
+				}
+			},
+		},
+	}
+	cases := []struct {
+		name, lang, input, want string
+	}{
+		{"line marker in a block comment", "go", "/*// call|) */", "/*// call\n|) */"},
+		{"url in a block comment", "go", "/* https://example.com| more */", "/* https://example.com\n| more */"},
+		{"url in a multiline block comment", "go", "/*\nhttps://example.com| more\n*/", "/*\nhttps://example.com\n| more\n*/"},
+		{"block comment", "go", "x := 1 /* call|) */", "x := 1 /* call\n|) */"},
+		{"trailing line comment", "go", "x := 1 // call(|)", "x := 1 // call(\n// |)"},
+		{"trailing line comment with second marker", "go", "\tif x { // a // b|c", "\tif x { // a // b\n\t\t// |c"},
+		{"trailing line comment after block comment", "go", "/* note */ // call(|)", "/* note */ // call(\n// |)"},
+		{"trailing line comment after string", "go", "x := \"//\" // call(|)", "x := \"//\" // call(\n// |)"},
+		{"caret between slashes", "go", "x := 1 /|/a", "x := 1 /\n|/a"},
+		{"line marker in a string", "go", "x := \"// call|)\"", "x := \"// call\n|)\""},
+		{"lua trailing line comment", "lua", "local x = 1 -- call(|)", "local x = 1 -- call(\n-- |)"},
+	}
+	for _, m := range modes {
+		t.Run(m.name, func(t *testing.T) {
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					lang := *LanguageNamed(tc.lang)
+					lang.Tokenizer = m.wrap(lang.Tokenizer)
+					plain, sels := parseCarets(tc.input)
+					st := &State{Buffer: NewBuffer(plain)}
+					st.Buffer.SetLanguage(&lang)
+					ct := &editorTest{t: t, st: st}
+					ct.tt = newTester(func() {
+						focus(View(st).Style(fillStyle))
+					}, 600, 400)
+					if len(sels) > 0 {
+						st.SetSelections(sels...)
+					}
+					ct.tt.Frame()
+					ct.key(0, ui.KeyEnter)
+					ct.want(tc.want)
+				})
+			}
+			// Lua block comments use [[ and ]], which parseCarets reserves for selections.
+			t.Run("lua block comment with line marker", func(t *testing.T) {
+				lang := *LanguageNamed("lua")
+				lang.Tokenizer = m.wrap(lang.Tokenizer)
+				const before = "local x = 1 --[[ -- call"
+				st := &State{Buffer: NewBuffer(before + ") ]]")}
+				st.Buffer.SetLanguage(&lang)
+				tt := newTester(func() {
+					focus(View(st).Style(fillStyle))
+				}, 600, 400)
+				st.Select(len(before), len(before))
+				tt.Frame()
+				tt.Key(0, ui.KeyEnter)
+				if got, want := st.Buffer.String(), before+"\n) ]]"; got != want {
+					t.Fatalf("got %q, want %q", got, want)
+				}
+			})
+		})
+	}
+	// Adjacent comment tokens from a custom highlighter are merged before
+	// checking whether the comment begins with LineComment.
+	t.Run("split block comment tokens", func(t *testing.T) {
+		lang := *LanguageNamed("go")
+		lang.Tokenizer = HighlighterFunc(func(Snapshot, func()) Highlighter {
+			return splitCommentHighlighter{}
+		})
+		plain, sels := parseCarets("/*// call|) */")
+		st := &State{Buffer: NewBuffer(plain)}
+		st.Buffer.SetLanguage(&lang)
+		ct := &editorTest{t: t, st: st}
+		ct.tt = newTester(func() {
+			focus(View(st).Style(fillStyle))
+		}, 600, 400)
+		st.SetSelections(sels...)
+		ct.tt.Frame()
+		ct.key(0, ui.KeyEnter)
+		ct.want("/*// call\n|) */")
+	})
+	// Block comment immediately followed by a line comment (no space) still
+	// continues the line comment with NewTokenHighlighter.
+	t.Run("block comment touching line comment", func(t *testing.T) {
+		lang := *LanguageNamed("go")
+		tok := lang.Tokenizer
+		lang.Tokenizer = HighlighterFunc(func(snap Snapshot, _ func()) Highlighter {
+			return NewTokenHighlighter(tok, snap)
+		})
+		plain, sels := parseCarets("/* note */// call(|)")
+		st := &State{Buffer: NewBuffer(plain)}
+		st.Buffer.SetLanguage(&lang)
+		ct := &editorTest{t: t, st: st}
+		ct.tt = newTester(func() {
+			focus(View(st).Style(fillStyle))
+		}, 600, 400)
+		st.SetSelections(sels...)
+		ct.tt.Frame()
+		ct.key(0, ui.KeyEnter)
+		ct.want("/* note */// call(\n// |)")
+	})
 }
 
 // TestCodeEditorOutdent checks that typing what closes a block outdents
@@ -774,6 +950,35 @@ func TestCodeEditorUndo(t *testing.T) {
 	ct.want("x b| y")
 	ct.key(ui.Cmd, ui.KeyZ)
 	ct.want("x [hello] y")
+}
+
+func TestCodeEditorAutoPairUndoRedo(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		init string
+		typ  string
+		want string
+	}{
+		{"open", "|", "(", "(|)"},
+		{"step over", "|", "()", "()|"},
+		{"nested open", "|", "((", "((|))"},
+		{"nested step over inner", "|", "(()", "(()|)"},
+		{"nested step over both", "|", "(())", "(())|"},
+		{"mixed nested step over", "|", "([])", "([])|"},
+		{"multi-cursor open", "| |", "(", "(|) (|)"},
+		{"multi-cursor step over", "| |", "()", "()| ()|"},
+		{"multi-cursor nested", "| |", "(())", "(())| (())|"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ct := newEditorTest(t, "go", tc.init)
+			ct.typ(tc.typ)
+			ct.want(tc.want)
+			ct.run(Undo)
+			ct.want(tc.init)
+			ct.run(Redo)
+			ct.want(tc.want)
+		})
+	}
 }
 
 func TestCodeEditorClipboard(t *testing.T) {
@@ -1341,6 +1546,31 @@ func TestCodeEditorWords(t *testing.T) {
 	ct.want("fooBar_baz| qux")
 	ct.run(MoveWordLeft)
 	ct.want("|fooBar_baz qux")
+	// Subword left stops at acronym boundaries, matching subword right.
+	ct = newEditorTest(t, "", "HTTPServer|")
+	ct.run(MoveSubwordLeft)
+	ct.want("HTTP|Server")
+	ct.run(MoveSubwordLeft)
+	ct.want("|HTTPServer")
+	ct = newEditorTest(t, "", "HTTPServer|")
+	ct.run(SelectSubwordLeft)
+	ct.want("HTTP[Server]")
+	ct = newEditorTest(t, "", "HTTPServer|")
+	ct.run(DeleteSubwordLeft)
+	ct.want("HTTP|")
+	ct = newEditorTest(t, "", "HTTPS|erver")
+	ct.run(MoveSubwordLeft)
+	ct.want("HTTP|Server")
+	ct = newEditorTest(t, "", "fooHTTPServer |")
+	ct.run(MoveSubwordLeft)
+	ct.want("fooHTTP|Server ")
+	ct.run(MoveSubwordLeft)
+	ct.want("foo|HTTPServer ")
+	ct = newEditorTest(t, "", "ABÉx|")
+	ct.run(MoveSubwordLeft)
+	ct.want("AB|Éx")
+	ct.run(MoveSubwordLeft)
+	ct.want("|ABÉx")
 	// Selecting larger: the word, the string, its quotes, the brackets.
 	ct = newEditorTest(t, "go", `f(x, "a b|c")`)
 	ct.run(SelectLarger)
@@ -1384,6 +1614,40 @@ func TestCodeEditorWords(t *testing.T) {
 	ct.want("[FooBarBaz]")
 }
 
+func TestCodeEditorConvertCaseCaret(t *testing.T) {
+	// Read-only: leaves the caret where it is.
+	ct := newEditorTest(t, "", "he|llo")
+	ct.st.ReadOnly = true
+	ct.tt.Frame()
+	if ct.st.Run(Uppercase) {
+		t.Fatal("Uppercase changed a read-only editor")
+	}
+	ct.tt.Frame()
+	ct.want("he|llo")
+
+	// Undo restores the original caret rather than the expanded word.
+	ct = newEditorTest(t, "", "he|llo")
+	if !ct.st.Run(Uppercase) {
+		t.Fatal("Uppercase did nothing")
+	}
+	ct.tt.Frame()
+	ct.want("[HELLO]")
+	ct.run(Undo)
+	ct.want("he|llo")
+	ct.run(Redo)
+	ct.want("[HELLO]")
+
+	// Multiple carets, including two in the same word, convert once and undo back.
+	ct = newEditorTest(t, "", "h|el|lo w|orld")
+	if !ct.st.Run(Uppercase) {
+		t.Fatal("Uppercase did nothing")
+	}
+	ct.tt.Frame()
+	ct.want("[HELLO] [WORLD]")
+	ct.run(Undo)
+	ct.want("h|el|lo w|orld")
+}
+
 func TestCodeEditorBracketsFar(t *testing.T) {
 	// 70 KB in 71 lines: past the 64 KB bound, within the 1000 lines.
 	far := strings.Repeat(strings.Repeat("x", 1000)+"\n", 70)
@@ -1394,6 +1658,44 @@ func TestCodeEditorBracketsFar(t *testing.T) {
 		if got := ct.st.Selections()[0].Head; got != at {
 			t.Errorf("caret at %d moved to %d", at, got)
 		}
+	}
+}
+
+func TestCodeEditorBracketsUnlaidOutLine(t *testing.T) {
+	pad := strings.Repeat("x\n", 60)
+	for _, tc := range []struct {
+		name string
+		lang string
+		line string
+	}{
+		{"lua long string", "lua", "local s = [[ ) ]]"},
+		{"zig multiline string", "zig", `const s = \\ )`},
+		{"markdown link", "markdown", "[a]((b)"},
+		{"markdown escape", "markdown", `\)`},
+		{"diff comment", "diff", `\ )`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := "f(\n" + pad + tc.line + "\n)"
+			st := &State{Buffer: NewBuffer(src)}
+			lang := *LanguageNamed(tc.lang)
+			if len(lang.Brackets) == 0 {
+				lang.Brackets = []BracketPair{{Open: "(", Close: ")"}}
+			}
+			st.Buffer.SetLanguage(&lang)
+			tt := newTester(func() {
+				focus(View(st).Style(fillStyle))
+			}, 600, 400)
+			st.Select(2, 2)
+			tt.Frame()
+			if _, ok := st.ed.view.lines.m[61]; ok {
+				t.Fatal("line 61 was laid out")
+			}
+			st.Run(MoveToBracket)
+			tt.Frame()
+			if got, want := st.Selections()[0].Head, len(src)-1; got != want {
+				t.Fatalf("caret moved to %d, want %d", got, want)
+			}
+		})
 	}
 }
 

@@ -276,19 +276,17 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 					preedit.Set("")
 				}
 			})
-			ui.Effect(func() {
+			ui.WatchFunc(func() bool {
 				prompt.doc.Version()
 				prompt.doc.Selection()
 				preedit.Get()
-				focused := input.FocusWithin()
-				ui.Untrack(func() struct{} {
-					if !focused {
-						prompt.preedit = ""
-					}
-					a.promptInput(focused, p, prompt)
-					return struct{}{}
-				})
-			})
+				return input.FocusWithin()
+			}, func(focused, _ bool) {
+				if !focused {
+					prompt.preedit = ""
+				}
+				a.promptInput(focused, p, prompt)
+			}, nil)
 			requests := p.input.focusRequests()
 			if p.autofocus || requests.Peek() != p.input.focusApplied || p.focusPending != nil && *p.focusPending {
 				input.AutoFocus()
@@ -399,7 +397,7 @@ func (a *App) nativeComposerSurface(p composerSurfaceProps) {
 					if p.sending {
 						ui.Spinner().Style(s.Width(12), s.Height(12), s.TextColor(colors.ink))
 					} else {
-						designsystem.ComposerActionGlyph(a.reduceMotion(), func() { icon(glyph, 14) })
+						designsystem.ComposerActionGlyph(ui.Untrack(a.reduceMotion), func() { icon(glyph, 14) })
 					}
 				})
 				send := func(delivery string) {

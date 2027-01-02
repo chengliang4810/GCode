@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"sync"
 	"time"
 
 	"gcode/internal/assets"
@@ -12,19 +13,23 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-var sidebarSessionMenuIcons = func() map[string]*mygo.MenuIcon {
-	icons := make(map[string]*mygo.MenuIcon)
-	for _, name := range []string{
-		"pen", "pin", "folder", "minus", "git-branch", "laptop", "worktree", "copy",
-		"document", "tag", "list", "archive-minimalistic", "trash-bin-minimalistic", "clock-circle",
-	} {
-		menuIcon, err := mygo.NewMenuIconSVG(assets.Icon(name), true)
-		if err == nil {
-			icons[name] = menuIcon
-		}
+var sessionMenuIcons sync.Map
+
+func sessionMenuIcon(name string) *mygo.MenuIcon {
+	if cached, ok := sessionMenuIcons.Load(name); ok {
+		return cached.(*mygo.MenuIcon)
 	}
-	return icons
-}()
+	svg := assets.Icon(name)
+	if svg == nil {
+		return nil
+	}
+	icon, err := mygo.NewMenuIconSVG(svg, true)
+	if err != nil {
+		return nil
+	}
+	actual, _ := sessionMenuIcons.LoadOrStore(name, icon)
+	return actual.(*mygo.MenuIcon)
+}
 
 func (a *App) sessionRow(session contracts.Session, projectRow bool) {
 	type rowState struct {
@@ -100,67 +105,67 @@ func (a *App) renderSessionRow(session contracts.Session, projectRow, renameActi
 	row.ContextMenu(func(menu *ui.Menu) {
 		designsystem.Menu(menu)
 		if !renameActive {
-			menu.Item(tr("Rename")).Icon(sidebarSessionMenuIcons["pen"]).OnClick(func() { a.startSidebarRename(session.ID) })
+			menu.Item(tr("Rename")).Icon(sessionMenuIcon("pen")).OnClick(func() { a.startSidebarRename(session.ID) })
 		}
 		pinLabel := "Pin"
 		if session.Pinned {
 			pinLabel = "Unpin"
 		}
 		_, pending := a.sidebarUI.pendingPins[session.ID]
-		menu.Item(tr(pinLabel)).Icon(sidebarSessionMenuIcons["pin"]).Disabled(pending).OnClick(func() {
+		menu.Item(tr(pinLabel)).Icon(sessionMenuIcon("pin")).Disabled(pending).OnClick(func() {
 			a.toggleSidebarPin(session)
 		})
 		if len(a.state.SessionGroups) > 0 || session.GroupID != "" {
 			menu.Submenu(tr("Move to group"), func(menu *ui.Menu) {
 				for _, group := range a.orderedSessionGroups() {
 					group := group
-					menu.Item(group.Title).Icon(sidebarSessionMenuIcons["folder"]).Checked(session.GroupID == group.ID).OnClick(func() {
+					menu.Item(group.Title).Icon(sessionMenuIcon("folder")).Checked(session.GroupID == group.ID).OnClick(func() {
 						a.assignSidebarSessionGroup(session.ID, group.ID)
 					})
 				}
 				if session.GroupID != "" {
-					menu.Item(tr("Remove from group")).Icon(sidebarSessionMenuIcons["minus"]).OnClick(func() { a.assignSidebarSessionGroup(session.ID, "") })
+					menu.Item(tr("Remove from group")).Icon(sessionMenuIcon("minus")).OnClick(func() { a.assignSidebarSessionGroup(session.ID, "") })
 				}
-			}).Icon(sidebarSessionMenuIcons["folder"])
+			}).Icon(sessionMenuIcon("folder"))
 		}
 		menu.Separator()
 		a.sessionTreeMenuItem(menu, session)
 		if a.canBranchSession(session) {
 			if a.canBranchSessionWorktree(session) {
 				menu.Submenu(tr("Branch chat"), func(menu *ui.Menu) {
-					menu.Item(tr("Branch chat")).Icon(sidebarSessionMenuIcons["laptop"]).OnClick(func() {
+					menu.Item(tr("Branch chat")).Icon(sessionMenuIcon("laptop")).OnClick(func() {
 						a.branchSession(session, false)
 					})
-					menu.Item(tr("Branch chat in a new worktree")).Icon(sidebarSessionMenuIcons["worktree"]).OnClick(func() {
+					menu.Item(tr("Branch chat in a new worktree")).Icon(sessionMenuIcon("worktree")).OnClick(func() {
 						a.branchSession(session, true)
 					})
-				}).Icon(sidebarSessionMenuIcons["git-branch"])
+				}).Icon(sessionMenuIcon("git-branch"))
 			} else {
-				menu.Item(tr("Branch chat")).Icon(sidebarSessionMenuIcons["git-branch"]).OnClick(func() { a.branchSession(session, false) })
+				menu.Item(tr("Branch chat")).Icon(sessionMenuIcon("git-branch")).OnClick(func() { a.branchSession(session, false) })
 			}
 		}
 		menu.Submenu(tr("Copy"), func(menu *ui.Menu) {
 			services := c
-			menu.Item(tr("Copy title")).Icon(sidebarSessionMenuIcons["document"]).OnClick(func() {
+			menu.Item(tr("Copy title")).Icon(sessionMenuIcon("document")).OnClick(func() {
 				services.WriteClipboard(session.Title)
 			})
-			menu.Item(tr("Copy session ID")).Icon(sidebarSessionMenuIcons["tag"]).OnClick(func() {
+			menu.Item(tr("Copy session ID")).Icon(sessionMenuIcon("tag")).OnClick(func() {
 				services.WriteClipboard(session.ID)
 			})
-			menu.Item(tr("Copy session link")).Icon(sidebarSessionMenuIcons["copy"]).OnClick(func() {
+			menu.Item(tr("Copy session link")).Icon(sessionMenuIcon("copy")).OnClick(func() {
 				ref := contracts.PromptReference{Kind: "session", ID: session.ID, Label: session.Title}
 				services.WriteClipboard(ref.Markdown())
 			})
 			if session.Branch != "" {
-				menu.Item(tr("Copy branch")).Icon(sidebarSessionMenuIcons["git-branch"]).OnClick(func() { services.WriteClipboard(session.Branch) })
+				menu.Item(tr("Copy branch")).Icon(sessionMenuIcon("git-branch")).OnClick(func() { services.WriteClipboard(session.Branch) })
 			}
-		}).Icon(sidebarSessionMenuIcons["copy"])
+		}).Icon(sessionMenuIcon("copy"))
 		menu.Separator()
-		menu.Item(tr("Archive")).Icon(sidebarSessionMenuIcons["archive-minimalistic"]).OnClick(func() {
+		menu.Item(tr("Archive")).Icon(sessionMenuIcon("archive-minimalistic")).OnClick(func() {
 			a.archiveSidebarSession(session.ID)
 		})
 		menu.Separator()
-		menu.Item(tr("Delete")).Icon(sidebarSessionMenuIcons["trash-bin-minimalistic"]).OnClick(func() {
+		menu.Item(tr("Delete")).Icon(sessionMenuIcon("trash-bin-minimalistic")).OnClick(func() {
 			a.sidebarUI.deleteID = session.ID
 			a.sidebarUI.dialogs().deleteSession.Set(true)
 		})

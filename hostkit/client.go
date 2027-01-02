@@ -195,13 +195,16 @@ func workPending(boards []contracts.Board, operations []contracts.LegionOperatio
 }
 
 func project(s contracts.Snapshot, id string, scope hostauth.Scope, offline, work bool) (string, bool) {
+	v := view{SessionID: id, Offline: offline, Messages: []item{}}
+	return v.encode(s, scope, work, s.Messages[id])
+}
+
+func (v *view) encode(s contracts.Snapshot, scope hostauth.Scope, work bool, messages []contracts.Message) (string, bool) {
+	id, offline := v.SessionID, v.Offline
 	control := hostauth.Allows(scope, hostauth.Control)
 	var stopRunID string
-	v := view{
-		SessionID: id, Offline: offline, Messages: []item{},
-		Sessions: make([]sessionRow, 0, len(s.Sessions)),
-		Projects: make([]projectRow, 0, len(s.Projects)),
-	}
+	v.Sessions = make([]sessionRow, 0, len(s.Sessions))
+	v.Projects = make([]projectRow, 0, len(s.Projects))
 	v.Alerts = remote.Alerts(s)
 	v.CanControl = control
 	v.WorkPending = workPending(s.Boards, s.Legion.Operations)
@@ -249,7 +252,7 @@ func project(s contracts.Snapshot, id string, scope hostauth.Scope, offline, wor
 	for _, t := range s.Terminals {
 		v.Terminals = append(v.Terminals, row{ID: t.ID, Title: t.Title, Project: t.ProjectID, Status: t.Status})
 	}
-	liveDuration, promptRow := v.appendMessages(s.Messages[id], s.Settings.General.CompactMode, s.Settings.General.AutoExpandToolGroups)
+	liveDuration, promptRow := v.appendMessages(messages, s.Settings.General.CompactMode, s.Settings.General.AutoExpandToolGroups)
 	if i := s.SessionIndex(id); !control || i < 0 || s.Sessions[i].Status != contracts.AwaitingInput {
 		v.Question = nil
 	} else if v.Question != nil {
@@ -272,7 +275,7 @@ func project(s contracts.Snapshot, id string, scope hostauth.Scope, offline, wor
 		}
 	}
 	var frame strings.Builder
-	if err := json.NewEncoder(&frame).Encode(&v); err != nil {
+	if err := json.NewEncoder(&frame).Encode(v); err != nil {
 		return "", false
 	}
 	return strings.TrimSuffix(frame.String(), "\n"), liveDuration
@@ -377,7 +380,7 @@ func (c *Client) watchState(id string, work, alerts bool) int64 {
 				}
 			}
 
-			value, liveDuration := project(state.snapshot(), id, c.client.DeviceScope(), state.offline, work)
+			value, liveDuration := state.frame(id, c.client.DeviceScope(), work)
 			publish(value)
 			if !liveDuration {
 				tick = nil

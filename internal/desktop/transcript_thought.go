@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
@@ -111,6 +112,11 @@ func thoughtBlock(doc *parser.Document, index, indent int, out *[]thoughtLine) {
 
 func thoughtInlines(inlines []parser.Inline, base thoughtStyle) thoughtLine {
 	var out thoughtLine
+	add := func(text string, style thoughtStyle) {
+		if text != "" {
+			out = append(out, thoughtRun{text, style})
+		}
+	}
 	var walk func(int, int, thoughtStyle)
 	walk = func(start, end int, style thoughtStyle) {
 		for i := start; i < end; {
@@ -136,9 +142,9 @@ func thoughtInlines(inlines []parser.Inline, base thoughtStyle) thoughtLine {
 			case parser.Image:
 				walk(i+1, next, style)
 			case parser.SoftBreak:
-				pushThought(&out, " ", style)
+				add(" ", style)
 			case parser.LineBreak:
-				pushThought(&out, "\n", style)
+				add("\n", style)
 			case parser.Code, parser.Math:
 				s := style
 				s.code = true
@@ -146,9 +152,9 @@ func thoughtInlines(inlines []parser.Inline, base thoughtStyle) thoughtLine {
 				if in.Kind == parser.Math {
 					text = "$" + text + "$"
 				}
-				pushThought(&out, text, s)
+				add(text, s)
 			default:
-				pushThought(&out, in.Text, style)
+				add(in.Text, style)
 			}
 			i = next
 		}
@@ -170,72 +176,68 @@ func pushThought(line *thoughtLine, text string, style thoughtStyle) {
 
 func wrapThought(runs thoughtLine, indent int, out *[]thoughtLine) {
 	budget := max(96-indent, 16)
-	segments := []thoughtLine{nil}
-	for _, run := range runs {
-		for i, piece := range strings.Split(run.text, "\n") {
-			if i > 0 {
-				segments = append(segments, nil)
-			}
-			pushThought(&segments[len(segments)-1], piece, run.style)
+	padding := thoughtRun{text: strings.Repeat(" ", indent)}
+	var line, word thoughtLine
+	length, width := 0, 0
+	flushLine := func() {
+		if length == 0 {
+			return
 		}
+		row := make(thoughtLine, len(line)+1)
+		row[0] = padding
+		copy(row[1:], line)
+		*out = append(*out, row)
+		line, length = line[:0], 0
 	}
-	for _, segment := range segments {
-		var tokens []thoughtLine
-		inToken := false
-		for _, run := range segment {
-			for _, r := range run.text {
-				if unicode.IsSpace(r) {
-					inToken = false
-					continue
-				}
-				if !inToken {
-					tokens = append(tokens, nil)
-					inToken = true
-				}
-				pushThought(&tokens[len(tokens)-1], string(r), run.style)
-			}
+	flushWord := func() {
+		if width == 0 {
+			return
 		}
-		var line thoughtLine
-		length := 0
-		flush := func() {
-			*out = append(*out, append(thoughtLine{{strings.Repeat(" ", indent), thoughtStyle{}}}, line...))
-			line = nil
-			length = 0
-		}
-		for _, token := range tokens {
-			tokenLength := len([]rune(thoughtPlain(token)))
-			if tokenLength > budget {
-				if length > 0 {
-					flush()
-				}
-				for _, piece := range token {
-					runes := []rune(piece.text)
-					for len(runes) > 0 {
-						n := min(len(runes), budget-length)
-						pushThought(&line, string(runes[:n]), piece.style)
-						runes = runes[n:]
-						length += n
-						if length == budget {
-							flush()
-						}
-					}
-				}
-				continue
-			}
-			if length > 0 && length+1+tokenLength > budget {
-				flush()
-			}
-			if length > 0 {
-				pushThought(&line, " ", line[len(line)-1].style)
-				length++
-			}
-			for _, piece := range token {
-				pushThought(&line, piece.text, piece.style)
-			}
-			length += tokenLength
+		if length > 0 && length+1+width > budget {
+			flushLine()
 		}
 		if length > 0 {
-			flush()
+			pushThought(&line, " ", line[len(line)-1].style)
+			length++
+		}
+		for _, piece := range word {
+			pushThought(&line, piece.text, piece.style)
+		}
+		length += width
+		word, width = word[:0], 0
+	}
+
+	// Keep only one line of styled fragments, even for paragraphs without spaces.
+	for _, run := range runs {
+		text := run.text
+		if !utf8.ValidString(text) {
+			text = string([]rune(text))
+		}
+		start := -1
+		for i, r := range text {
+			space := unicode.IsSpace(r)
+			if space || width == budget {
+				if start >= 0 {
+					word = append(word, thoughtRun{text[start:i], run.style})
+					start = -1
+				}
+				flushWord()
+				if r == '\n' {
+					flushLine()
+				}
+				if space {
+					continue
+				}
+			}
+			if start < 0 {
+				start = i
+			}
+			width++
+		}
+		if start >= 0 {
+			word = append(word, thoughtRun{text[start:], run.style})
 		}
 	}
+	flushWord()
+	flushLine()
 }

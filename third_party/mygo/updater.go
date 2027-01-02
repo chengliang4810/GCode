@@ -202,6 +202,21 @@ func (u *UpdaterModule) Prereleases() bool { return prereleases.Load() }
 // more, only a newer one. Empty otherwise.
 func (u *UpdaterModule) RolledBack() string { return rolledBackOnce() }
 
+// JudgeStart judges this start after an update, as App.Run does when the
+// app has not called it first: on the first start of a new version it
+// records the start so a later start puts the previous version back if
+// this one ends before showing a window, quitting normally or calling
+// ConfirmStart; on a start after one that did, it restores and opens the
+// previous version and exits.
+//
+// Call it before work in main that can fail ahead of App.Run, such as
+// opening a database or reading settings, and after any App.SetName or
+// App.SetPath for PathUserData and any command-line handling that exits
+// without starting the app. Subsequent calls and App.Run do nothing. It
+// does nothing in development builds, in builds without updates, or under
+// MYGO_GENERATE.
+func (u *UpdaterModule) JudgeStart() { runUpdatedStart() }
+
 // ConfirmStart tells that the first start of an update went well, so that
 // the version it replaced, which is kept until then, is deleted. An app
 // that shows a window has no need: its first window confirms it, and so
@@ -412,12 +427,16 @@ func installAppImage(ctx context.Context, get update.Getter, m update.Manifest, 
 		return err
 	}
 	prev := previousDir(target)
-	if err := os.RemoveAll(prev); err != nil {
-		return err
+	running := keepsVersion(prev, current)
+	kept := running
+	if !running {
+		if err := os.RemoveAll(prev); err != nil {
+			return err
+		}
+		kept = keepPreviousAppImage(prev, target)
 	}
-	kept := keepPreviousAppImage(prev, target)
 	if err := os.Rename(path, target); err != nil {
-		if kept {
+		if kept && !running {
 			_ = os.RemoveAll(prev)
 		}
 		return err
@@ -450,10 +469,13 @@ func installUpdate(ctx context.Context, get update.Getter, m update.Manifest, ke
 	unpacked := filepath.Join(work, "app")
 	swap := func(dir, target string) error {
 		prev := previousDir(target)
-		if err := os.RemoveAll(prev); err != nil {
+		keep := prev
+		if keepsVersion(prev, current) {
+			keep = "" // for the version installed since, which never started
+		} else if err := os.RemoveAll(prev); err != nil {
 			return err
 		}
-		if err := swapFiles(dir, target, prev); err != nil {
+		if err := swapFiles(dir, target, keep); err != nil {
 			return err
 		}
 		markPrevious(prev, m.Version, current)
@@ -642,7 +664,11 @@ func stageBundle(work, dir, target, version string) error {
 // asked for it (relaunchUpdated), with the arguments of open that
 // work/relaunch sets: Relaunch's arguments are known only then. Through
 // Launch Services, as openBundle, but without -n: the app has exited, and
-// the Dock gives the new version the app's tile.
+// the Dock gives the new version the app's tile. For an app that has just
+// exited, open sometimes reports success and starts nothing (#4637): when
+// no process of the bundle shows within some 3 s, it opens the app once
+// more, which only brings forward an app that started since. Without a
+// locale, as in an app the Dock started, ps escapes what is not ASCII.
 const installAfterExit = `pid=$1 target=$2 new=$3 work=$4 prev=$5 version=$6
 trap '' HUP
 while kill -0 "$pid" 2>/dev/null; do sleep 0.05; done
@@ -659,7 +685,15 @@ fi
 relaunch=
 if [ -e "$work/relaunch" ]; then relaunch=1; . "$work/relaunch"; fi
 rm -rf "$work"
-if [ -n "$relaunch" ]; then exec /usr/bin/open "$@"; fi
+if [ -z "$relaunch" ]; then exit; fi
+/usr/bin/open "$@"
+n=0
+while [ $n -lt 20 ]; do
+	if LC_ALL=en_US.UTF-8 /bin/ps -xww -o comm= | grep -Fq -- "$target/Contents/MacOS/"; then exit; fi
+	sleep 0.1
+	n=$((n+1))
+done
+exec /usr/bin/open "$@"
 `
 
 // relaunchUpdated asks the helper of a staged update to open the app once

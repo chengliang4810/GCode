@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -9,6 +10,83 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
+
+func TestExplorerRestartsInterruptedSearchOnReturn(t *testing.T) {
+	s, _, snapshot := testWorkspace(t)
+	s.ProjectID = snapshot.Projects[0].ID
+	s.SwitchSession(snapshot.Sessions[0].ID)
+	s.fileSearch = "layout"
+	ctx, cancel := context.WithCancel(s.ctx)
+	defer cancel()
+	s.search.cancel, s.search.loading = cancel, true
+	s.search.source = s.fileSearchSource()
+	s.SwitchSession("")
+	if ctx.Err() == nil || s.fileSearch != "" || s.search.loading {
+		t.Fatal("search was not suspended with its conversation")
+	}
+	s.SwitchSession(snapshot.Sessions[0].ID)
+	if s.search.loading || len(s.search.rows) != 2 || s.search.rows[1].ID != s.ProjectID+":internal/layout.go" {
+		t.Fatalf("return did not resolve the pending search: %+v", s.search)
+	}
+	s.search.selection().Set(1)
+	first := &s.search.rows[0]
+	s.SwitchSession("")
+	s.SwitchSession(snapshot.Sessions[0].ID)
+	if len(s.search.rows) != 2 || &s.search.rows[0] != first || s.search.selection().Peek() != 1 {
+		t.Fatal("return restarted a completed search or moved the selection")
+	}
+}
+
+func TestExplorerVisibilityFollowsCommittedSettings(t *testing.T) {
+	s, core, snapshot := testWorkspace(t)
+	s.ProjectID = snapshot.Projects[0].ID
+	writeWorkspaceFile(t, snapshot.Projects[0].Path, "internal/.layout.go", []byte("package hidden"))
+	if err := core.RefreshProjectFiles(t.Context(), contracts.RefreshProjectFiles{ID: s.ProjectID}); err != nil {
+		t.Fatal(err)
+	}
+	s.Update(projectSnapshot(t, core))
+	s.SwitchSession(snapshot.Sessions[0].ID)
+	s.Dispatch = func(op contracts.Operation, _ func(error) bool) {
+		if err := op.Apply(t.Context(), core); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tt := ui.NewTester(s.FilesView, 260, 420)
+	if err := tt.Click("Search files"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("layout")
+	tt.Key(0, ui.KeyDown)
+	if len(s.search.rows) != 2 || tt.HasText(".layout.go") {
+		t.Fatal("hidden file shown before enabling it")
+	}
+	if err := tt.Click("Show all files (even hidden)"); err != nil {
+		t.Fatal(err)
+	}
+	if s.snapshot.Settings.Files.ShowHidden || tt.HasText(".layout.go") {
+		t.Fatal("search switched before settings readback")
+	}
+	s.Update(projectSnapshot(t, core))
+	tt.Frame()
+	if !s.snapshot.Settings.Files.ShowHidden || !tt.HasText(".layout.go") || len(s.search.rows) != 3 || s.search.selection().Peek() != 2 {
+		t.Fatalf("visibility or selection after readback: %v, selected %d", tt.Texts(), s.search.selection().Peek())
+	}
+	if err := tt.Click("Hide hidden and ignored files"); err != nil {
+		t.Fatal(err)
+	}
+	s.Update(projectSnapshot(t, core))
+	tt.Frame()
+	if s.snapshot.Settings.Files.ShowHidden || tt.HasText(".layout.go") || len(s.search.rows) != 2 || s.search.selection().Peek() != 1 {
+		t.Fatalf("clear visibility or selection: %v, selected %d", tt.Texts(), s.search.selection().Peek())
+	}
+	if err := tt.Click("Search files"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyEnter)
+	if s.activeFile() != s.ProjectID+":internal/layout.go" {
+		t.Fatalf("opened %q after visibility changes", s.activeFile())
+	}
+}
 
 func TestExplorerSearchUsesServiceHierarchyKeyboardAndScope(t *testing.T) {
 	s, _, _ := testWorkspace(t)

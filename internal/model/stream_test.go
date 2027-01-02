@@ -98,6 +98,22 @@ func TestChatFragmentedToolNameAndArguments(t *testing.T) {
 	}
 }
 
+func TestStreamMultilineEventsDoNotCarryOverOmittedFields(t *testing.T) {
+	stream := `data: {"choices":[
+data: {"delta":{"content":"first","reasoning_content":"thinking"}},
+data: {"delta":{"content":" second"}}]}
+
+data: {"choices":[{"delta":{"content":" third"}}]}
+
+data: {"choices":[{},{"finish_reason":"stop"}]}
+
+data: [DONE]`
+	result, err := decodeStream(strings.NewReader(stream), chatAdapter{}.decoder(), nil)
+	if err != nil || result.Message.Text != "first second third" || result.Message.Reasoning != "thinking" {
+		t.Fatalf("stream events leaked into one another: %+v %v", result.Message, err)
+	}
+}
+
 func TestInvalidToolCallIdentifiesFieldWithoutPublishingBatch(t *testing.T) {
 	for _, test := range []struct {
 		name, id, tool, args, field string

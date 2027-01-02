@@ -53,3 +53,46 @@ func BenchmarkMobileFrameProjection(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkMobileWatchFrame(b *testing.B) {
+	const id = "session"
+	messages := make([]contracts.Message, 0, 387)
+	for i := range 193 {
+		turn := fmt.Sprintf("turn-%d", i)
+		messages = append(messages,
+			contracts.Message{SessionID: id, TurnID: turn, ID: turn + "-input", Role: "user",
+				Blocks: []contracts.Block{{ID: "input", Kind: "text", Text: "检查文件"}}},
+			contracts.Message{SessionID: id, TurnID: turn, ID: turn + "-output", Role: "assistant",
+				Blocks: []contracts.Block{
+					{ID: "cmd", Kind: "tool", Tool: &contracts.ToolCall{
+						ID: turn, Name: "shell", Command: "go version", Status: "completed",
+						Output: strings.Repeat("line <12> & 34 \"test\" 读写输出\n", 6),
+					}},
+					{ID: "reply", Kind: "text", Text: "已完成"},
+				}},
+		)
+	}
+	messages = append(messages, contracts.Message{
+		ID: "live", SessionID: id, TurnID: "current", Role: "assistant", Streaming: true,
+		Blocks: []contracts.Block{{ID: "reply", Kind: "text", Text: "读取"}},
+	})
+	state := watchProjection{base: contracts.Snapshot{
+		Sessions: []contracts.Session{{ID: id, Status: contracts.Working}},
+		Runs:     []contracts.Run{{ID: "current", SessionID: id, Status: contracts.RunStatusRunning}},
+		Messages: map[string][]contracts.Message{id: messages},
+	}}
+	changed, err := state.apply(id, contracts.Event{
+		Kind: contracts.EventMessageDelta, SessionID: id, RunID: "current",
+		MessageID: "live", Revision: 1, BlockKind: "text", Text: "中",
+	})
+	if err != nil || !changed {
+		b.Fatal("delta not applied", err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		frame, _ := state.frame(id, hostauth.Control, false)
+		if !strings.Contains(frame, "读取中") {
+			b.Fatal("lost live reply")
+		}
+	}
+}

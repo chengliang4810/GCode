@@ -136,7 +136,7 @@ func resolvedActivity(blocks []contracts.Block) []contracts.Block {
 	return transcript.ResolvedActivity(blocks)
 }
 
-// transcriptCache projects immutable message snapshots. A tail update that
+// transcriptCache projects the UI's current messages. A tail update that
 // leaves the last entry's row structure intact can update it in place.
 type transcriptCache struct {
 	revision     uint64
@@ -316,20 +316,26 @@ func (cache *transcriptCache) updateStreamingText(messages []contracts.Message) 
 // updateTail accepts only a change to the final assistant message of the
 // exact source we rendered. A snapshot replacement, optimistic message
 // overlay, or change to the row topology must use the normal projection.
-func (cache *transcriptCache) updateTail(revision uint64, before, after []contracts.Message) {
-	if len(after) == 0 || len(before) != len(after) || len(cache.entries) == 0 || cache.flat == nil || !sameTranscriptSource(cache.source, before) {
+func (cache *transcriptCache) updateTail(revision uint64, before, after []contracts.Message, old contracts.Message) {
+	if !sameTranscriptSource(cache.source, before) {
+		return
+	}
+	// A private streaming slice keeps its address. Reuse it only after the
+	// entire tail has passed validation, otherwise entriesFor must rebuild.
+	entries := cache.entries
+	cache.entries, cache.source = nil, nil
+	if len(after) == 0 || len(before) != len(after) || len(entries) == 0 || cache.flat == nil {
 		return
 	}
 	last := len(after) - 1
 	entry := after[last]
 	// A replacement may join a previously separate turn or split a continuation.
-	old := before[last]
 	if old.Role != "assistant" || entry.Role != old.Role || entry.ID != old.ID ||
 		entry.TurnID != old.TurnID || entry.ContinuationOf != old.ContinuationOf || entry.Streaming != old.Streaming {
 		return
 	}
-	tailIndex := len(cache.entries) - 1
-	tailID := cache.entries[tailIndex].ID
+	tailIndex := len(entries) - 1
+	tailID := entries[tailIndex].ID
 	rawID := strings.TrimPrefix(tailID, cache.prefix)
 	if entry.ID != rawID {
 		first := last - 1
@@ -345,7 +351,7 @@ func (cache *transcriptCache) updateTail(revision uint64, before, after []contra
 		}
 		entry = joined[0]
 	}
-	previous := cache.entries[tailIndex]
+	previous := entries[tailIndex]
 	if entry.Streaming != previous.Streaming || (!cache.compact && streamingAgentText(entry) != streamingAgentText(previous)) {
 		return // Starting or settling can change the position of the activity row.
 	}
@@ -359,7 +365,8 @@ func (cache *transcriptCache) updateTail(revision uint64, before, after []contra
 			return
 		}
 	}
-	cache.entries[tailIndex] = entry
+	entries[tailIndex] = entry
+	cache.entries = entries
 	cache.tail = transcriptProjection{id: tailID, stamp: transcriptStamp(0, entry, cache.compact), rows: rows}
 	for i := len(cache.flat) - 1; i >= 0 && cache.flat[i].Message == tailIndex; i-- {
 		row := &cache.flat[i]
@@ -444,13 +451,30 @@ func (cache *transcriptCache) conversationFor(entries []contracts.Message, compa
 // an assistant message whose projection has no rows of its own, except at the
 // start of a reply where the user row already carries the waiting status.
 func conversationRows(entries []contracts.Message, compact bool, rowsOf func(contracts.Message) []transcriptRow) []conversationRow {
-	rows := make([]conversationRow, 0, len(entries))
-	for index, entry := range entries {
+	// Only ordinary text reliably adds a row per block. Tool groups and
+	// compact progress may collapse thousands of blocks into a single row.
+	capacity := len(entries)
+	if !compact {
+		for i := range entries {
+			entry := &entries[i]
+			if entry.Role != "assistant" || len(entry.Blocks) < 2 {
+				continue
+			}
+			for j := 1; j < len(entry.Blocks); j++ {
+				if block := &entry.Blocks[j]; block.Kind == "text" && block.Text != "" {
+					capacity++
+				}
+			}
+		}
+	}
+	rows := make([]conversationRow, 0, capacity)
+	for index := range entries {
+		entry := &entries[index]
 		if entry.Role != "assistant" {
 			rows = append(rows, conversationRow{Key: entry.ID, Message: index, Block: -1, User: true, Last: true})
 			continue
 		}
-		blocks := rowsOf(entry)
+		blocks := rowsOf(*entry)
 		if len(blocks) == 0 {
 			if len(entry.Blocks) > 0 && !slices.ContainsFunc(entry.Blocks, func(b contracts.Block) bool { return b.Kind != "reasoning" }) {
 				continue

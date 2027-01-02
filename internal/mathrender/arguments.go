@@ -159,9 +159,10 @@ func physics(src string, depth int) string {
 			continue
 		}
 		op := `\mathrm{d}`
-		if word == "pdv" {
+		switch word {
+		case "pdv":
 			op = `\partial`
-		} else if word == "fdv" || word == "var" {
+		case "fdv", "var":
 			op = `\delta`
 		}
 		star := strings.HasPrefix(rest, "*")

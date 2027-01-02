@@ -101,9 +101,10 @@ func (s Server) writeProjection(w http.ResponseWriter, r *http.Request, snapshot
 		if r.Context().Err() != nil || streamRevoked(revoked) {
 			return io.ErrClosedPipe
 		}
-		if parts.number == 0 {
+		switch parts.number {
+		case 0:
 			w.Header().Set("Content-Type", "application/json")
-		} else if parts.number == 1 {
+		case 1:
 			w.Header().Set("Content-Type", projectionType)
 			w.Header().Add("Vary", "Accept-Encoding")
 			if acceptsGzip(r.Header.Get("Accept-Encoding")) {

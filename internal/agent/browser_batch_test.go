@@ -44,7 +44,8 @@ func TestBrowserFailureStopsOnlyLaterBrowserActionsInBatch(t *testing.T) {
 		}
 		switch m.CallID {
 		case "click", "type", "eval", "reload":
-			if !m.IsError || !strings.HasPrefix(m.Text, "Skipped") {
+			if !m.IsError || !strings.HasPrefix(m.Text, "skipped after a browser failure") ||
+				!strings.Contains(m.Text, "Inspect the current page before acting") || !strings.Contains(m.Text, "Do not repeat uncertain submissions") {
 				t.Fatal(m)
 			}
 		case "open", "dom", "text", "console", "screen":
@@ -57,7 +58,7 @@ func TestBrowserFailureStopsOnlyLaterBrowserActionsInBatch(t *testing.T) {
 			}
 		}
 	}
-	if err := executeTools(t.Context(), options, tools, calls[1:2], record); err != nil || strings.Contains(results[len(results)-1].Text, "Skipped") {
+	if err := executeTools(t.Context(), options, tools, calls[1:2], record); err != nil || !strings.Contains(results[len(results)-1].Text, "unknown tool") {
 		t.Fatal("browser failure crossed batches", err)
 	}
 }

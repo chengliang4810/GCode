@@ -86,12 +86,12 @@ func TestConversationMarkKeepsNameAndSize(t *testing.T) {
 			original := tt.Image()
 			tt.MoveTo(start.Center())
 			tt.Advance(132 * time.Millisecond)
-			if now, ok := tt.Find("GCode"); !ok || now != start || bytes.Equal(tt.Image().Pix, original.Pix) != reduced {
-				t.Fatalf("word or hover target not stable %v -> %v", start, now)
+			if now, ok := tt.Find("GCode"); !ok || now != start || !bytes.Equal(tt.Image().Pix, original.Pix) {
+				t.Fatalf("hover changed the wordmark or its geometry %v -> %v", start, now)
 			}
 			tt.Advance(500 * time.Millisecond)
 			if !bytes.Equal(tt.Image().Pix, original.Pix) {
-				t.Fatal("word did not resolve")
+				t.Fatal("delayed motion changed the wordmark")
 			}
 		})
 	}

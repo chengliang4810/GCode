@@ -48,6 +48,29 @@ func TestConversationRowsSplitAMessageIntoBlockRows(t *testing.T) {
 	}
 }
 
+func TestConversationRowsLongTextHistory(t *testing.T) {
+	entries := transcriptTurns("chat", 100)
+	var cache transcriptCache
+	var rows []conversationRow
+	project := func(entry contracts.Message) []transcriptRow { return cache.rowsFor(entry, false) }
+	allocs := testing.AllocsPerRun(5, func() {
+		rows = conversationRows(entries, false, project)
+	})
+	if allocs > 2 {
+		t.Fatalf("rebuilding the list from cached paragraphs took %.0f allocations", allocs)
+	}
+	ticks := messageRailTicks(entries, rows)
+	if len(rows) != 1300 || len(ticks) != 100 {
+		t.Fatalf("projected %d rows and %d prompts", len(rows), len(ticks))
+	}
+	for i, tick := range ticks {
+		user, assistant := entries[2*i], entries[2*i+1]
+		if rows[tick.Row].Key != user.ID || tick.Prompt != user.Blocks[0].Text || tick.Reply != assistant.Blocks[0].Text {
+			t.Fatalf("incorrect outline at turn %d: %+v", i, tick)
+		}
+	}
+}
+
 // A virtualized transcript builds the rows in view, not every block of every
 // reply: that is what keeps a long conversation's frames cheap.
 func TestTranscriptListBuildsOnlyTheRowsInView(t *testing.T) {

@@ -1,9 +1,6 @@
 package contracts
 
-import (
-	"fmt"
-	"slices"
-)
+import "fmt"
 
 type PlanStep struct {
 	Text   string `json:"step"`
@@ -42,11 +39,13 @@ func (t *ToolCall) CompletedPlan() *PlanProgress {
 }
 
 func LatestProgress(messages []Message) (string, *PlanProgress) {
-	for _, message := range slices.Backward(messages) {
+	for i := len(messages) - 1; i >= 0; i-- {
+		message := &messages[i]
 		if message.Role != "assistant" {
 			continue
 		}
-		for _, block := range slices.Backward(message.Blocks) {
+		for j := len(message.Blocks) - 1; j >= 0; j-- {
+			block := &message.Blocks[j]
 			if plan := block.Tool.CompletedPlan(); plan != nil {
 				return message.ID + ":" + block.ID, plan
 			}

@@ -65,6 +65,24 @@ func TestChatRejectsReusedToolCallIndexForAnotherCall(t *testing.T) {
 	}
 }
 
+func TestChatRepeatedChoicesDoNotLeakIntoFollowingEvents(t *testing.T) {
+	decoder := chatAdapter{}.decoder()
+	for _, event := range []string{
+		`{"choices":[{},{"delta":{"content":"stale","tool_calls":[{"id":"hidden","function":{"name":"write","arguments":"{}"}}]},"finish_reason":"tool_calls"}],"choices":[{}]}`,
+		`{"choices":[{},{}]}`,
+		`{"choices":[{"delta":{"content":"answer"},"finish_reason":"stop"}]}`,
+		`[DONE]`,
+	} {
+		if _, err := decoder.consume(event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := decoder.finish()
+	if err != nil || result.Message.Text != "answer" || result.Stop != StopComplete || len(result.Message.Calls) != 0 {
+		t.Fatalf("discarded choices appeared in the next event: %+v %v", result, err)
+	}
+}
+
 func TestSystemTextPreservedByChatAndResponses(t *testing.T) {
 	system := "user content SYSTEM_PROMPT_DYNAMIC_BOUNDARY\n\nper-request context"
 	req := Request{System: system, Sections: []SystemSection{{Kind: "goal", Dynamic: true, Start: strings.Index(system, "per-request")}}}

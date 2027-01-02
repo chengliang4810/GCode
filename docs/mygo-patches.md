@@ -1,6 +1,6 @@
-# MyGo v1.0.0-beta.16 固定补丁
+# MyGo v1.0.0-beta.20 固定补丁
 
-GCode 使用 [MyGo v1.0.0-beta.16](https://github.com/egoist/mygo/releases/tag/v1.0.0-beta.16)，上游提交 `0ead0c07101e904f82fa9d5882052007ae6ed87c`。2026-12-26 已核对发布标签与 Go 模块。上游校验和为 `h1:+rh3W+Kqo3TWPLqt3mcFfKF4OkUl3VTw5aCJDcc40PM=`。本地修订 `rcode-native-ui.64` 包含 16 份补丁，`go.mod` 指向 `./third_party/mygo`。
+GCode 使用 [MyGo v1.0.0-beta.20](https://github.com/egoist/mygo/releases/tag/v1.0.0-beta.20)，上游提交 `3d5e7e3b8e27c31eb659361ed9a400709088e0c8`。2027-01-02 已核对发布标签与 Go 模块。上游校验和为 `h1:oETA0KMQhWFNGQ+iAfmQrbnWRAru7eUY9p2+iHohWOI=`。本地修订 `rcode-native-ui.65` 包含 16 份补丁，`go.mod` 指向 `./third_party/mygo`。
 
 ## 当前补丁
 
@@ -8,22 +8,22 @@ GCode 使用 [MyGo v1.0.0-beta.16](https://github.com/egoist/mygo/releases/tag/v
 
 | 编号 | 用途 | 保留原因 |
 | --- | --- | --- |
-| [02](../patches/mygo-v1.0.0-beta.16-02-build-and-packaging.patch) | 构建与打包 | 桌面安装器、归档与安装脚本的 amd64 产物名使用 x86。沿用新版归档可执行文件清单。上游命名讨论见 [#1900](https://github.com/egoist/mygo/pull/1900)。 |
-| [04](../patches/mygo-v1.0.0-beta.16-04-inline-link-input.patch) | 行内链接键盘操作 | 仅允许真正的链接接收焦点，回车和空格优先交给链接自身处理。拖选使用上游 [#3460](https://github.com/egoist/mygo/pull/3460)。 |
-| [05](../patches/mygo-v1.0.0-beta.16-05-headless-e2e.patch) | 无头桌面 E2E | 独立测试构建使用内存平台运行完整事件和渲染循环。上游 [apptest](https://github.com/egoist/mygo/pull/1768) 的对话框、通知和徽章测试不能覆盖整个窗口，见 [#2508](https://github.com/egoist/mygo/issues/2508)。 |
-| [06](../patches/mygo-v1.0.0-beta.16-06-loading-start.patch) | 加载指示器 | `loading.Options.Start` 以任务开始时间为动画起点，视图重建后相位延续。 |
-| [08](../patches/mygo-v1.0.0-beta.16-08-microphone.patch) | Windows 麦克风 | 默认麦克风采集单声道样本供本地离线听写。来源见 [Alma 对照](alma-reference.md)。 |
-| [09](../patches/mygo-v1.0.0-beta.16-09-attachment-names.patch) | 引用名称 | 复制富文本为纯文本时保留有名称的附件，跳过匿名对象。富文本格式继续保留引用标识。 |
-| [10](../patches/mygo-v1.0.0-beta.16-10-paste-command.patch) | 粘贴处理 | 键盘粘贴、粘贴并匹配样式、右键菜单均经过已有的 `OnCommand`，输入框统一处理图片和结构化引用。普通文字交回编辑器。 |
-| [11](../patches/mygo-v1.0.0-beta.16-11-compact-diff.patch) | 工具差异预览 | `DiffState.NoSeparators` 省去折叠条及占位。工具详情只显示变更和相邻上下文，完整 Git 差异视图沿用原有展开操作。 |
-| [12](../patches/mygo-v1.0.0-beta.16-12-selection-escape.patch) | 跨行选区取消 | 上游虚拟列表会保留滚出屏幕的已选行。删除应用层复制缓存。Esc 清除活动选区，无选区时继续由应用处理。 |
-| [13](../patches/mygo-v1.0.0-beta.16-13-background-webview-capture.patch) | Windows 后台网页截图 | 主窗口最小化时，已离开布局的 WebView2 在取图期间仍须绘制。只对正在取图的页面生效，取图结束后按当前窗口状态恢复。 |
-| [14](../patches/mygo-v1.0.0-beta.16-14-release-webview-environment.patch) | Windows 浏览器退出 | 在 UI 线程退出前释放创建 WebView2 环境时持有的引用。多标签、多环境的窗口关闭后，进程应能正常结束。 |
-| [15](../patches/mygo-v1.0.0-beta.16-15-webview-clipping-input.patch) | 网页小窗与后台页面 | 按窗口坐标计算原生网页的裁剪和遮挡区域。缩小后的网页能完整显示，同时设置了 `IgnoreInput` 和 `AccessHidden` 的页面会将点击留给上层界面。 |
-| [16](../patches/mygo-v1.0.0-beta.16-16-signal-text-history.patch) | 文本输入的变更通知 | Signal 绑定的输入框和多行文本框统一按绑定值判断变更。输入、撤销、重做各通知一次，程序赋值保持静默。回归见 `TestOnChangeSignalTextHistory`。 |
-| [17](../patches/mygo-v1.0.0-beta.16-17-updater-activity.patch) | 更新检查状态 | 首次检查和复查时通知桌面开始与结束，状态和可用版本一次读取。 |
-| [18](../patches/mygo-v1.0.0-beta.16-18-markdown-math.patch) | 数学环境、行内公式与金额 | `ExtMathEnvironments` 让独立的数学环境保持完整，避免等号、负号被解析为标题或列表。`InlineMathView` 在定界符闭合后挂载原生元素，允许异步排版完成后改变尺寸，保留链接、格式和复制源文。数字开头的金额遇到行内代码时停止配对。回归见 `TestBareMathEnvironments`、`TestDollarMathDigits`、`TestInlineMathViewStreaming`、`TestInlineMathViewCopy` 和 `TestMathInlineAndDisplayContexts`。 |
-| [19](../patches/mygo-v1.0.0-beta.16-19-markdown-quote.patch) | 引用背景 | 对话主题设置 `QuoteBackground` 后，普通引用使用带内边距的背景。警告块和未设置该字段的工作区保留原样。 |
+| [02](../patches/mygo-v1.0.0-beta.20-02-build-and-packaging.patch) | 构建与打包 | 桌面安装器、归档与安装脚本的 amd64 产物名使用 x86。沿用新版归档可执行文件清单。上游命名讨论见 [#1900](https://github.com/egoist/mygo/pull/1900)。 |
+| [04](../patches/mygo-v1.0.0-beta.20-04-inline-link-input.patch) | 行内链接键盘操作 | 仅允许真正的链接接收焦点，回车和空格优先交给链接自身处理。拖选使用上游 [#3460](https://github.com/egoist/mygo/pull/3460)。 |
+| [05](../patches/mygo-v1.0.0-beta.20-05-headless-e2e.patch) | 无头桌面 E2E | 独立测试构建使用内存平台运行完整事件和渲染循环。上游 [apptest](https://github.com/egoist/mygo/pull/1768) 的对话框、通知和徽章测试不能覆盖整个窗口，见 [#2508](https://github.com/egoist/mygo/issues/2508)。 |
+| [06](../patches/mygo-v1.0.0-beta.20-06-loading-start.patch) | 加载指示器 | `loading.Options.Start` 以任务开始时间为动画起点，视图重建后相位延续。 |
+| [08](../patches/mygo-v1.0.0-beta.20-08-microphone.patch) | Windows 麦克风 | 默认麦克风采集单声道样本供本地离线听写。来源见 [Alma 对照](alma-reference.md)。 |
+| [09](../patches/mygo-v1.0.0-beta.20-09-attachment-names.patch) | 引用名称 | 复制富文本为纯文本时保留有名称的附件，跳过匿名对象。富文本格式继续保留引用标识。 |
+| [10](../patches/mygo-v1.0.0-beta.20-10-paste-command.patch) | 粘贴处理 | 键盘粘贴、粘贴并匹配样式、右键菜单均经过已有的 `OnCommand`，输入框统一处理图片和结构化引用。普通文字交回编辑器。 |
+| [11](../patches/mygo-v1.0.0-beta.20-11-compact-diff.patch) | 工具差异预览 | `DiffState.NoSeparators` 省去折叠条及占位。工具详情只显示变更和相邻上下文，完整 Git 差异视图沿用原有展开操作。 |
+| [12](../patches/mygo-v1.0.0-beta.20-12-selection-escape.patch) | 跨行选区取消 | 上游虚拟列表会保留滚出屏幕的已选行。删除应用层复制缓存。Esc 清除活动选区，无选区时继续由应用处理。 |
+| [13](../patches/mygo-v1.0.0-beta.20-13-background-webview-capture.patch) | Windows 后台网页截图 | 主窗口最小化时，已离开布局的 WebView2 在取图期间仍须绘制。只对正在取图的页面生效，取图结束后按当前窗口状态恢复。 |
+| [14](../patches/mygo-v1.0.0-beta.20-14-release-webview-environment.patch) | Windows 浏览器退出 | 在 UI 线程退出前释放创建 WebView2 环境时持有的引用。多标签、多环境的窗口关闭后，进程应能正常结束。 |
+| [15](../patches/mygo-v1.0.0-beta.20-15-webview-clipping-input.patch) | 网页小窗与后台页面 | 按窗口坐标计算原生网页的裁剪和遮挡区域。缩小后的网页能完整显示，同时设置了 `IgnoreInput` 和 `AccessHidden` 的页面会将点击留给上层界面。 |
+| [16](../patches/mygo-v1.0.0-beta.20-16-signal-text-history.patch) | 文本输入的变更通知 | Signal 绑定的输入框和多行文本框统一按绑定值判断变更。输入、撤销、重做各通知一次，程序赋值保持静默。回归见 `TestOnChangeSignalTextHistory`。 |
+| [17](../patches/mygo-v1.0.0-beta.20-17-updater-activity.patch) | 更新检查状态 | 首次检查和复查时通知桌面开始与结束，状态和可用版本一次读取。 |
+| [18](../patches/mygo-v1.0.0-beta.20-18-markdown-math.patch) | 数学环境、行内公式与金额 | `ExtMathEnvironments` 让独立的数学环境保持完整，避免等号、负号被解析为标题或列表。`InlineMathView` 在定界符闭合后挂载原生元素，允许异步排版完成后改变尺寸，保留链接、格式和复制源文。数字开头的金额遇到行内代码时停止配对。回归见 `TestBareMathEnvironments`、`TestDollarMathBoundaries`、`TestInlineMathViewStreaming`、`TestInlineMathViewCopy` 和 `TestMathInlineAndDisplayContexts`。 |
+| [19](../patches/mygo-v1.0.0-beta.20-19-markdown-quote.patch) | 引用背景 | 对话主题设置 `QuoteBackground` 后，普通引用使用带内边距的背景。警告块和未设置该字段的工作区保留原样。 |
 
 ## 删除记录与取舍
 
@@ -49,7 +49,11 @@ GCode 使用 [MyGo v1.0.0-beta.16](https://github.com/egoist/mygo/releases/tag/v
 
 ## 验证
 
-本次用 Go `-overlay` 逐组换回 beta.16 的原始实现，保持同一组测试和调用接口。差异预览保留 `NoSeparators` 字段供测试设置，仅换回排版逻辑。下表各项在本地补丁启用时均通过。
+beta.20 的 16 份补丁从未修改的模块依次重放，4,959 个文件与源码锁逐字节一致。04 通过新版节点的键盘回调处理链接，10 使用已本地化的粘贴菜单，12 在取消选区时停止边缘滚动和触摸拖动。14 保留重复退出保护，在锁外释放 WebView2 环境。15 保留两阶段布局，按全局坐标裁剪。18 沿用上游对金额和变量的边界判断，补充金额后接行内代码的回归。
+
+`go tool mygo migrate-ui` 针对 1.0 以前的接口。此次检查了独立副本中的 29 个改写文件和 52 条提示。GCode 已使用 1.0 的信号和绑定，保留应用方法显式接收的窗口上下文。
+
+以下为 beta.16 时的历史回归。使用 Go `-overlay` 逐组换回 beta.16 的原始实现，保持同一组测试和调用接口。差异预览保留 `NoSeparators` 字段供测试设置，仅换回排版逻辑。下表各项在本地补丁启用时均通过。
 
 | 补丁 | 换回上游行为后的实测结果 | 回归测试 |
 | --- | --- | --- |
@@ -66,7 +70,8 @@ GCode 使用 [MyGo v1.0.0-beta.16](https://github.com/egoist/mygo/releases/tag/v
 ```sh
 go run ./scripts/check-framework.go
 go test -tags=integration -count=1 ./scripts/frameworkpin
-go test -count=1 github.com/egoist/mygo/ui github.com/egoist/mygo/ui/richtext github.com/egoist/mygo/ui/editor
+go test -count=1 github.com/egoist/mygo/ui github.com/egoist/mygo/ui/richtext github.com/egoist/mygo/ui/editor github.com/egoist/mygo/ui/markdown/...
+go test -count=1 ./internal/linkui ./internal/desktop -run 'Test(LinkNativeActivationAndPreference|MathInlineAndDisplayContexts)'
 go test -count=1 ./internal/desktop -run 'Test(ComposerPromptClipboardReference|ComposerPastesClipboardImageFromItsShortcut|ActivityDiffCollapsesDistantContext|ActivityDiffFillsViewportWidth|TranscriptSelectionCopiesAfterItsRowsScrollOut)'
 go tool mygo vet .
 go run ./scripts/desktop-e2e

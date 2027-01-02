@@ -65,14 +65,15 @@ func (a *App) browsePromptHistory(s *promptEditor, key ui.Key) bool {
 	}
 
 	var text richtext.Text
-	if key == ui.KeyUp {
+	switch key {
+	case ui.KeyUp:
 		if h.next == len(h.entries) {
 			return true
 		}
 		h.next++
-	} else if key == ui.KeyEscape {
+	case ui.KeyEscape:
 		h.next = 0
-	} else {
+	default:
 		h.next--
 	}
 	if h.next == 0 {

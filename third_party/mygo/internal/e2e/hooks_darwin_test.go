@@ -448,6 +448,10 @@ func pinchPage(*mygo.Window, int, float64, float64, ...float64) bool { return fa
 // and dismissPageMenu.
 const pageMenusHooked = true
 
+// pageMenusDownload tells that the web view's menu has items that
+// download, which App Store builds leave out.
+const pageMenusDownload = !darwin.TestAppStore
+
 // rightClickPage right-clicks (x, y) in a window's page.
 func rightClickPage(w *mygo.Window, x, y float64) bool {
 	waitOnScreen(w)
@@ -558,3 +562,7 @@ func pointerOnContent(*mygo.Window, float64, float64) {}
 // accessCan reports whether assistive technology can do an action: on
 // macOS, all the tests do.
 func accessCan(string) bool { return true }
+
+// newScreenSampler: only Windows reads the screen over native UI without
+// the main thread.
+func newScreenSampler(*mygo.Window) pixelReader { return nil }

@@ -45,9 +45,10 @@ func explicitColor(model, spec string) (ir.RGBA, bool) {
 	case "rgb", "RGB", "gray", "cmyk":
 		components := strings.Split(spec, ",")
 		count := 3
-		if model == "gray" {
+		switch model {
+		case "gray":
 			count = 1
-		} else if model == "cmyk" {
+		case "cmyk":
 			count = 4
 		}
 		if len(components) != count {
@@ -67,9 +68,10 @@ func explicitColor(model, spec string) (ir.RGBA, bool) {
 			}
 			values[i] = n
 		}
-		if model == "gray" {
+		switch model {
+		case "gray":
 			values[1], values[2] = values[0], values[0]
-		} else if model == "cmyk" {
+		case "cmyk":
 			for i := range 3 {
 				values[i] = max(0, 1-values[i]-values[3])
 			}

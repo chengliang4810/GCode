@@ -124,7 +124,7 @@ func chooseLANAddress(addresses []string) (string, error) {
 	if ipv6 != "" {
 		return ipv6, nil
 	}
-	return "", errors.New("No private network address found. Set an address or relay in Advanced settings.")
+	return "", errors.New("no private network address found — set an address or relay in Advanced settings")
 }
 
 func QR(link string) ([][]bool, error) {

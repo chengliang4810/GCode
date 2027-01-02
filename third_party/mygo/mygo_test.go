@@ -148,6 +148,16 @@ func testWindow(t *testing.T, opts WindowOptions) (*Window, *fake.Window) {
 	return w, fw
 }
 
+// needsPages skips a test of what only pages use, which builds with the
+// tag mygo_nowebview leave out (webViewBuilt): the fake backend still
+// makes a window without Content there, but nothing serves its page.
+func needsPages(t *testing.T) {
+	t.Helper()
+	if !webViewBuilt {
+		t.Skip("built with mygo_nowebview: no page is served")
+	}
+}
+
 func fakeWindow(w *Window) *fake.Window {
 	return onMainValue(func() *fake.Window { return w.native.(*fake.Window) })
 }
@@ -883,6 +893,7 @@ func TestMessagesNeedTheSecret(t *testing.T) {
 }
 
 func TestWindowControls(t *testing.T) {
+	needsPages(t)
 	// The controls that place a window are bound by BindWindowControls,
 	// and until then a page calling one is told to call it.
 	if err := notBound("mygo:window.SetSize"); !strings.Contains(err.Error(), "mygo.BindWindowControls") {
@@ -1411,6 +1422,19 @@ func TestEval(t *testing.T) {
 	if v, err := w.Page().Eval("void 0"); v != nil || err != nil {
 		t.Errorf("Eval undefined = %v, %v", v, err)
 	}
+	// Text cut in the middle of an emoji holds half of a surrogate pair,
+	// in what the code returns and in what it throws.
+	fw.AsyncFunction = func(string) (string, error) { return `{"ok":true,"v":["a\ud83d"]}`, nil }
+	if v, err := w.Page().Eval("cut"); err != nil || !reflect.DeepEqual(v, []any{"a\uFFFD"}) {
+		t.Errorf("Eval of a cut emoji = %q, %v", v, err)
+	}
+	if v, err := EvalAs[[]string](w.Page(), "cut"); err != nil || !slices.Equal(v, []string{"a\uFFFD"}) {
+		t.Errorf("EvalAs of a cut emoji = %q, %v", v, err)
+	}
+	fw.AsyncFunction = func(string) (string, error) { return `{"ok":false,"e":"a\ud83d"}`, nil }
+	if _, err := w.Page().Eval("cut"); !errors.As(err, &evalErr) || evalErr.Message != "a\uFFFD" {
+		t.Errorf("Eval throwing a cut emoji = %v", err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	fw.AsyncFunction = func(string) (string, error) { return "", fake.ErrNoReply }
@@ -1617,6 +1641,7 @@ func request(t *testing.T, fw *fake.Window, method, url string, body io.Reader) 
 }
 
 func TestProtocol(t *testing.T) {
+	needsPages(t)
 	if err := protocol.Handle("http", http.NotFoundHandler()); err == nil {
 		t.Error("registering http should fail")
 	}
@@ -1679,6 +1704,7 @@ func TestProtocol(t *testing.T) {
 }
 
 func TestProtocolCORS(t *testing.T) {
+	needsPages(t)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/data", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Count", "3")
@@ -1691,8 +1717,8 @@ func TestProtocolCORS(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer protocol.Unhandle("assets")
-	defer func(v bool) { schemeHosts = v }(schemeHosts)
-	schemeHosts = true // as on Windows
+	defer func(v bool, s string) { schemeHosts, schemeHostScheme = v, s }(schemeHosts, schemeHostScheme)
+	schemeHosts, schemeHostScheme = true, "http" // as on Windows
 	_, fw := testWindow(t, WindowOptions{Page: PageOptions{TrustedOrigins: []string{"https://app.example.com"}}})
 
 	send := func(method, path, origin string, extra http.Header) *recorder {
@@ -1743,6 +1769,32 @@ func TestProtocolCORS(t *testing.T) {
 		}
 	}
 
+	// On Android, custom schemes are served at https://<scheme>.localhost.
+	schemeHostScheme = "https"
+	for _, origin := range []string{
+		"https://mygo.localhost",
+		"https://assets.localhost",
+		"https://abc.assets.localhost",
+	} {
+		rec := send("GET", "/data", origin, nil)
+		if got := rec.header.Get("Access-Control-Allow-Origin"); got != origin {
+			t.Errorf("android %s: Access-Control-Allow-Origin = %q, want %q", origin, got, origin)
+		}
+	}
+	if got := send("GET", "/data", "http://mygo.localhost", nil).header.Get("Access-Control-Allow-Origin"); got != "" {
+		t.Errorf("http://mygo.localhost on android got Access-Control-Allow-Origin %q", got)
+	}
+	if rec := send("OPTIONS", "/data", "https://mygo.localhost", http.Header{
+		"Access-Control-Request-Method":  {"POST"},
+		"Access-Control-Request-Headers": {"content-type"},
+	}); rec.status != http.StatusNoContent ||
+		rec.header.Get("Access-Control-Allow-Origin") != "https://mygo.localhost" ||
+		rec.header.Get("Access-Control-Allow-Methods") != "POST" ||
+		rec.header.Get("Access-Control-Allow-Headers") != "content-type" {
+		t.Errorf("android preflight: %d %q %v", rec.status, rec.body.String(), rec.header)
+	}
+	schemeHostScheme = "http"
+
 	// Elsewhere, http://<scheme>.localhost is a server on the loopback
 	// interface, not the app.
 	schemeHosts = false
@@ -1789,6 +1841,7 @@ func (r *bodyRecorder) WriteBody(p []byte) error {
 }
 
 func TestProtocolBodyWriter(t *testing.T) {
+	needsPages(t)
 	const size = 640 << 10 // two and a half chunks
 	var written int
 	var writeErr error
@@ -1854,6 +1907,7 @@ func TestWindowAllClosedOnce(t *testing.T) {
 }
 
 func TestFrontend(t *testing.T) {
+	needsPages(t)
 	w, fw := testWindow(t, WindowOptions{})
 	if !slices.Contains(fw.Opts.Schemes, "mygo") {
 		t.Errorf("windows must handle the mygo scheme: %v", fw.Opts.Schemes)
@@ -1920,6 +1974,7 @@ func TestFrontend(t *testing.T) {
 }
 
 func TestFileServer(t *testing.T) {
+	needsPages(t)
 	fsys := fstest.MapFS{
 		"index.html":    {Data: []byte("<!doctype html>index")},
 		"assets/app.js": {Data: []byte("console.log(1)")},
@@ -2220,6 +2275,7 @@ func TestPaths(t *testing.T) {
 		{"/opt/my-app/my-app", "/opt/my-app"},
 		{`/tmp/go-build123/b001/exe/app`, "/work/resources"},
 		{`/tmp/go-build123/b001/app.test`, "/work/resources"},
+		{"/cache/ab/" + strings.Repeat("ab", 32) + "-d/app", "/work/resources"},
 	} {
 		exe, want := filepath.FromSlash(c.exe), filepath.FromSlash(c.want)
 		if got := resourcesDir(exe, filepath.FromSlash("/work")); got != want {

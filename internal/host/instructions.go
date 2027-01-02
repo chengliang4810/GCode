@@ -83,7 +83,7 @@ func (e *Host) WriteGlobalInstructions(ctx context.Context, expected, text strin
 		return err
 	}
 	if current != expected {
-		return errors.New("AGENTS.md changed since it was opened. Copy your draft before reloading.")
+		return errors.New("AGENTS.md changed since you opened it — copy your draft before reloading")
 	}
 	return storage.WriteBytesRoot(root, "AGENTS.md", []byte(text))
 }

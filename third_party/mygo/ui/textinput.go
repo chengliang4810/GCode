@@ -77,6 +77,9 @@ func (e *engine) updateTextInput() {
 		}
 	}
 	state := ed.inputState()
+	if state.Active && e.touch != nil {
+		state.ShowKeyboard += e.touch.keyboardShows()
+	}
 	e.tellTextInput(e.windowInput(state))
 	e.updatePrimary(ed, state)
 }
@@ -95,7 +98,7 @@ func (e *engine) tellTextInput(t platform.TextInputState) {
 // inputStyle is the look of text inputs and text areas.
 var inputStyle = &lazyStyle{make: func() style.Attr {
 	return style.Of(
-		style.Padding(6, 10), style.MinHeight(28), style.MinWidth(80), themedRadius(6), style.Overflow(style.Clip),
+		style.Padding(6, 10), style.MinWidth(80), themedRadius(6), style.Overflow(style.ClipX),
 		style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Cursor(style.CursorText),
 		style.Hover(style.BorderColor(style.Palette.BorderStrong)),
 		style.Focused(style.BorderColor(style.Palette.Accent)),
@@ -151,8 +154,8 @@ func TextInputBufferBase(buf *TextBuffer) *TextInputElement {
 func editMenu(el Element, ed *textEdit) {
 	el.ContextMenu(func(m *Menu) { m.EditItems() })
 	x := ed.e.x(ed.id)
-	open := x.onMenu
-	x.onMenu = func(p Point, keys bool) {
+	open := x.more.onMenu
+	x.moreOf().onMenu = func(p Point, keys bool) {
 		ed.menuAt(p, keys)
 		open(p, keys)
 	}
@@ -403,10 +406,10 @@ func bindLastPlaceholder[V StringValue](el Element, v V, set func(string)) {
 	}
 	e := el.c.e
 	x := e.x(id)
-	x.placeholderBy++
-	by := x.placeholderBy
+	x.accOf().placeholderBy++
+	by := x.acc.placeholderBy
 	bindString(v, func(s string) {
-		if el.node() != 0 && e.x(id).placeholderBy == by {
+		if el.node() != 0 && e.x(id).acc.placeholderBy == by {
 			set(s)
 		}
 	})

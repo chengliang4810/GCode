@@ -24,6 +24,9 @@ func (e *engine) on(kind platform.SurfaceEventKind, fn func(platform.SurfaceEven
 	e.events[kind] = fn
 }
 
+// beforeFrame has the engine run fn right before each frame it presents.
+func (e *engine) beforeFrame(fn func()) { e.beforePresent = append(e.beforePresent, fn) }
+
 // afterFrame has the engine run fn after each frame it presents.
 func (e *engine) afterFrame(fn func()) { e.framed = append(e.framed, fn) }
 
@@ -89,7 +92,7 @@ func (e *engine) takesPointer(id nodeID) bool {
 		return true
 	}
 	x := e.ext[id]
-	return x != nil && x.onScroll != nil
+	return x != nil && x.scroll.onScroll != nil
 }
 
 // paintsBefore reports whether a paints before b: the view before the

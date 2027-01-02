@@ -6,7 +6,7 @@ require (
 	github.com/MoeForge/moego v0.1.0-alpha.6
 	github.com/caelyreth/untie v0.5.3
 	github.com/dlclark/regexp2 v1.12.0
-	github.com/egoist/mygo v1.0.0-beta.16
+	github.com/egoist/mygo v1.0.0-beta.20
 	github.com/fyne-io/image v0.1.1
 	github.com/go-text/typesetting v0.3.5
 	github.com/kbinani/screenshot v0.0.0-20250624051815-089614a94018

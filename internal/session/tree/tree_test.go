@@ -206,3 +206,82 @@ func TestJournalStreamedMessageDeltas(t *testing.T) {
 		rev = next
 	}
 }
+
+func TestJournalProjectKeepsBranchAndEarlierRowsImmutable(t *testing.T) {
+	var file bytes.Buffer
+	header := Header{ID: "session", RootID: "root"}
+	save := func(previous Revision, selection string, rows ...Node) Revision {
+		t.Helper()
+		batch := Begin(header, previous, selection)
+		batch.Set(Message, encodeRows(t, rows...))
+		rev := batch.Finish()
+		if err := batch.Write(&file); err != nil {
+			t.Fatal(err)
+		}
+		return rev
+	}
+	base := Node{ID: "a", Role: "assistant", Text: strings.Repeat("文", 2048)}
+	first := save(Revision{}, "", base)
+	long := base
+	long.Text += strings.Repeat("x", 512)
+	second := save(first, "", long)
+	edit := long
+	edit.Text = base.Text + "中文\n\"" + long.Text[len(base.Text)+19:]
+	third := save(second, "", edit)
+	added := Node{ID: "b", Role: "user", Text: long.Text}
+	fourth := save(third, "", edit, added)
+	shorter := added
+	shorter.Text = base.Text + "!"
+	fifth := save(fourth, "", edit, shorter)
+	sixth := save(fifth, "", edit)
+	seventh := save(sixth, "", base)
+	branch := save(second, "a", base)
+	doc, err := Parse(file.Bytes(), header.ID, header.RootID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		rev  Revision
+		want []Node
+	}{
+		{seventh, []Node{base}}, {fifth, []Node{edit, shorter}},
+		{fourth, []Node{edit, added}}, {branch, []Node{base}},
+		{third, []Node{edit}}, {second, []Node{long}}, {first, []Node{base}},
+	} {
+		state, _, err := doc.Project(tc.rev.Head)
+		if err != nil || !slices.EqualFunc(state[Message], encodeRows(t, tc.want...), func(a, b json.RawMessage) bool {
+			return bytes.Equal(a, b)
+		}) {
+			t.Fatalf("incorrect projection for %q: %v", tc.rev.Head, err)
+		}
+	}
+}
+
+func TestJournalProjectRejectsInvalidIntermediateDelta(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		delta entry
+	}{
+		{"overlap", entry{Prefix: 3, Suffix: 2, Value: json.RawMessage(`"x"`)}},
+		{"wrong type", entry{Prefix: 2, Suffix: 1, Value: json.RawMessage("42")}},
+		{"missing tail", entry{Index: 1, Prefix: 2, Suffix: 1, Value: json.RawMessage(`"x"`)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			delta := tc.delta
+			delta.Type, delta.ID, delta.ParentID = Message, "bad", "delta"
+			doc := Journal{
+				index: map[string]int{"base": 0, "delta": 1, "bad": 2, "full": 3, "end": 4},
+				entries: []entry{
+					{Type: Message, ID: "base", Value: json.RawMessage(`"a"`)},
+					{Type: Message, ID: "delta", ParentID: "base", Prefix: 2, Suffix: 1, Value: json.RawMessage(`"b"`)},
+					delta,
+					{Type: Message, ID: "full", ParentID: "bad", Value: json.RawMessage(`"ok"`)},
+					{Type: commit, ID: "end", ParentID: "full"},
+				},
+			}
+			if _, _, err := doc.Project(doc.Head()); err == nil {
+				t.Fatal("a later replacement hid a corrupt delta")
+			}
+		})
+	}
+}

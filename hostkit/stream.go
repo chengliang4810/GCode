@@ -4,7 +4,9 @@ import (
 	"slices"
 
 	"gcode/internal/contracts"
+	"gcode/internal/hostauth"
 	"gcode/internal/projection"
+	"gcode/internal/remote/wire"
 	"gcode/internal/streamtext"
 )
 
@@ -13,11 +15,13 @@ type watchProjection struct {
 	base    contracts.Snapshot
 	reply   liveReply
 	offline bool
+	history []item
 }
 
 func (p *watchProjection) apply(id string, e contracts.Event) (bool, error) {
 	if e.Kind == contracts.EventConnectionDisconnected {
 		p.offline = true
+		p.history = nil
 		return true, nil
 	}
 	// 重放缺少消息替换与域补丁。回执由调用方处理，续接快照到达后再开放操作。
@@ -30,8 +34,9 @@ func (p *watchProjection) apply(id string, e contracts.Event) (bool, error) {
 			return false, err
 		}
 		p.base = next
+		p.history = nil
 		p.offline = false
-		if e.Replaces(contracts.DomainMessages) && !e.MessagesUnchanged {
+		if !e.MessagesUnchanged && (e.Replaces(contracts.DomainMessages) || p.reply.patchedBy(e.Update)) {
 			p.reply = liveReply{revision: next.Revision}
 		}
 		return true, nil
@@ -44,10 +49,55 @@ func (p *watchProjection) apply(id string, e contracts.Event) (bool, error) {
 	return p.reply.revision != previous, nil
 }
 
+func (p *watchProjection) frame(id string, scope hostauth.Scope, work bool) (string, bool) {
+	m := p.reply.message
+	messages := p.base.Messages[id]
+	last := len(messages) - 1
+	if p.offline || !m.Streaming || m.SessionID != id || last < 1 ||
+		messages[last].ID != m.ID || contracts.ActiveRunID(p.base, id) != m.TurnID {
+		p.history = nil
+		return project(p.snapshot(), id, scope, p.offline, work)
+	}
+
+	// 续写可能与前面的助手消息合并。只复用最近一组助手消息之前、无需计时或答题的行。
+	start := last
+	for start > 0 && messages[start-1].Role == "assistant" {
+		start--
+	}
+	v := view{SessionID: id, Messages: p.history}
+	if v.Messages == nil {
+		v.Messages = []item{}
+		general := p.base.Settings.General
+		live, prompt := v.appendMessages(messages[:start], general.CompactMode, general.AutoExpandToolGroups)
+		if live || prompt >= 0 {
+			return project(p.snapshot(), id, scope, p.offline, work)
+		}
+	}
+	kept := len(v.Messages)
+	tail := make([]contracts.Message, len(messages)-start)
+	copy(tail, messages[start:last])
+	tail[len(tail)-1] = m
+	frame, live := v.encode(p.base, scope, work, tail)
+	clear(v.Messages[kept:])
+	p.history = v.Messages[:kept]
+	return frame, live
+}
+
 type liveReply struct {
 	revision        uint64
 	message         contracts.Message
 	text, reasoning streamtext.Buffer
+}
+
+func (r *liveReply) patchedBy(update contracts.StateUpdate) bool {
+	patch, ok := update.(*wire.PatchSet)
+	if !ok || r.message.ID == "" || patch.Revision < r.revision {
+		return false
+	}
+	// 其他会话或历史条目的更新不包含这条回复尚未写入快照的增量。
+	return slices.ContainsFunc(patch.Ops, func(op wire.PatchOp) bool {
+		return op.Domain == contracts.DomainMessages && op.SessionID == r.message.SessionID && op.ID == r.message.ID
+	})
 }
 
 func (r *liveReply) apply(id string, e contracts.Event, base *contracts.Snapshot) {

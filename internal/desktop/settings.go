@@ -86,31 +86,48 @@ func (a *App) settingsNavigation() {
 			a.navigate(route)
 		})
 		query := ui.NewSignal("")
-		search := designsystem.TextInputSignal(query).Placeholder(tr("Search settings"))
+		search := designsystem.SearchField(query).Placeholder(tr("Search settings"))
 		search.Element.Key("settings-search").Label(tr("Search settings")).Style(style.Width(style.Fill), style.Margin(0, 0, 6, 0))
+		open := func(section string) {
+			a.clearShortcutRecording()
+			a.selectSettingsSection(section)
+		}
+		filtering := ui.NewMemo(func() bool { return strings.TrimSpace(query.Get()) != "" })
+		results := ui.NewMemoFunc(func() []string {
+			q := strings.ToLower(strings.TrimSpace(query.Get()))
+			names := a.sections()
+			if q == "" {
+				return names
+			}
+			return slices.DeleteFunc(names, func(name string) bool {
+				return !strings.Contains(strings.ToLower(name), q) && !strings.Contains(strings.ToLower(tr(name)), q)
+			})
+		}, slices.Equal[[]string])
+		search.OnSubmit(func() {
+			if matches := results.Peek(); len(matches) > 0 && filtering.Peek() {
+				open(matches[0])
+			}
+		})
 		designsystem.PageScrollViewport(ui.NewScrollState()).Key("settings-navigation").Label(tr("Settings navigation")).Style(style.Grow(1), style.Gap(2)).Children(func() {
 			ui.Dynamic(func() {
-				q := strings.ToLower(strings.TrimSpace(query.Get()))
-				for _, name := range a.sections() {
-					if !strings.Contains(strings.ToLower(tr(name)+" "+name), q) {
-						continue
-					}
-					section := name
-					if name == "Model settings" || name == "Files" {
+				names := results.Get()
+				if len(names) == 0 {
+					label := tr("No results")
+					ui.Text(label).Key("settings-no-results").Role(ui.RoleStatus).Label(label).Style(style.Padding(8), style.TextColor(style.Palette.TextMuted))
+					return
+				}
+				showGroups := !filtering.Get()
+				for _, section := range names {
+					if showGroups && (section == "Model settings" || section == "Files") {
 						ui.Spacer().Style(style.Height(12))
 					}
 					selected := func() bool { return a.settingsSectionSignal().Get() == section }
-					b := controlNavButtonNatural(tr(section), false).Key("settings-nav-"+section).Style(style.Width(style.Fill),
-						style.Dynamic(func() style.Attr {
-							if selected() {
-								return style.Background(style.Palette.SurfacePressed)
-							}
-							return style.Of()
-						}))
+					b := controlNavButtonNatural(tr(section), selected).Key("settings-nav-" + section).Style(style.Width(style.Fill))
 					ui.Effect(func() {
 						current := ui.CurrentNone
 						if selected() {
 							current = ui.CurrentPage
+							b.ScrollIntoView(ui.ScrollIntoViewOptions{})
 						}
 						b.Current(current)
 					})
@@ -118,7 +135,7 @@ func (a *App) settingsNavigation() {
 						icon(settingsIcon(section), max(float32(15), design.TextSize(design.TextBase)))
 						ui.Text(tr(section)).Style(style.MinWidth(0), style.Shrink(1), style.FontSize(design.TextSize(design.TextBase)), style.FontWeight(500))
 					})
-					b.OnClick(func() { a.clearShortcutRecording(); a.selectSettingsSection(section) })
+					b.OnClick(func() { open(section) })
 				}
 			})
 		})
@@ -242,7 +259,7 @@ func (a *App) settingsChoice(label string, value *string, options []settingOptio
 			filter := ui.NewSignal("")
 			if searchable {
 				panel.Style(style.Width(220))
-				input := designsystem.TextInputSignal(filter).Placeholder(tr("Search fonts"))
+				input := designsystem.SearchField(filter).Placeholder(tr("Search fonts"))
 				input.Element.Key("font-search").Label(tr("Search fonts")).AutoFocus().Style(style.Width(style.Fill), style.Margin(3, 3, 6, 3))
 			}
 			designsystem.ScrollViewport(ui.NewScrollState()).Key("options-scroll").Style(style.MaxHeight(280)).Children(func() {

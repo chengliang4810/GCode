@@ -1,0 +1,15 @@
+diff --git a/internal/windows/app.go b/internal/windows/app.go
+index 01bfd9a5..d3a0378c 100644
+--- a/internal/windows/app.go
++++ b/internal/windows/app.go
+@@ -437,6 +437,10 @@ func (b *Backend) Exiting() {
+ 	b.postedMu.Lock()
+ 	b.posted = nil
+ 	b.postedMu.Unlock()
++	// Release createEnvironmentWith's reference on its own thread while
++	// WebView2 can still call back into Go, before ExitProcess.
++	release(b.env)
++	b.env = 0
+ 	for _, t := range b.trays {
+ 		t.Destroy()
+ 	}

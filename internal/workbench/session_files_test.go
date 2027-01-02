@@ -81,7 +81,7 @@ func TestSessionExplorerSeparatesRootsAndPreservesFolderState(t *testing.T) {
 			s.Update(snapshot)
 			s.SwitchSession(one.ID)
 			tt := ui.NewTester(s.FilesView, 320, 700)
-			if roots := s.filesIn(""); len(roots) != 1 || roots[0].Path != "docs" {
+			if roots := s.filesIn(""); len(roots) != 1 || s.explorerFiles()[roots[0].index].Path != "docs" {
 				t.Fatalf("mixed project roots: %+v", roots)
 			}
 			if tt.HasText("one.txt") {

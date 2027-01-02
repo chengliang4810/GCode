@@ -35,7 +35,7 @@ const sessionEncodingEntries = 4096
 
 type encodedMessage[T any] struct {
 	value T
-	data  []byte
+	row   tree.EncodedRow
 	cost  int
 }
 type encodedMessages[T any] struct{ entries []encodedMessage[T] }
@@ -164,27 +164,36 @@ func (cache *encodedMessages[T]) encode(enc *sessionEncoder, owner *sessionEncod
 		enc.batch.Set(kind, nil)
 		return
 	}
-	rows := make([]json.RawMessage, len(source))
-	for i := range cache.entries {
-		rows[i] = cache.entries[i].data
-	}
+	var uncached []tree.EncodedRow
 	for i := match; i < len(source); i++ {
-		rows[i], enc.err = json.Marshal(&source[i])
-		if enc.err != nil {
+		data, err := json.Marshal(&source[i])
+		if err != nil {
+			enc.err = err
 			return
 		}
-		if i != len(cache.entries) || owner.entries >= sessionEncodingEntries || owner.weight+len(rows[i]) > sessionEncodingLimit {
-			continue
+		row := tree.NewEncodedRow(data)
+		if i == len(cache.entries) && owner.entries < sessionEncodingEntries && owner.weight+len(data) <= sessionEncodingLimit {
+			frozen := clone(source[i])
+			cost := len(data) + 2*int(reflect.TypeFor[encodedMessage[T]]().Size()) + ownedEncodingBytes(reflect.ValueOf(&frozen).Elem(), make(map[uintptr]bool))
+			// Message.Clone bounds annotations. A clipped key cannot identify the original JSON.
+			if owner.weight+cost <= sessionEncodingLimit && reflect.DeepEqual(&frozen, &source[i]) {
+				cache.entries = append(cache.entries, encodedMessage[T]{value: frozen, row: row, cost: cost})
+				owner.weight += cost
+				owner.entries++
+				continue
+			}
 		}
-		frozen := clone(source[i])
-		cost := len(rows[i]) + 2*int(reflect.TypeFor[encodedMessage[T]]().Size()) + ownedEncodingBytes(reflect.ValueOf(&frozen).Elem(), make(map[uintptr]bool))
-		if owner.weight+cost <= sessionEncodingLimit {
-			cache.entries = append(cache.entries, encodedMessage[T]{value: frozen, data: rows[i], cost: cost})
-			owner.weight += cost
-			owner.entries++
+		if uncached == nil {
+			uncached = make([]tree.EncodedRow, 0, len(source)-i)
 		}
+		uncached = append(uncached, row)
 	}
-	enc.batch.Set(kind, rows)
+	enc.batch.SetRows(kind, len(source), func(i int) tree.EncodedRow {
+		if i < len(cache.entries) {
+			return cache.entries[i].row
+		}
+		return uncached[i-len(cache.entries)]
+	})
 }
 
 func RestoreJournal(j *tree.Journal, head string) (Record, tree.Revision, error) {

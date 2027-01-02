@@ -331,7 +331,7 @@ func (a *App) paintPaneSeamHandles(p *ui.Painter, area worklayout.Rect, tree wor
 		if !segment.OK {
 			continue
 		}
-		if hovered != paneSeamKey(seam.Path) && !(a.paneSeam.active && samePath(a.paneSeam.path, seam.Path)) {
+		if hovered != paneSeamKey(seam.Path) && (!a.paneSeam.active || !samePath(a.paneSeam.path, seam.Path)) {
 			continue
 		}
 		handle := a.palette.Accent

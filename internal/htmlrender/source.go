@@ -51,8 +51,9 @@ func Source(cwd, inline, path string) (string, error) {
 	source := strings.TrimSpace(strings.TrimPrefix(string(data), "\uFEFF"))
 	tag, _, found := strings.Cut(source, ">")
 	parts := strings.Fields(tag)
-	if !found || len(parts) == 0 || !(strings.EqualFold(parts[0], "<html") ||
-		len(parts) >= 2 && strings.EqualFold(parts[0], "<!doctype") && strings.EqualFold(parts[1], "html")) {
+	html := len(parts) > 0 && strings.EqualFold(parts[0], "<html")
+	doctype := len(parts) >= 2 && strings.EqualFold(parts[0], "<!doctype") && strings.EqualFold(parts[1], "html")
+	if !found || !html && !doctype {
 		return "", errors.New("file must start with <!doctype html> or <html>")
 	}
 	return source, Validate(source)

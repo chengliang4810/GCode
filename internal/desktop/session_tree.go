@@ -44,7 +44,7 @@ func (a *App) sessionTreeMenuItem(menu *ui.Menu, session contracts.Session) {
 	if !session.TopLevel() {
 		return
 	}
-	menu.Item(tr("Conversation tree")).Icon(sidebarSessionMenuIcons["clock-circle"]).OnClick(func() { a.openSessionTree(session) })
+	menu.Item(tr("Conversation tree")).Icon(sessionMenuIcon("clock-circle")).OnClick(func() { a.openSessionTree(session) })
 }
 
 func (a *App) openSessionTree(session contracts.Session) {

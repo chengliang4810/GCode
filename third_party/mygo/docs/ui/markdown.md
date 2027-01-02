@@ -255,13 +255,18 @@ without calling `OnLink`, and focus a return link beside it, which
 scrolls back to the exact reference that opened it and gives it the
 keyboard focus again, even when a footnote is referenced more than once.
 `Anchor`
-opens a document at a heading, as a docs reader opens `guide.md#install`:
-a function, such as a signal's `Get`, returning its slug with or without
+opens a document at a heading or HTML anchor, as a docs reader opens
+`guide.md#install`:
+a function, such as a signal's `Get`, returning its slug or `<a id="…">` /
+`<a name="…">` anchor with or without
 the `#`. As on GitHub, a heading whose slug an earlier one has takes
-`-1`, `-2` and on: the second `## Install` is `#install-1`. The view
-scrolls the heading to the top of the scroll containers
+`-1`, `-2` and on: the second `## Install` is `#install-1`. Explicit HTML
+anchors (`<a id="goals"></a>` or `<a name="goals"></a>`) in headings,
+paragraphs, tables, or standalone anchor lines resolve when no heading
+matches that slug. The view
+scrolls the target to the top of the scroll containers
 around it as the document first shows, as another document replaces it,
-and as `Anchor` changes; a heading still streaming in is scrolled to as it
+and as `Anchor` changes; a target still streaming in is scrolled to as it
 shows. `ViewElement.ScrollToAnchor` scrolls to one at any time, and
 reports whether the document has it:
 
@@ -340,11 +345,15 @@ opts.LinkIcon = func(dest string, size float32) (markdown.InlineObject, bool) {
 }
 ```
 
-Images show their description until `LoadImage` loads them on a background
-goroutine; without `LoadImage`, views load nothing from the network or disk.
-`markdown.FileImages(dir)` loads PNG, JPEG, GIF, and SVG files relative to
-`dir`. A paragraph containing only images displays them at their natural size,
-up to the width of the view, keeping their shape as they shrink:
+Images show their description until `LoadImage` loads them in the background;
+without `LoadImage`, views load nothing from the network or disk. At most a
+few loads run at once, the context passed to `LoadImage` is canceled if no
+mounted view still waits for that URL or `SetImage` replaces it, and loaded
+images stay in a bounded cache. `markdown.FileImages(dir)` loads PNG, JPEG,
+GIF, and SVG files inside `dir` from relative paths, rejecting URLs with a
+scheme, absolute paths, and paths or symbolic links that leave `dir`. A
+paragraph containing only images displays them at their natural size, up to
+the width of the view, keeping their shape as they shrink:
 
 ```go
 opts.LoadImage = markdown.FileImages(filepath.Dir(docPath))
@@ -353,8 +362,9 @@ opts.LoadImage = markdown.FileImages(filepath.Dir(docPath))
 An app that fetches and decodes images itself, with its own authorization,
 size limits or cache, gives them with `SetImage`. Views sharing the options
 show one at once, with or without `LoadImage`; views already showing or
-waiting for that image show it next, and a load still running doesn't
-replace it. A nil image forgets it, so views made after load it again:
+waiting for that image show it next, and a load still running is canceled and
+doesn't replace it. A nil image forgets it, so views made after load it again;
+`ClearImages` forgets every cached image and cancels pending loads:
 
 ```go
 opts.SetImage("https://example.com/chart.png", ui.NewBitmap(decoded))
@@ -398,9 +408,11 @@ once when the block appears; read `b.Code()` and `b.Open()` inside bindings or
 ```go
 opts.Code = map[string]func(*markdown.CodeBlockView){
 	"mermaid": func(b *markdown.CodeBlockView) {
-		ui.Show(b.Open, func() {
-			markdown.DefaultCodeBlock(b) // still streaming
-		}, func() {
+		ui.Dynamic(func() {
+			if b.Open() {
+				markdown.DefaultCodeBlock(b) // still streaming
+				return
+			}
 			ui.Image(renderDiagram(b.Code()))
 		})
 	},
@@ -413,6 +425,10 @@ opts.CodeBlock = func(b *markdown.CodeBlockView) {
 	})
 }
 ```
+
+Called in the hook itself, or in a branch of `ui.Show`, `b.Code()` and
+`b.Open()` are read once, which development builds [report](views.md): a block
+that appears while it streams would stay as it was then.
 
 Code is indented with tabs of four columns, as in editors; a hook sets
 `b.TabSize` before it makes the block for other stops, as for a
@@ -451,12 +467,16 @@ Math between `$$…$$`, `\[…\]`, or `\(…\)` shows as its TeX in the code fon
 renders display math blocks instead, re-running in a `ui.Dynamic` as the TeX
 changes.
 
-Raw HTML blocks show as text by default so replies cannot hide content.
+Raw HTML blocks show as text by default so replies cannot hide content,
+except blocks consisting solely of empty HTML anchors (`<a id="…"></a>`,
+`<a name="…"/>`), which stay hidden unless `Options.HTML` renders them.
 `Options.HTML` renders HTML blocks instead (such as `<details>` or `<think>`).
 Within inline text, formatting tags (`<b>`, `<i>`, `<u>`, `<s>`, `<code>`,
 `<kbd>`, `<mark>`, `<sub>`, `<sup>`, and `<br>`) apply automatically; an
-`<img>` shows its `alt` as a Markdown image within text does, and the
-`<picture>` and `<source>` tags around it show as nothing.
+`<img>` shows its `alt` as a Markdown image within text does, the
+`<picture>` and `<source>` tags around it show as nothing, and HTML anchor
+tags (`<a id="…">`, `<a name="…">`, without `href`) and their closing
+`</a>` show as nothing while serving as anchor targets.
 
 `InlineMath` makes math within text an `InlineObject` of the paragraph,
 from its TeX and the size of the text around it, which wraps with the

@@ -12,7 +12,7 @@ import (
 )
 
 var (
-	errChanged   = errors.New("The memories have changed. Close this dialog and review the latest entries.")
+	errChanged   = errors.New("memories changed — close this dialog and review the latest entries")
 	errDisabled  = errors.New("memory is disabled")
 	errNotFound  = errors.New("memory not found in this scope")
 	errDuplicate = errors.New("duplicate memory in this scope")

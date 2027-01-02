@@ -65,6 +65,9 @@ func TestHealing(t *testing.T) {
 		{"see [the docs](https://exa", `<p>see <a href="https://exa">the docs</a></p>` + "\n"},
 		{"see [the docs](", `<p>see <a href="">the docs</a></p>` + "\n"},
 		{"math $$x^2", `<p>math <span class="math display">x^2</span></p>` + "\n"},
+		{"where $$x$", `<p>where <span class="math display">x</span></p>` + "\n"},
+		{"where **$$x$", `<p>where <strong><span class="math display">x</span></strong></p>` + "\n"},
+		{"where $$x$$ and $$y$", `<p>where <span class="math display">x</span> and <span class="math display">y</span></p>` + "\n"},
 		{"A paragraph\n-", "<p>A paragraph</p>\n"},
 		{"A paragraph\n==", "<p>A paragraph</p>\n"},
 		{"A paragraph\n---\n", "<h2>A paragraph</h2>\n"},
@@ -124,6 +127,7 @@ func TestHealingDollarMath(t *testing.T) {
 		{"see [link $x", `<p>see link <span class="math inline">x</span></p>` + "\n"},
 		{"math $$x^2", `<p>math <span class="math display">x^2</span></p>` + "\n"},
 		{"math $$x_i *y", `<p>math <span class="math display">x_i *y</span></p>` + "\n"},
+		{"where $$x$", `<p>where <span class="math display">x</span></p>` + "\n"},
 		// Money and escapes open no math.
 		{"costs $5 and *more", "<p>costs $5 and <em>more</em></p>\n"},
 		{"costs $ 5 and _more", "<p>costs $ 5 and <em>more</em></p>\n"},
@@ -156,10 +160,9 @@ func TestHealingDollarMath(t *testing.T) {
 	}
 }
 
-// TestDollarMathDigits reads math whose first character is a digit
-// ($1+z$, $4$), as Pandoc does, while money ($5 and $10, $5-$10,
-// $5 and $x$) stays text, and a later formula keeps its dollars (#3225).
-func TestDollarMathDigits(t *testing.T) {
+// TestDollarMathBoundaries keeps prices and shell variables out of math
+// without taking the dollars of a later formula.
+func TestDollarMathBoundaries(t *testing.T) {
 	m := func(x string) string { return `<span class="math inline">` + x + `</span>` }
 	for _, c := range []struct {
 		src, want string
@@ -169,11 +172,28 @@ func TestDollarMathDigits(t *testing.T) {
 			want: "<p>Values: " + m("1+z") + ", " + m("1/2") + ", " + m(`2\ln 2`) + ", " + m("a&lt;0") + ", " + m("4") + ".</p>\n"},
 		{src: `Sum $0=\int_0^1 f(t)dt$ and **$8/e^2$**.`,
 			want: "<p>Sum " + m(`0=\int_0^1 f(t)dt`) + " and <strong>" + m("8/e^2") + "</strong>.</p>\n"},
+		{src: "$HOME/$USER", want: "<p>$HOME/$USER</p>\n"},
+		{src: "$HOME,$PATH and $x$", want: "<p>$HOME,$PATH and " + m("x") + "</p>\n"},
+		{src: "$HOME/$_dir", want: "<p>$HOME/$_dir</p>\n"},
+		{src: "$HOME/$__dir", want: "<p>$HOME/$__dir</p>\n"},
+		{src: "_$x$_", want: "<p><em>" + m("x") + "</em></p>\n"},
+		{src: "__$x$__", want: "<p><strong>" + m("x") + "</strong></p>\n"},
+		{src: "_where $x_i + y_i$_", want: "<p><em>where " + m("x_i + y_i") + "</em></p>\n"},
+		{src: "_$x$_, _$y$_", want: "<p><em>" + m("x") + "</em>, <em>" + m("y") + "</em></p>\n"},
+		{src: "公式$x$是", want: "<p>公式" + m("x") + "是</p>\n"},
+		{src: `$a\$b$`, want: "<p>" + m(`a\$b`) + "</p>\n"},
+		{src: "$HOME/$USER", want: "<p>$HOME/$USER</p>\n", streaming: true},
+		{src: "$HOME/$_dir", want: "<p>$HOME/$_dir</p>\n", streaming: true},
+		{src: "$HOME/$USER and *more", want: "<p>$HOME/$USER and <em>more</em></p>\n", streaming: true},
+		{src: "$HOME/$x$", want: "<p>$HOME/" + m("x") + "</p>\n", streaming: true},
+		{src: "$HOME,$PATH and $x_i", want: "<p>$HOME,$PATH and " + m("x_i") + "</p>\n", streaming: true},
 		{src: "costs $5 and $10", want: "<p>costs $5 and $10</p>\n"},
 		{src: "金额 $12.50 和 $20.00，代码 `$x+1$`，公式 $y^2$。",
 			want: "<p>金额 $12.50 和 $20.00，代码 <code>$x+1$</code>，公式 " + m("y^2") + "。</p>\n"},
 		{src: "costs $5 and ``$x$`` or $y_i", streaming: true,
 			want: "<p>costs $5 and <code>$x$</code> or " + m("y_i") + "</p>\n"},
+		{src: "costs $5 and `$+1$` or $y$",
+			want: "<p>costs $5 and <code>$+1$</code> or " + m("y") + "</p>\n"},
 		{src: "costs $20，公式 $$x+y$$", want: "<p>costs $20，公式 <span class=\"math display\">x+y</span></p>\n"},
 		{src: "costs $20，公式 $x+1$。", want: "<p>costs $20，公式 " + m("x+1") + "。</p>\n"},
 		{src: "costs $5-$10 today", want: "<p>costs $5-$10 today</p>\n"},

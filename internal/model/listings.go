@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"html"
+	"slices"
 	"strings"
 )
 
@@ -57,6 +58,19 @@ type Listing struct {
 	Line  string            `json:"line,omitempty"`
 }
 type Listings []Listing
+
+func (items Listings) clone() Listings {
+	out := slices.Clone(items)
+	for i := range out {
+		edits := slices.Clone(out[i].Edits)
+		for j := range edits {
+			edits[j].Added = slices.Clone(edits[j].Added)
+			edits[j].Removed = slices.Clone(edits[j].Removed)
+		}
+		out[i].Edits = edits
+	}
+	return out
+}
 
 func (items Listings) Text() string {
 	var b strings.Builder

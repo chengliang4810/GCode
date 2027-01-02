@@ -69,9 +69,10 @@ func (r Request) ContextSources() []ContextSource {
 		n := m.EstimatedTokens()
 		for _, entry := range m.Listings {
 			kind := "system"
-			if entry.Kind == SkillList {
+			switch entry.Kind {
+			case SkillList:
 				kind = "skills"
-			} else if entry.Kind == ServerList || entry.Kind == DeferredList {
+			case ServerList, DeferredList:
 				kind = "mcp"
 			}
 			text := entry.Line + entry.Name

@@ -52,7 +52,7 @@ func FindChrome(path string) (string, error) {
 			return filepath.Abs(p)
 		}
 	}
-	return "", fmt.Errorf("Chrome or Chromium executable not found: %w", browser.ErrUnavailable)
+	return "", fmt.Errorf("could not find a Chrome or Chromium executable: %w", browser.ErrUnavailable)
 }
 
 func bridgeEnvironment(dir string) []string {

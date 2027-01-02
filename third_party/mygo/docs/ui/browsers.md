@@ -2,7 +2,7 @@
 
 An app of native UI also runs in a browser, compiled to WebAssembly: its
 windows show on canvases of a page, drawn with WebGL 2 by the same
-renderer as on Linux, with the same shaders. Nothing changes in the app:
+renderer as on Android, with the same shaders. Nothing changes in the app:
 
 ```go
 func main() {
@@ -41,7 +41,7 @@ and load it from a page:
 <html>
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
     <style>html, body { margin: 0; height: 100%; }</style>
     <script src="wasm_exec.js"></script>
     <script>
@@ -57,7 +57,13 @@ Serve the directory over HTTP, with WebAssembly as `application/wasm`, as
 most servers do. A window fills the element with the ID `mygo`, or else
 the page; a window opened later covers the earlier ones. The page sets the
 window's size: the size, position and title bar options do nothing, and
-the title of the window opened last is the page's.
+the title of the window opened last is the page's. With
+`interactive-widget=resizes-content`, a phone's keyboard shrinks the page,
+in Chrome, rather than cover the field typed in. `SetFullScreen` asks the
+browser, which allows it only while the user acts, as in a button's
+`OnClick`, and which the user leaves with Escape; Safari on iPhones has no
+full screen. `OnEnterFullScreen`, `OnLeaveFullScreen` and `IsFullScreen`
+tell what the browser did.
 
 ## What works
 
@@ -70,6 +76,9 @@ the title of the window opened last is the page's.
   what one lacks and shapes, as for its pages: `system-ui` is the system's
   font, as a page's. Lines break and runs order (bidi) as in package text
   everywhere. Text is not drawn with subpixel antialiasing.
+- **A phone's keyboard** leaves the window the part of the page over it: in
+  Chrome with `interactive-widget=resizes-content`, as in the page above,
+  and in Safari, which does not know it, for a window that fills the page.
 - **Input:** the pointer, with the clicks counted; the wheel, touchpads
   and touchscreens (`OnTouch`, `OnPinch`, touch scrolling); keys; input
   methods, which compose in a text area out of sight at the caret; and the
@@ -92,6 +101,13 @@ the title of the window opened last is the page's.
   `prefers-color-scheme` follows the browser, not the page around it).
 - `Dialog.Message` asks with the browser's `alert` and `confirm`, and
   `Shell.OpenExternal` opens a tab.
+- **State restoration:** `mygo.KeepState`, `App.OnSaveState` and
+  `App.RestoredState` keep state in the tab's `sessionStorage`, written as
+  the page hides (`visibilitychange`) or unloads (`pagehide`) and read as
+  the app starts. Each tab has its own and closing the tab clears it; a
+  reload the user asks for restores it too (as well as reloads of
+  `mygo dev -web`). Any script of the same origin can read
+  `sessionStorage`, so do not keep secrets in restored state.
 
 ## What does not
 

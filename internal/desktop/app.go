@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
-	"maps"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -23,7 +22,6 @@ import (
 	"gcode/internal/linkui"
 	"gcode/internal/pairinvite"
 	"gcode/internal/projection"
-	"gcode/internal/streamtext"
 	"gcode/internal/workbench"
 	"gcode/internal/worklayout"
 
@@ -169,7 +167,7 @@ type App struct {
 	closed                                         bool
 	closeOnce                                      sync.Once
 	closeDone                                      chan struct{}
-	streamText                                     map[string]*transcriptStreamText
+	transcriptStreams                              map[string]*transcriptStream
 	workspace                                      *workbench.State
 	route, section, sessionID, projectID, deviceID string
 	shortcutRecorder                               *ui.Signal[string]
@@ -243,9 +241,6 @@ type App struct {
 	// pulled into a new leaf) moves a surface between workspaces: the
 	// rearrangement saves its final tree once.
 	paneSaveQuiet int
-	// touchInput reports a pointing device that cannot hover, captured when
-	// the shell is made so a leaf's grip binding never reads ui.Current().
-	touchInput bool
 	// paneUndo is the layout's own undo stack (section 11): it holds the
 	// arrangements a layout change replaced, never a content edit.
 	paneUndo        []paneLayoutSnapshot
@@ -703,11 +698,6 @@ func (a *App) startClose() {
 	})
 }
 
-type transcriptStreamText struct {
-	messageID string
-	blocks    [2]streamtext.Buffer
-}
-
 func (a *App) apply(s contracts.Snapshot) {
 	// A job from the previous host can finish after the reconnect frame.
 	if s.FileEpoch != "" && a.state.FileEpoch != "" && s.FileEpoch != a.state.FileEpoch {
@@ -754,6 +744,7 @@ func (a *App) applyProjection(s contracts.Snapshot, metricsAuthoritative bool) {
 		legionChanged := a.route == "legion" && !reflect.DeepEqual(a.state.Legion, s.Legion)
 		memoryChanged := a.route == "settings" && a.section == "Memory" && !reflect.DeepEqual(a.state.Memory, s.Memory)
 		if metricsAuthoritative {
+			a.transcriptStreams = nil
 			a.adoptSnapshotConversationMetrics(&s)
 		}
 
@@ -892,12 +883,11 @@ func (a *App) applyEventState(event contracts.Event) bool {
 		return false
 	}
 	if event.Snapshot != nil {
-		a.streamText = nil
 		a.applyProjection(next, true)
 		return true
 	}
 	if event.Replaces(contracts.DomainMessages) {
-		a.streamText = nil
+		a.transcriptStreams = nil
 	}
 	a.applyProjection(next, false)
 	return true
@@ -940,73 +930,18 @@ func (a *App) applyEvent(event contracts.Event) {
 	// consume reaches the single-message updates below.
 	if !a.applyEventState(event) && event.Revision > a.state.Revision && (event.Message != nil || event.Kind == contracts.EventMessageDelta) {
 		a.sessionDetailsLoaded(event.SessionID)
-		// Streaming updates copy only the affected message, never serialize or
-		// clone the entire conversation history between the Go core and UI.
-		s := a.state
-		s.Messages = maps.Clone(s.Messages)
-		before := s.Messages[event.SessionID]
-		messages := slices.Clone(before)
-		tailChanged := false
-		if event.Message != nil {
-			delete(a.streamText, event.SessionID)
-			message := event.Message.Clone()
-			if last := len(messages) - 1; last >= 0 && messages[last].ID == message.ID {
-				messages[last] = message
-				tailChanged = event.Kind == contracts.EventMessageChanged
-			} else if index := slices.IndexFunc(messages, func(m contracts.Message) bool { return m.ID == message.ID }); index >= 0 {
-				messages[index] = message
-			} else {
-				messages = append(messages, message)
-			}
-		} else {
-			for i := range messages {
-				if messages[i].ID != event.MessageID {
-					continue
-				}
-				// Text is the only changed field; nested payloads stay immutable.
-				messages[i].Blocks = slices.Clone(messages[i].Blocks)
-				block := messages[i].StreamBlock(event.BlockKind, event.DeltaAt)
-				if a.streamText == nil {
-					a.streamText = make(map[string]*transcriptStreamText)
-				}
-				stream := a.streamText[event.SessionID]
-				if stream == nil || stream.messageID != event.MessageID {
-					stream = &transcriptStreamText{messageID: event.MessageID}
-					a.streamText[event.SessionID] = stream
-				}
-				part := 0
-				if event.BlockKind == "reasoning" {
-					part = 1
-				}
-				block.Text = stream.blocks[part].Append(block.Text, event.Text)
-				tailChanged = i == len(messages)-1
-			}
-		}
-		if tailChanged {
-			for _, cache := range a.paneTranscripts {
-				if cache.session == event.SessionID {
-					cache.updateTail(event.Revision, before, messages)
-				}
-			}
-			if cache := a.sideTranscripts[event.SessionID]; cache != nil {
-				cache.updateTail(event.Revision, before, messages)
-			}
-		}
-		s.Messages[event.SessionID] = messages
-		s.Revision = event.Revision
-		a.state = s
+		a.applyTranscriptMessage(event)
+		a.state.Revision = event.Revision
 		a.publishTranscriptUpdates()
 		a.sessionInfoProjection = sessionInfoProjection{}
-		if event.Kind != contracts.EventMessageDelta {
+		if event.Kind == contracts.EventMessageDelta {
+			a.workspace.UpdateTranscript(a.state)
+			a.updateLeafTranscripts(a.state)
+		} else {
 			a.refreshVisibleAppUsage()
 			a.refreshSessionInfo()
-		}
-		if event.Kind == contracts.EventMessageDelta {
-			a.workspace.UpdateTranscript(s)
-			a.updateLeafTranscripts(s)
-		} else {
-			a.workspace.Update(s)
-			a.updateLeafWorkspaces(s)
+			a.workspace.Update(a.state)
+			a.updateLeafWorkspaces(a.state)
 		}
 	}
 	if event.SettlesConversationUsage() {
@@ -1425,8 +1360,13 @@ func (a *App) View() {
 	if a.win == nil {
 		a.systemDark = ui.Untrack(c.Theme).Dark
 	}
-	a.textScale = ui.Untrack(c.Preferences).TextScale
-	a.rebuildAppearanceTheme()
+	ui.Watch(func() float32 { return c.Preferences().TextScale }, func(scale, _ float32) {
+		if a.composer.focused {
+			a.focusComposer = true
+		}
+		a.textScale = scale
+		a.refreshAppearance()
+	})
 	rev := a.appearanceUpdates()
 	vibrancy := c.Vibrancy()
 	c.Root().Style(
@@ -1451,34 +1391,32 @@ func (a *App) View() {
 // current appearance. Everything here reads a.palette, which the theme
 // rebuild that woke this run has already replaced.
 func (a *App) appearanceView(c *ui.Context) {
-	a.rebuildAppearanceTheme()
 	a.builtAppearance = appearanceKeyOf(a.state.Settings.Appearance)
 	a.builtSystemDark = a.systemDark
 	c.SetTheme(a.theme)
-	if a.reduceMotion() {
+	if ui.Untrack(a.reduceMotion) {
 		c.DisableAnimations()
 	}
 	a.configureMotion()
 	size, titleBar, route := c.Size(), c.TitleBar(), a.routeSignal()
 	type shellLayoutKey struct {
-		size          ui.Size
-		titleBar      ui.TitleBar
-		route         string
-		revision      uint64
-		systemReduced bool
-		pointer       ui.PointerAccuracy
-		noHover       bool
+		size     ui.Size
+		titleBar ui.TitleBar
+		route    string
+		revision uint64
+		reduced  bool
+		pointer  ui.PointerAccuracy
+		noHover  bool
 	}
 	ui.DynamicOn(func() shellLayoutKey {
 		preferences := c.Preferences()
 		return shellLayoutKey{
 			size: size.Get(), titleBar: titleBar.Get(), route: route.Get(),
-			revision: a.panelLayoutRevision.Get(), systemReduced: preferences.ReduceMotion,
+			revision: a.panelLayoutRevision.Get(), reduced: a.reduceMotion(),
 			pointer: preferences.Pointer, noHover: preferences.NoHover,
 		}
 	}, func(key shellLayoutKey) {
-		a.touchInput = key.pointer == ui.PointerCoarse || key.noHover
-		a.panelLayoutView(key.size.Width, a.reduceMotion())
+		a.panelLayoutView(key.size.Width, key.reduced)
 		a.workspace.BrowserOverlays(key.route == "chat")
 	})
 	a.overlays()
@@ -1626,6 +1564,7 @@ func (a *App) updatePanelWidths(viewport float32, reduced bool) {
 
 func (a *App) panelLayoutView(viewport float32, reduced bool) {
 	a.shellWidth = viewport
+	a.shellReduced = reduced
 	a.shellPage = a.route != "chat"
 	a.updatePanelWidths(viewport, reduced)
 	if a.panelAnimating(0) || a.panelAnimating(1) || a.panelAnimating(2) {
@@ -1664,18 +1603,19 @@ func (a *App) mainView() {
 func (a *App) mainRouteView(route string) {
 	c := ui.Current()
 	viewport := ui.Untrack(c.Size().Get)
-	reduced := a.reduceMotion()
 	columns := a.frameColumns
-	band := titlebarLayoutHeight(ui.Untrack(c.TitleBar().Get))
 	a.shellHeight = viewport.Height
-	a.shellReduced, a.shellBand = reduced, band
+	a.shellBand = titlebarLayoutHeight(ui.Untrack(c.TitleBar().Get))
 	if a.shellPage {
 		// A page of its own keeps the sidebar beside it: the sidebar is a
 		// leaf of the same shell, so it never leaves the window.
 		a.shellPanes = a.pagePanes(columns, func() {
 			switch route {
 			case "automations":
-				a.automationsView()
+				a.automationPage(func() float32 {
+					w := a.trackedWidths()
+					return w.Chat + w.Files + w.Right
+				})
 			case "boards":
 				a.boardPage()
 			case "legion":
@@ -2045,6 +1985,14 @@ func (a *App) togglePanel(which int) {
 	shown := [3]bool{a.fit.Sidebar, a.fit.Right, a.fit.Files}[which]
 	a.setPanel(which, !open || !shown)
 }
-func (a *App) RuntimePlatform() string      { return runtime.GOOS }
-func (a *App) Snapshot() contracts.Snapshot { return a.state }
-func (a *App) String() string               { return fmt.Sprintf("GCode %s revision %d", a.route, a.state.Revision) }
+func (a *App) RuntimePlatform() string { return runtime.GOOS }
+
+func (a *App) Snapshot() contracts.Snapshot {
+	// Published message slices must remain immutable through future stream updates.
+	for _, stream := range a.transcriptStreams {
+		stream.ownedTail = nil
+	}
+	return a.state
+}
+
+func (a *App) String() string { return fmt.Sprintf("GCode %s revision %d", a.route, a.state.Revision) }

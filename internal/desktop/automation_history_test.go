@@ -15,7 +15,7 @@ func TestAutomationUndoPersistsVisibleFields(t *testing.T) {
 	app.apply(desktopSnapshot(t, core))
 	tt := ui.NewTester(func() {
 		ui.Current().SetTheme(app.palette.UI())
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8)).Children(app.automationPage)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8)).Children(func() { app.automationPage(func() float32 { return 900 }) })
 	}, 900, 1400)
 	click := func(label string) {
 		t.Helper()

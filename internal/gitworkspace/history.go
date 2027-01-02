@@ -33,7 +33,7 @@ func History(ctx context.Context, directory string) (contracts.GitHistoryResult,
 	fields := strings.Split(output, "\x00")
 	for len(fields) >= 6 {
 		if strings.HasPrefix(fields[5], "%(decorate:") {
-			return result, errors.New("Git history requires Git 2.43 or later for ref decorations")
+			return result, errors.New("showing ref decorations in commit history requires Git 2.43 or later")
 		}
 		date, err := time.Parse(time.RFC3339, fields[4])
 		if err != nil {

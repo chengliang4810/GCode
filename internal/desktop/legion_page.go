@@ -86,17 +86,16 @@ func (a *App) legionWorkspace() {
 			}
 		})
 		line()
-		if p.history && len(history) == 0 || !p.history && len(data.Squads) == 0 {
-			ui.Column().Key("legion-empty").Style(s.Width(s.Fill), s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(12)).Children(func() {
-				if p.history {
-					icon("clock-circle", 26)
-					ui.Text(tr("No past operations")).Style(s.TextColor(s.Palette.TextMuted))
-					return
-				}
-				icon("bot", 28)
-				ui.Text(tr("No squads")).Style(s.TextColor(s.Palette.TextMuted))
-				a.legionCreateButton()
-			})
+		if p.history && len(history) == 0 {
+			controlEmptyWorkspace("legion-empty", "clock-circle", tr("No past operations"), nil)
+			return
+		}
+		if !p.history && len(data.Squads) == 0 {
+			label := tr("No squads")
+			if len(a.state.Projects) == 0 {
+				label = tr("Add a project to create a squad.")
+			}
+			controlEmptyWorkspace("legion-empty", "bot", label, a.legionCreateButton)
 			return
 		}
 		narrow := func() bool { return size.Get().Width < 740 }

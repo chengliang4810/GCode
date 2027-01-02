@@ -70,10 +70,13 @@ func (s *State) availableBrowser(t surface, session string) *browser {
 		return nil
 	}
 	b := s.browsers[t.id]
-	if b == nil || b.file != "" || b.environment != "" || b.owner != session || !(b.remote || b.automated || b.shared) {
+	if b == nil || b.file != "" || b.environment != "" || b.owner != session {
 		return nil
 	}
-	return b
+	if b.remote || b.automated || b.shared {
+		return b
+	}
+	return nil
 }
 
 func (s *State) targetBrowser(t web.Target) (*browser, error) {

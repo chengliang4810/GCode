@@ -3,6 +3,7 @@
 package windows
 
 import (
+	"math"
 	"slices"
 	"testing"
 	"unsafe"
@@ -105,6 +106,9 @@ func TestUIATreeSameShape(t *testing.T) {
 // The nodes with the announcer are let go of once the elements have them,
 // as the strings of a tree that shrank would be kept past its length.
 func TestUIATreeAnnouncer(t *testing.T) {
+	oldNotifications := uiaNotifications
+	uiaNotifications = func() bool { return false }
+	t.Cleanup(func() { uiaNotifications = oldNotifications })
 	tree := newTestTree(t, false)
 	frame := accessTree(2, 3, 4)
 	frame.Announcements = []string{"saved"}
@@ -139,6 +143,137 @@ func TestUIATreeAnnouncer(t *testing.T) {
 	}
 	if tree.announcerTree.Nodes != nil || tree.announcerTree.Announcements != nil || tree.announcerTree.Alerts != nil {
 		t.Fatal("the tree with the announcer is kept")
+	}
+}
+
+func TestUIANotificationAnnouncements(t *testing.T) {
+	oldNotifications, oldRaiseNotification, oldRaiseLive := uiaNotifications, raiseUIANotification, raiseUIALiveRegion
+	uiaNotifications = func() bool { return true }
+	type notification struct {
+		provider, kind, processing uintptr
+		display, activity          string
+	}
+	var notifications []notification
+	raiseUIANotification = func(provider, kind, processing, display, activity uintptr) {
+		notifications = append(notifications, notification{
+			provider, kind, processing, bstrString(display), bstrString(activity),
+		})
+	}
+	var live int
+	raiseUIALiveRegion = func(*uiaElement) { live++ }
+	t.Cleanup(func() {
+		uiaNotifications, raiseUIANotification, raiseUIALiveRegion = oldNotifications, oldRaiseNotification, oldRaiseLive
+	})
+
+	tree := newTestTree(t, false)
+	tree.update(accessTree(2))
+	listening = func() bool { return true }
+	frame := accessTree(2)
+	frame.Announcements = []string{"Saved"}
+	tree.update(frame)
+	tree.update(frame)
+	if len(notifications) != 2 {
+		t.Fatalf("notification calls = %d, want 2", len(notifications))
+	}
+	for i, n := range notifications {
+		if n.provider != tree.root.ptr(ifaceSimple) ||
+			n.kind != uiaNotificationKindOther || n.processing != uiaNotificationProcessingAll ||
+			n.display != "Saved" || n.activity != "mygo-announcement" {
+			t.Errorf("notification %d = %+v", i, n)
+		}
+	}
+	if live != 0 {
+		t.Fatalf("notification also raised %d live-region events", live)
+	}
+	if tree.nodes[announcerID] != nil {
+		t.Fatal("notification added the legacy announcer")
+	}
+}
+
+func TestUIANotificationKeepsAlertsAssertive(t *testing.T) {
+	oldNotifications, oldRaiseNotification, oldRaiseLive := uiaNotifications, raiseUIANotification, raiseUIALiveRegion
+	uiaNotifications = func() bool { return true }
+	type notification struct {
+		kind, processing  uintptr
+		display, activity string
+	}
+	var notifications []notification
+	raiseUIANotification = func(_, kind, processing, display, activity uintptr) {
+		notifications = append(notifications, notification{
+			kind, processing, bstrString(display), bstrString(activity),
+		})
+	}
+	var live int
+	raiseUIALiveRegion = func(e *uiaElement) {
+		if e.n.ID != alerterID {
+			t.Errorf("live region is %d, want the alerter", e.n.ID)
+		}
+		live++
+	}
+	t.Cleanup(func() {
+		uiaNotifications, raiseUIANotification, raiseUIALiveRegion = oldNotifications, oldRaiseNotification, oldRaiseLive
+	})
+
+	tree := newTestTree(t, false)
+	frame := accessTree(2)
+	frame.Announcements = []string{"Saved"}
+	frame.Alerts = []string{"Disk full"}
+	tree.update(frame)
+	listening = func() bool { return true }
+	tree.update(frame)
+	if len(notifications) != 1 {
+		t.Fatalf("notifications = %d, want 1", len(notifications))
+	}
+	for i, n := range notifications {
+		if n.kind != uiaNotificationKindOther {
+			t.Errorf("notification %d kind = %d", i, n.kind)
+		}
+		if n.processing != uiaNotificationProcessingAll || n.display != "Saved" || n.activity != "mygo-announcement" {
+			t.Errorf("announcement = %+v", n)
+		}
+	}
+	if live != 1 {
+		t.Fatalf("alert live-region events = %d, want 1", live)
+	}
+	if tree.nodes[announcerID] != nil {
+		t.Fatal("notification added the legacy announcer")
+	}
+	if e := tree.nodes[alerterID]; e == nil || e.n.Label != "Disk full" {
+		t.Fatal("the alert's assertive live region is missing")
+	}
+}
+
+func TestUIANotificationFallback(t *testing.T) {
+	oldNotifications, oldRaiseNotification, oldRaiseLive := uiaNotifications, raiseUIANotification, raiseUIALiveRegion
+	uiaNotifications = func() bool { return false }
+	var notifications int
+	var live []uint64
+	raiseUIANotification = func(_, _, _, _, _ uintptr) { notifications++ }
+	raiseUIALiveRegion = func(e *uiaElement) {
+		live = append(live, e.n.ID)
+	}
+	t.Cleanup(func() {
+		uiaNotifications, raiseUIANotification, raiseUIALiveRegion = oldNotifications, oldRaiseNotification, oldRaiseLive
+	})
+
+	tree := newTestTree(t, false)
+	tree.update(accessTree(2))
+	frame := accessTree(2)
+	frame.Announcements = []string{"Saved"}
+	frame.Alerts = []string{"Disk full"}
+	tree.update(frame)
+	tree.told(frame, true, false)
+	tree.update(frame)
+	tree.told(frame, true, false)
+	wantLive := []uint64{announcerID, alerterID, announcerID, alerterID}
+	if notifications != 0 || !slices.Equal(live, wantLive) {
+		t.Fatalf("notifications = %d, live regions = %v", notifications, live)
+	}
+	if e := tree.nodes[announcerID]; e == nil || e.n.Label != "Saved" {
+		t.Fatal("the fallback announcer is missing")
+	}
+	if e := tree.nodes[alerterID]; e == nil || e.n.Label != "Disk full" {
+		t.Fatal("the fallback alerter is missing")
 	}
 }
 
@@ -243,6 +378,102 @@ func TestUIAWindowLandmarks(t *testing.T) {
 	}
 }
 
+// The roles UI Automation has no control type of its own for are called
+// what the content's tree says (AccessTree.Words), which Narrator and
+// NVDA read verbatim: the English ones until the content gives any, then
+// its language's, and what the app calls a role (RoleDescription) before
+// them.
+func TestUIALocalizedControlTypes(t *testing.T) {
+	roles := []struct {
+		role   platform.AccessRole
+		en, ja string
+	}{
+		{platform.RoleSwitch, "toggle switch", "トグルスイッチ"},
+		{platform.RoleMenuButton, "menu button", "メニューボタン"},
+		{platform.RoleRadioGroup, "radio group", "ラジオグループ"},
+		{platform.RoleDialog, "dialog", "ダイアログ"},
+		{platform.RoleAlertDialog, "alert dialog", "アラートダイアログ"},
+		{platform.RolePopup, "popup", "ポップアップ"},
+		{platform.RoleHeading, "heading", "見出し"},
+		{platform.RoleRegion, "region", "リージョン"},
+		{platform.RoleLog, "log", "ログ"},
+		{platform.RoleTimer, "timer", "タイマー"},
+		{platform.RoleAlert, "alert", "アラート"},
+		{platform.RoleArticle, "article", "記事"},
+		{platform.RoleDeletion, "deletion", "削除"},
+		{platform.RoleInsertion, "insertion", "挿入"},
+		{platform.RoleRowHeader, "row header", "行ヘッダー"},
+		{platform.RoleTabPanel, "tab panel", "タブパネル"},
+		{platform.RoleMain, "main", "メイン"},
+		{platform.RoleBanner, "banner", "バナー"},
+		{platform.RoleContentInfo, "content information", "コンテンツ情報"},
+		{platform.RoleComplementary, "complementary", "補足"},
+	}
+	japanese := platform.AccessWords{
+		ToggleSwitch: "トグルスイッチ", MenuButton: "メニューボタン", RadioGroup: "ラジオグループ",
+		Dialog: "ダイアログ", AlertDialog: "アラートダイアログ", Popup: "ポップアップ", Heading: "見出し",
+		Region: "リージョン", Log: "ログ", Timer: "タイマー", Alert: "アラート", Article: "記事",
+		Deletion: "削除", Insertion: "挿入", RowHeader: "行ヘッダー", TabPanel: "タブパネル", SearchBox: "検索ボックス",
+		Main: "メイン", Banner: "バナー", ContentInfo: "コンテンツ情報", Complementary: "補足",
+	}
+	// A tree of one node a role, told with words and without, as a frame
+	// describes it.
+	property := func(words *platform.AccessWords, n platform.AccessNode, id int) string {
+		tree := newTestTree(t, false)
+		frame := &platform.AccessTree{Words: words, Nodes: []platform.AccessNode{{ID: 1, Parent: -1, Role: n.Role,
+			States: n.States, RoleDescription: n.RoleDescription}}}
+		tree.update(frame)
+		var v variant
+		tree.nodes[1].property(id, &v)
+		if v.VT != vtBSTR {
+			return ""
+		}
+		return bstrString(uintptr(v.Val))
+	}
+	for _, c := range roles {
+		if got := property(nil, platform.AccessNode{Role: c.role}, uiaLocalizedControlProperty); got != c.en {
+			t.Errorf("role %d: control type %q without words, want %q", c.role, got, c.en)
+		}
+		if got := property(&japanese, platform.AccessNode{Role: c.role}, uiaLocalizedControlProperty); got != c.ja {
+			t.Errorf("role %d: control type %q in Japanese, want %q", c.role, got, c.ja)
+		}
+	}
+	if got := property(nil, platform.AccessNode{Role: platform.RoleTextField, States: platform.AccessSearch}, uiaLocalizedControlProperty); got != "search box" {
+		t.Errorf("a search field's control type %q, want \"search box\"", got)
+	}
+	if got := property(&japanese, platform.AccessNode{Role: platform.RoleTextField, States: platform.AccessSearch}, uiaLocalizedControlProperty); got != "検索ボックス" {
+		t.Errorf("a search field's control type %q in Japanese, want \"検索ボックス\"", got)
+	}
+	// A role a control type of UI Automation's own says needs no word.
+	if got := property(&japanese, platform.AccessNode{Role: platform.RoleButton}, uiaLocalizedControlProperty); got != "" {
+		t.Errorf("a button's control type %q, want none", got)
+	}
+	// What the app calls its role comes first (aria-roledescription).
+	if got := property(&japanese, platform.AccessNode{Role: platform.RoleHeading, RoleDescription: "ramen"}, uiaLocalizedControlProperty); got != "ramen" {
+		t.Errorf("the role's own description %q, want \"ramen\"", got)
+	}
+	// The landmarks without a type Windows translates are called their
+	// words too; main's type Windows names itself.
+	for role, want := range map[platform.AccessRole]string{
+		platform.RoleRegion: "リージョン", platform.RoleBanner: "バナー",
+		platform.RoleContentInfo: "コンテンツ情報", platform.RoleComplementary: "補足", platform.RoleMain: "",
+	} {
+		if got := property(&japanese, platform.AccessNode{Role: role}, uiaLocalizedLandmarkType); got != want {
+			t.Errorf("role %d: landmark type %q in Japanese, want %q", role, got, want)
+		}
+	}
+	// A tree the content gave no words of keeps the English ones.
+	tree := newTestTree(t, false)
+	tree.update(accessTree(2))
+	e := tree.nodes[2]
+	e.n.Role = platform.RoleHeading
+	var v variant
+	e.property(uiaLocalizedControlProperty, &v)
+	if got := bstrString(uintptr(v.Val)); got != "heading" {
+		t.Errorf("a heading's control type %q without words, want \"heading\"", got)
+	}
+}
+
 func TestChildChanges(t *testing.T) {
 	e := func(id uint64) *uiaElement { return &uiaElement{n: platform.AccessNode{ID: id}} }
 	a, b, c, d := e(1), e(2), e(3), e(4)
@@ -298,6 +529,90 @@ func BenchmarkUIATreeUpdate(b *testing.B) {
 	}
 }
 
+// SetValue takes a double through the RangeValue vtable, even when the
+// slider also gives its value as text.
+func TestUIASetRangeValue(t *testing.T) {
+	tree := newTestTree(t, false)
+	sent := &sentEvents{}
+	tree.s = &surface{w: &window{h: sent}}
+	tree.update(&platform.AccessTree{Nodes: []platform.AccessNode{
+		{ID: 1, Parent: -1, Role: platform.RoleSlider, Max: 100, Now: 20, Value: "20 percent",
+			Actions: platform.ActionIncrement | platform.ActionDecrement | platform.ActionSetValue},
+	}})
+	e := tree.nodes[1]
+	set := func(v float64) uintptr { return comCallFloat(e.ptr(ifaceRangeValue), 3, v) }
+	readOnly := func(pattern int) bool {
+		var b int32
+		if hr := comCall(e.ptr(pattern), 5, uintptr(unsafe.Pointer(&b))); hr != sOK {
+			t.Fatalf("get_IsReadOnly: %#x", hr)
+		}
+		return b != 0
+	}
+	if readOnly(ifaceRangeValue) || !readOnly(ifaceValue) {
+		t.Fatal("only the numeric value should be writable")
+	}
+	for _, c := range []struct {
+		v    float64
+		text string
+	}{{80, "80"}, {10.25, "10.25"}, {0, "0"}, {100, "100"}} {
+		sent.events = nil
+		if hr := set(c.v); hr != sOK || len(sent.events) != 1 {
+			t.Fatalf("SetValue(%v): %#x, %d events", c.v, hr, len(sent.events))
+		}
+		ev := sent.events[0]
+		if ev.Kind != platform.AccessAction || ev.ID != 1 || ev.Action != platform.AccessSetValue || ev.Text != c.text {
+			t.Errorf("SetValue(%v): action %v, text %q", c.v, ev.Action, ev.Text)
+		}
+	}
+	sent.events = nil
+	for _, v := range []float64{-1, 150, math.NaN(), math.Inf(1)} {
+		if hr := set(v); hr != eInvalidArg {
+			t.Errorf("SetValue(%v): %#x, want E_INVALIDARG", v, hr)
+		}
+	}
+	if hr := set(20); hr != sOK {
+		t.Errorf("setting the current value: %#x", hr)
+	}
+	e.n.States = platform.AccessDisabled
+	if hr := set(80); hr != uiaElementNotEnabled {
+		t.Errorf("disabled: %#x", hr)
+	}
+	e.n.States = platform.AccessReadOnly
+	if hr := set(80); hr != uiaInvalidOperation {
+		t.Errorf("read only: %#x", hr)
+	}
+	e.n.States = 0
+	e.n.Actions &^= platform.ActionSetValue
+	if hr := set(80); hr != uiaInvalidOperation || !readOnly(ifaceRangeValue) {
+		t.Errorf("steps only: %#x", hr)
+	}
+	if len(sent.events) != 0 {
+		t.Errorf("got %d unexpected events", len(sent.events))
+	}
+}
+
+func TestUIATabSelection(t *testing.T) {
+	tree := newTestTree(t, false)
+	tabs := &platform.AccessTree{Nodes: []platform.AccessNode{
+		{ID: 1, Parent: -1, Role: platform.RoleTabList},
+		{ID: 2, Parent: 0, Role: platform.RoleTab, States: platform.AccessChecked},
+		{ID: 3, Parent: 0, Role: platform.RoleTab},
+	}}
+	tree.update(tabs)
+	list, tab := tree.nodes[1], tree.nodes[2]
+	if !list.supports(ifaceSelection) || !tab.supports(ifaceSelectionItem) || tab.container() != list {
+		t.Fatal("the tab list should be the tab's selection container")
+	}
+	if got := ids(list.chosen()); !slices.Equal(got, []uint64{2}) {
+		t.Errorf("selected tabs %v, want [2]", got)
+	}
+	tabs.Nodes[1].States, tabs.Nodes[2].States = 0, platform.AccessChecked
+	tree.update(tabs)
+	if got := ids(list.chosen()); !slices.Equal(got, []uint64{3}) {
+		t.Errorf("after switching tabs: %v, want [3]", got)
+	}
+}
+
 // A range with a text for its value (aria-valuetext) gives it through the
 // Value pattern beside RangeValue; one without has RangeValue alone.
 func TestUIARangeValueText(t *testing.T) {
@@ -345,6 +660,10 @@ func TestUIAGrid(t *testing.T) {
 	g.property(uiaControlTypeProperty, &v)
 	if v.Val != 50028 {
 		t.Errorf("the grid's control type %d", v.Val)
+	}
+	c.property(uiaControlTypeProperty, &v)
+	if v.Val != 50029 {
+		t.Errorf("the cell's control type %d", v.Val)
 	}
 	// The pointer is converted in the call itself, so go:uintptrescapes
 	// puts n on the heap: on the stack, a callback that grows it would

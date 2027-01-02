@@ -72,22 +72,24 @@ type PatchReport struct {
 	NoopRemovals int
 }
 
-var itemDomainIDField = map[contracts.Domain]string{
-	contracts.DomainSessions:    "id",
-	contracts.DomainRuns:        "id",
-	contracts.DomainQueue:       "id",
-	contracts.DomainAutomations: "id",
-	contracts.DomainTerminals:   "id",
-	contracts.DomainProjects:    "id",
-	contracts.DomainDevices:     "id",
-	contracts.DomainFiles:       "id",
-	contracts.DomainChanges:     "id",
-	contracts.DomainCommits:     "sha",
+type entryPatch func(*contracts.Snapshot, []PatchOp, *PatchReport) error
+
+var itemDomains = map[contracts.Domain]entryPatch{
+	contracts.DomainSessions:    listPatch("id", func(s *contracts.Session) string { return s.ID }),
+	contracts.DomainRuns:        listPatch("id", func(r *contracts.Run) string { return r.ID }),
+	contracts.DomainQueue:       listPatch("id", func(m *contracts.QueuedMessage) string { return m.ID }),
+	contracts.DomainAutomations: listPatch("id", func(a *contracts.Automation) string { return a.ID }),
+	contracts.DomainTerminals:   listPatch("id", func(t *contracts.Terminal) string { return t.ID }),
+	contracts.DomainProjects:    listPatch("id", func(p *contracts.Project) string { return p.ID }),
+	contracts.DomainDevices:     listPatch("id", func(d *contracts.Device) string { return d.ID }),
+	contracts.DomainFiles:       listPatch("id", func(f *contracts.File) string { return f.ID }),
+	contracts.DomainChanges:     listPatch("id", func(c *contracts.Change) string { return c.ID }),
+	contracts.DomainCommits:     listPatch("sha", func(c *contracts.Commit) string { return c.SHA }),
 }
 
-var mapOpDomains = map[contracts.Domain]bool{
-	contracts.DomainMetrics:  true,
-	contracts.DomainRepoRefs: true,
+var mapOpDomains = map[contracts.Domain]entryPatch{
+	contracts.DomainMetrics:  applyMapOps[contracts.ConversationMetrics],
+	contracts.DomainRepoRefs: applyMapOps[contracts.RepoRefs],
 }
 
 var idlessPatchOps = map[string]bool{
@@ -172,7 +174,7 @@ func validatePatchOp(op PatchOp) error {
 		return fmt.Errorf("patch op %q on %s has no id", op.Op, op.Domain)
 	}
 	if op.Op == PatchOpUpsert || op.Op == PatchOpUpsertMessage {
-		if !mapOpDomains[op.Domain] {
+		if mapOpDomains[op.Domain] == nil {
 			if _, err := parsePatchOpPosition(op.Position); err != nil {
 				return err
 			}
@@ -180,7 +182,7 @@ func validatePatchOp(op PatchOp) error {
 	}
 	switch op.Op {
 	case PatchOpUpsert, PatchOpRemove:
-		if mapOpDomains[op.Domain] {
+		if mapOpDomains[op.Domain] != nil {
 			if op.Op == PatchOpUpsert {
 				if err := validateMapEntryValue(op); err != nil {
 					return err
@@ -188,7 +190,7 @@ func validatePatchOp(op PatchOp) error {
 			}
 			return nil
 		}
-		if _, known := itemDomainIDField[op.Domain]; !known {
+		if _, known := itemDomains[op.Domain]; !known {
 			return fmt.Errorf("%w: %s is not a list of id-addressed entries", ErrPatchOpDomain, op.Domain)
 		}
 		if op.Op == PatchOpUpsert && len(op.Value) == 0 {
@@ -451,270 +453,250 @@ func (p patchOpPosition) insertIndex(length int) int {
 	return p.index
 }
 
-func applyPatchOps(snapshot *contracts.Snapshot, ops []PatchOp) (PatchReport, error) {
-	report := PatchReport{}
+func applyPatchOps(staged *contracts.Snapshot, ops []PatchOp) (PatchReport, error) {
+	var report PatchReport
 	if len(ops) == 0 {
 		return report, nil
 	}
+	if !slices.ContainsFunc(ops, func(op PatchOp) bool { return op.Domain != ops[0].Domain }) {
+		err := applyDomainOps(staged, ops, &report)
+		return report, err
+	}
+
 	var order []contracts.Domain
-	grouped := make(map[contracts.Domain][]PatchOp, len(ops))
+	grouped := make(map[contracts.Domain][]PatchOp)
 	for _, op := range ops {
 		if _, seen := grouped[op.Domain]; !seen {
 			order = append(order, op.Domain)
 		}
 		grouped[op.Domain] = append(grouped[op.Domain], op)
 	}
-	commits := make([]func() error, 0, len(order))
 	for _, domain := range order {
-		switch {
-		case domain == contracts.DomainSessions && slices.ContainsFunc(grouped[domain], func(op PatchOp) bool { return op.Op == PatchOpSessionOrder }):
-			if len(grouped[domain]) != 1 {
-				return PatchReport{}, ErrSessionOrder
-			}
-			sessions, err := applySessionRanks(snapshot.Sessions, grouped[domain][0].Ranks)
-			if err != nil {
-				return PatchReport{}, err
-			}
-			commits = append(commits, func() error { snapshot.Sessions = sessions; return nil })
-		case domain == contracts.DomainMessages:
-			upserts, removes, noops, messages, err := applyMessageOps(snapshot, grouped[domain])
-			if err != nil {
-				return PatchReport{}, err
-			}
-			report.Upserts += upserts
-			report.Removes += removes
-			report.NoopRemovals += noops
-			commits = append(commits, func() error { snapshot.Messages = messages; return nil })
-		case mapOpDomains[domain]:
-			upserts, removes, noops, entries, err := applyMapDomainOps(snapshot, domain, grouped[domain])
-			if err != nil {
-				return PatchReport{}, fmt.Errorf("patch domain %s: %w", domain, err)
-			}
-			report.Upserts += upserts
-			report.Removes += removes
-			report.NoopRemovals += noops
-			commits = append(commits, func() error { return storeMapDomain(snapshot, domain, entries) })
-		case domain == contracts.DomainSettings:
-			settings := snapshot.Settings
-			upserts, err := applySettingsOps(&settings, grouped[domain])
-			if err != nil {
-				return PatchReport{}, fmt.Errorf("patch domain %s: %w", domain, err)
-			}
-			report.Upserts += upserts
-			commits = append(commits, func() error { snapshot.Settings = settings; return nil })
-		default:
-			items, err := itemDomainEntries(snapshot, domain)
-			if err != nil {
-				return PatchReport{}, fmt.Errorf("patch domain %s: %w", domain, err)
-			}
-			upserts, removes, noops, reordered, err := applyListDomainOps(items, domain, grouped[domain])
-			if err != nil {
-				return PatchReport{}, err
-			}
-			report.Upserts += upserts
-			report.Removes += removes
-			report.NoopRemovals += noops
-			commits = append(commits, func() error {
-				if err := storeItemDomain(snapshot, domain, reordered); err != nil {
-					return fmt.Errorf("patch domain %s: %w", domain, err)
-				}
-				return nil
-			})
-		}
-	}
-	for _, commit := range commits {
-		if err := commit(); err != nil {
+		if err := applyDomainOps(staged, grouped[domain], &report); err != nil {
 			return PatchReport{}, err
 		}
 	}
 	return report, nil
 }
 
-func applyListDomainOps(items []json.RawMessage, domain contracts.Domain, ops []PatchOp) (upserts, removes, noops int, reordered []json.RawMessage, err error) {
-	idField := itemDomainIDField[domain]
-	for _, op := range ops {
-		index := slices.IndexFunc(items, func(item json.RawMessage) bool {
-			entryID, entryErr := encodedEntryID(item, idField)
-			return entryErr == nil && entryID == op.ID
-		})
-		switch op.Op {
-		case PatchOpUpsert:
-			if entryID, valueErr := encodedEntryID(op.Value, idField); valueErr != nil || entryID != op.ID {
-				if valueErr != nil {
-					return 0, 0, 0, nil, fmt.Errorf("patch op upsert on %s: %w", domain, valueErr)
-				}
-				return 0, 0, 0, nil, fmt.Errorf("patch op upsert on %s: id %q does not match the value's %s %q", domain, op.ID, idField, entryID)
-			}
-			position, positionErr := parsePatchOpPosition(op.Position)
-			if positionErr != nil {
-				return 0, 0, 0, nil, positionErr
-			}
-			if index >= 0 {
-				items[index] = op.Value
-			} else {
-				items = slices.Insert(items, position.insertIndex(len(items)), op.Value)
-			}
-			upserts++
-		case PatchOpRemove:
-			if index < 0 {
-				noops++
-				continue
-			}
-			items = slices.Delete(items, index, index+1)
-			removes++
+func applyDomainOps(staged *contracts.Snapshot, ops []PatchOp, report *PatchReport) error {
+	domain := ops[0].Domain
+	switch {
+	case domain == contracts.DomainSessions && slices.ContainsFunc(ops, func(op PatchOp) bool { return op.Op == PatchOpSessionOrder }):
+		if len(ops) != 1 {
+			return ErrSessionOrder
 		}
+		sessions, err := applySessionRanks(staged.Sessions, ops[0].Ranks)
+		if err != nil {
+			return err
+		}
+		staged.Sessions = sessions
+	case domain == contracts.DomainMessages:
+		return applyMessageOps(staged, ops, report)
+	case domain == contracts.DomainSettings:
+		for _, op := range ops {
+			written, err := applySettingsFields(&staged.Settings, op.Value)
+			if err != nil {
+				return fmt.Errorf("patch domain %s: %w", domain, err)
+			}
+			if written > 0 {
+				report.Upserts++
+			}
+		}
+	case mapOpDomains[domain] != nil:
+		return mapOpDomains[domain](staged, ops, report)
+	default:
+		return itemDomains[domain](staged, ops, report)
 	}
-	return upserts, removes, noops, items, nil
+	return nil
 }
 
-func applyMapDomainOps(snapshot *contracts.Snapshot, domain contracts.Domain, ops []PatchOp) (upserts, removes, noops int, entries map[string]json.RawMessage, err error) {
-	entries, err = mapDomainEntries(snapshot, domain)
-	if err != nil {
-		return 0, 0, 0, nil, err
+// 仅隔离有条目变更的域。嵌套的切片、映射和指针也不能指向旧快照。
+func ownDomain[T any](staged *contracts.Snapshot, domain contracts.Domain) (*T, error) {
+	field := domainField[domain]
+	target, ok := field(staged).(*T)
+	if !ok {
+		return nil, fmt.Errorf("%w: %s", ErrPatchOpDomain, domain)
 	}
+	if domain == contracts.DomainQueue {
+		// CloneSnapshot 会限制网页标注的大小。补丁必须原样保留已接收的标注。
+		staged.Queue = slices.Clone(staged.Queue)
+		for i := range staged.Queue {
+			m := &staged.Queue[i]
+			m.Attachments = slices.Clone(m.Attachments)
+			m.Annotations = slices.Clone(m.Annotations)
+			for j := range m.Annotations {
+				note := &m.Annotations[j]
+				note.Path = slices.Clone(note.Path)
+				note.Styles = slices.Clone(note.Styles)
+			}
+		}
+		return target, nil
+	}
+	var selected contracts.Snapshot
+	*field(&selected).(*T) = *target
+	owned := contracts.CloneSnapshot(selected)
+	*target = *field(&owned).(*T)
+	return target, nil
+}
+
+func listPatch[T any](idField string, id func(*T) string) entryPatch {
+	return func(staged *contracts.Snapshot, ops []PatchOp, report *PatchReport) error {
+		domain := ops[0].Domain
+		target, err := ownDomain[[]T](staged, domain)
+		if err != nil {
+			return err
+		}
+		items := *target
+		for _, op := range ops {
+			index := 0
+			for index < len(items) && id(&items[index]) != op.ID {
+				index++
+			}
+			if op.Op == PatchOpRemove {
+				if index == len(items) {
+					report.NoopRemovals++
+					continue
+				}
+				items = slices.Delete(items, index, index+1)
+				report.Removes++
+				continue
+			}
+
+			entryID, err := encodedEntryID(op.Value, idField)
+			if err != nil {
+				return fmt.Errorf("patch op upsert on %s: %w", domain, err)
+			}
+			if entryID != op.ID {
+				return fmt.Errorf("patch op upsert on %s: id %q does not match the value's %s %q", domain, op.ID, idField, entryID)
+			}
+			var entry T
+			if err := json.Unmarshal(op.Value, &entry); err != nil {
+				return fmt.Errorf("patch domain %s: %w", domain, err)
+			}
+			if actual := id(&entry); actual != op.ID {
+				return fmt.Errorf("patch op upsert on %s: id %q does not match the value's %s %q", domain, op.ID, idField, actual)
+			}
+			if index < len(items) {
+				items[index] = entry
+			} else {
+				position, err := parsePatchOpPosition(op.Position)
+				if err != nil {
+					return err
+				}
+				items = slices.Insert(items, position.insertIndex(len(items)), entry)
+			}
+			report.Upserts++
+		}
+		*target = items
+		return nil
+	}
+}
+
+func applyMapOps[T any](staged *contracts.Snapshot, ops []PatchOp, report *PatchReport) error {
+	domain := ops[0].Domain
+	target, err := ownDomain[map[string]T](staged, domain)
+	if err != nil {
+		return err
+	}
+	if *target == nil {
+		*target = make(map[string]T)
+	}
+	entries := *target
 	for _, op := range ops {
-		switch op.Op {
-		case PatchOpUpsert:
-			entries[op.ID] = op.Value
-			upserts++
-		case PatchOpRemove:
+		if op.Op == PatchOpRemove {
 			if _, exists := entries[op.ID]; !exists {
-				noops++
+				report.NoopRemovals++
 				continue
 			}
 			delete(entries, op.ID)
-			removes++
+			report.Removes++
+			continue
 		}
+		var entry T
+		if err := json.Unmarshal(op.Value, &entry); err != nil {
+			return fmt.Errorf("patch domain %s: %w", domain, err)
+		}
+		entries[op.ID] = entry
+		report.Upserts++
 	}
-	return upserts, removes, noops, entries, nil
+	return nil
 }
 
-func applySettingsOps(settings *contracts.Settings, ops []PatchOp) (upserts int, err error) {
-	for _, op := range ops {
-		written, err := applySettingsFields(settings, op.Value)
-		if err != nil {
-			return 0, err
-		}
-		if written > 0 {
-			upserts++
-		}
-	}
-	return upserts, nil
-}
-
-func applyMessageOps(snapshot *contracts.Snapshot, ops []PatchOp) (upserts, removes, noops int, messages map[string][]contracts.Message, err error) {
-	messages = make(map[string][]contracts.Message)
+func applyMessageOps(staged *contracts.Snapshot, ops []PatchOp, report *PatchReport) error {
+	messages := make(map[string][]contracts.Message)
+	indices := replacementIndices(staged.Messages[ops[0].SessionID], ops)
 	for _, op := range ops {
 		list, owned := messages[op.SessionID]
 		if !owned {
-			list = slices.Clip(snapshot.Messages[op.SessionID])
+			list = slices.Clip(staged.Messages[op.SessionID])
 		}
-		index := messageIndex(list, op.ID)
-		if index >= 0 && !owned {
-			list = slices.Clone(list)
+		index, found := indices[op.ID]
+		if !found {
+			index = messageIndex(list, op.ID)
 		}
-		switch op.Op {
-		case PatchOpUpsertMessage:
-			position, positionErr := parsePatchOpPosition(op.Position)
-			if positionErr != nil {
-				return 0, 0, 0, nil, positionErr
-			}
-			var message contracts.Message
-			if err := json.Unmarshal(op.Value, &message); err != nil {
-				return 0, 0, 0, nil, fmt.Errorf("patch op upsertMessage: %w", err)
-			}
-			if message.ID != op.ID {
-				return 0, 0, 0, nil, fmt.Errorf("patch op upsertMessage: id %q does not match the value's id %q", op.ID, message.ID)
-			}
-			if index >= 0 {
-				list[index] = message
-			} else {
-				list = slices.Insert(list, position.insertIndex(len(list)), message)
-			}
-			messages[op.SessionID] = list
-			upserts++
-		case PatchOpRemoveMessage:
+		if op.Op == PatchOpRemoveMessage {
 			if index < 0 {
-				noops++
+				report.NoopRemovals++
 				continue
 			}
+			if !owned {
+				list = slices.Clone(list)
+			}
 			messages[op.SessionID] = slices.Delete(list, index, index+1)
-			removes++
+			report.Removes++
+			continue
+		}
+		var message contracts.Message
+		if err := json.Unmarshal(op.Value, &message); err != nil {
+			return fmt.Errorf("patch op upsertMessage: %w", err)
+		}
+		if message.ID != op.ID {
+			return fmt.Errorf("patch op upsertMessage: id %q does not match the value's id %q", op.ID, message.ID)
+		}
+		if index >= 0 {
+			if !owned {
+				list = slices.Clone(list)
+			}
+			list[index] = message
+		} else {
+			position, err := parsePatchOpPosition(op.Position)
+			if err != nil {
+				return err
+			}
+			list = slices.Insert(list, position.insertIndex(len(list)), message)
+		}
+		messages[op.SessionID] = list
+		report.Upserts++
+	}
+	staged.Messages = projection.MergeMessages(staged.Messages, messages)
+	return nil
+}
+
+// 同一会话批量替换已有消息时，位置不会改变。只为本批 ID 记录第一次出现的位置。
+func replacementIndices(messages []contracts.Message, ops []PatchOp) map[string]int {
+	if len(ops) < 8 || len(messages) < len(ops) {
+		return nil
+	}
+	indices := make(map[string]int, len(ops))
+	for _, op := range ops {
+		if op.SessionID != ops[0].SessionID || op.Op != PatchOpUpsertMessage {
+			return nil
+		}
+		indices[op.ID] = -1
+	}
+	remaining := len(indices)
+	for i := range messages {
+		id := messages[i].ID
+		if index, ok := indices[id]; ok && index < 0 {
+			indices[id] = i
+			remaining--
+			if remaining == 0 {
+				return indices
+			}
 		}
 	}
-	return upserts, removes, noops, projection.MergeMessages(snapshot.Messages, messages), nil
-}
-
-func itemDomainEntries(snapshot *contracts.Snapshot, domain contracts.Domain) ([]json.RawMessage, error) {
-	field, known := domainField[domain]
-	if !known {
-		return nil, fmt.Errorf("%w: %s", ErrUnknownDomain, domain)
-	}
-	encoded, err := json.Marshal(field(snapshot))
-	if err != nil {
-		return nil, err
-	}
-	var items []json.RawMessage
-	if err := json.Unmarshal(encoded, &items); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-func mapDomainEntries(snapshot *contracts.Snapshot, domain contracts.Domain) (map[string]json.RawMessage, error) {
-	field, known := domainField[domain]
-	if !known {
-		return nil, fmt.Errorf("%w: %s", ErrUnknownDomain, domain)
-	}
-	if !mapOpDomains[domain] {
-		return nil, fmt.Errorf("%w: %s is not a map of id-addressed entries", ErrPatchOpDomain, domain)
-	}
-	encoded, err := json.Marshal(field(snapshot))
-	if err != nil {
-		return nil, err
-	}
-	entries := make(map[string]json.RawMessage)
-	if err := json.Unmarshal(encoded, &entries); err != nil {
-		return nil, err
-	}
-	if entries == nil {
-		entries = make(map[string]json.RawMessage)
-	}
-	return entries, nil
-}
-
-func storeItemDomain(snapshot *contracts.Snapshot, domain contracts.Domain, items []json.RawMessage) error {
-	field, known := domainField[domain]
-	if !known {
-		return fmt.Errorf("%w: %s", ErrUnknownDomain, domain)
-	}
-	value := reflect.ValueOf(field(snapshot)).Elem()
-	if value.Kind() != reflect.Slice {
-		return fmt.Errorf("%w: %s", ErrPatchOpDomain, domain)
-	}
-	value.SetZero()
-	encoded, err := json.Marshal(items)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(encoded, field(snapshot))
-}
-
-func storeMapDomain(snapshot *contracts.Snapshot, domain contracts.Domain, entries map[string]json.RawMessage) error {
-	field, known := domainField[domain]
-	if !known {
-		return fmt.Errorf("%w: %s", ErrUnknownDomain, domain)
-	}
-	value := reflect.ValueOf(field(snapshot))
-	if value.Kind() != reflect.Pointer || value.Elem().Kind() != reflect.Map {
-		return fmt.Errorf("%w: %s is not a map", ErrPatchOpDomain, domain)
-	}
-	value.Elem().SetZero()
-	encoded, err := json.Marshal(entries)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(encoded, field(snapshot))
+	return nil
 }
 
 func encodedEntryID(raw json.RawMessage, field string) (string, error) {
@@ -734,7 +716,7 @@ func encodedEntryID(raw json.RawMessage, field string) (string, error) {
 }
 
 func ItemDomain(domain contracts.Domain) bool {
-	_, known := itemDomainIDField[domain]
+	_, known := itemDomains[domain]
 	return known
 }
 
@@ -766,5 +748,10 @@ func VerifyEntryOps(domain contracts.Domain, before json.RawMessage, ops []Patch
 }
 
 func messageIndex(messages []contracts.Message, id string) int {
-	return slices.IndexFunc(messages, func(m contracts.Message) bool { return m.ID == id })
+	for i := range messages {
+		if messages[i].ID == id {
+			return i
+		}
+	}
+	return -1
 }

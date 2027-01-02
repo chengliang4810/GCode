@@ -110,18 +110,20 @@ func (condition hookCondition) matches(input HookInput) bool {
 		return false
 	}
 	pattern = strings.TrimSuffix(pattern, ")")
-	var args map[string]any
-	if json.Unmarshal(input.ToolInput, &args) != nil {
-		return false
-	}
 	switch input.ToolName {
 	case "shell":
-		command, _ := args["command"].(string)
+		var args struct {
+			Command any `json:"command,case:strict"`
+		}
+		if json.Unmarshal(input.ToolInput, &args) != nil {
+			return false
+		}
+		command, _ := args.Command.(string)
 		_, tail, hasTail := strings.Cut(strings.TrimSpace(pattern), " ")
 		if hasTail && strings.TrimSpace(tail) != "*" && hookShellExpansion(command) {
 			return true
 		}
-		for _, part := range hookShellSubcommands(command) {
+		return anyShellSubcommand(command, func(part string) bool {
 			part = stripHookShellAssignments(part)
 			first, _, _ := strings.Cut(part, " ")
 			if strings.HasPrefix(first, "$") || strings.HasPrefix(first, "`") || first == "eval" || first == "source" || first == "env" {
@@ -129,16 +131,22 @@ func (condition hookCondition) matches(input HookInput) bool {
 			}
 			if strings.HasSuffix(pattern, ":*") {
 				prefix := strings.TrimSuffix(pattern, ":*")
-				if part == prefix || strings.HasPrefix(part, prefix+" ") {
-					return true
-				}
-			} else if condition.wildcard != nil && condition.wildcard.MatchString(part) {
-				return true
+				return part == prefix || strings.HasPrefix(part, prefix+" ")
 			}
-		}
+			return condition.wildcard != nil && condition.wildcard.MatchString(part)
+		})
 	default:
-		for _, key := range []string{"path", "url", "query"} {
-			if value, ok := args[key].(string); ok && condition.wildcard != nil && condition.wildcard.MatchString(strings.ReplaceAll(value, `\`, "/")) {
+		// Other tool arguments may include entire files or nested MCP payloads.
+		var args struct {
+			Path  any `json:"path,case:strict"`
+			URL   any `json:"url,case:strict"`
+			Query any `json:"query,case:strict"`
+		}
+		if json.Unmarshal(input.ToolInput, &args) != nil {
+			return false
+		}
+		for _, field := range [...]any{args.Path, args.URL, args.Query} {
+			if value, ok := field.(string); ok && condition.wildcard != nil && condition.wildcard.MatchString(strings.ReplaceAll(value, `\`, "/")) {
 				return true
 			}
 		}
@@ -221,8 +229,7 @@ func hookShellExpansion(command string) bool {
 
 // Split only syntactic shell separators, retaining quoted literal text. Command
 // substitutions are additional candidate commands, never executed by matching.
-func hookShellSubcommands(command string) []string {
-	var result []string
+func anyShellSubcommand(command string, match func(string) bool) bool {
 	start := 0
 	var quote rune
 	escaped := false
@@ -245,14 +252,14 @@ func hookShellSubcommands(command string) []string {
 			continue
 		}
 		if quote == 0 && (c == ';' || c == '|' || c == '&' || c == '\n') {
-			if part := strings.TrimSpace(command[start:i]); part != "" {
-				result = append(result, part)
+			if part := strings.TrimSpace(command[start:i]); part != "" && match(part) {
+				return true
 			}
 			start = i + 1
 		}
 	}
-	if part := strings.TrimSpace(command[start:]); part != "" {
-		result = append(result, part)
+	if part := strings.TrimSpace(command[start:]); part != "" && match(part) {
+		return true
 	}
 	// Nested substitutions are extracted by a small balanced scanner. Ignore
 	// single-quoted text; expansion in double quotes still executes commands.
@@ -281,7 +288,9 @@ func hookShellSubcommands(command string) []string {
 		if c == '`' {
 			end := strings.IndexByte(command[i+1:], '`')
 			if end >= 0 {
-				result = append(result, hookShellSubcommands(command[i+1:i+1+end])...)
+				if anyShellSubcommand(command[i+1:i+1+end], match) {
+					return true
+				}
 				i += end + 1
 			}
 		} else if c == '$' && i+1 < len(command) && command[i+1] == '(' {
@@ -298,10 +307,12 @@ func hookShellSubcommands(command string) []string {
 				}
 			}
 			if depth == 0 {
-				result = append(result, hookShellSubcommands(command[i+2:end])...)
+				if anyShellSubcommand(command[i+2:end], match) {
+					return true
+				}
 				i = end
 			}
 		}
 	}
-	return result
+	return false
 }

@@ -3,6 +3,7 @@ package mobile
 import (
 	"math"
 	"runtime"
+	"slices"
 	"strconv"
 	"unicode/utf8"
 
@@ -80,7 +81,8 @@ func (s *surface) send(ev platform.SurfaceEvent) bool {
 		return false
 	}
 	switch ev.Kind {
-	case platform.PointerMove, platform.PointerDown, platform.PointerUp, platform.PointerScroll, platform.PointerZoom:
+	case platform.PointerMove, platform.PointerDown, platform.PointerUp, platform.PointerScroll, platform.PointerZoom,
+		platform.TouchDown, platform.TouchMove, platform.TouchUp, platform.TouchCancel:
 		ev.Mods = s.mods
 	}
 	return s.w.h.SurfaceEvent(ev)
@@ -283,22 +285,25 @@ func (s *surface) UpdateAccessibility(tree *platform.AccessTree) {
 	if !s.accessOn {
 		return
 	}
-	changed := old == nil || len(old.Nodes) != len(tree.Nodes) || old.Focus != tree.Focus
-	if !changed {
-		for i := range tree.Nodes {
-			a, b := &old.Nodes[i], &tree.Nodes[i]
-			if a.ID != b.ID || a.Label != b.Label || a.Value != b.Value || a.Bounds != b.Bounds || a.States != b.States ||
-				a.Now != b.Now || a.Min != b.Min || a.Max != b.Max || a.Actions != b.Actions || a.Description != b.Description {
-				changed = true
-				break
-			}
+	layout := old == nil || len(old.Nodes) != len(tree.Nodes) || old.Focus != tree.Focus
+	changed := layout || !slices.Equal(old.HitOrder, tree.HitOrder)
+	for i := range tree.Nodes {
+		if layout {
+			break
 		}
+		a, b := &old.Nodes[i], &tree.Nodes[i]
+		layout = a.ID != b.ID || a.Bounds != b.Bounds
+		changed = changed || layout || a.Visible != b.Visible || a.Label != b.Label || a.Value != b.Value || a.States != b.States ||
+			a.Now != b.Now || a.Min != b.Min || a.Max != b.Max || a.Actions != b.Actions || a.Description != b.Description
 	}
 	if changed {
-		s.w.b.call(&wire.AccessibilityChanged{ID: s.w.id, Focus: int(tree.Focus)}, nil)
+		s.w.b.call(&wire.AccessibilityChanged{ID: s.w.id, Focus: int(tree.Focus), Layout: layout}, nil)
 	}
 	for _, a := range tree.Announcements {
 		s.w.b.call(&wire.Announce{Text: a}, nil)
+	}
+	for _, a := range tree.Alerts {
+		s.w.b.call(&wire.Announce{Text: a, Interrupt: true}, nil)
 	}
 }
 
@@ -435,9 +440,10 @@ func (s *surface) PlaceWebViews(views []platform.WebViewPlacement) {
 // splash until then, rather than showing a surface with nothing on it.
 func (s *surface) FirstFrame() { s.w.b.call(&wire.FirstFrame{ID: s.w.id}, nil) }
 
-// touch turns a finger, a pen or a mouse into pointer events: the first
-// finger is the pointer, a second pinches, and a tap soon after another
-// near it counts as a double tap.
+// touch sends each finger as a touch event (TouchDown, TouchMove, TouchUp,
+// TouchCancel) for views that follow individual fingers, and turns a finger,
+// a pen or a mouse into pointer events: the first finger is the pointer, a
+// second pinches, and a tap soon after another near it counts as a double tap.
 func (s *surface) touch(e *wire.TouchEvent) {
 	s.mods = platform.Modifiers(e.Mods)
 	if e.Kind != "touch" {
@@ -447,6 +453,7 @@ func (s *surface) touch(e *wire.TouchEvent) {
 	switch e.Phase {
 	case "down":
 		s.fingers[e.Pointer] = [2]float64{e.X, e.Y}
+		s.sendTouch(platform.TouchDown, e)
 		if len(s.fingers) == 4 && s.w.devTools {
 			// Four fingers open the inspector, as F12 does: a phone has no such
 			// key, and the system and games keep fewer fingers to themselves.
@@ -478,6 +485,7 @@ func (s *surface) touch(e *wire.TouchEvent) {
 			return
 		}
 		s.fingers[e.Pointer] = [2]float64{e.X, e.Y}
+		s.sendTouch(platform.TouchMove, e)
 		if len(s.fingers) == 2 {
 			d := s.spread()
 			if s.pinchDist > 0 && d > 0 {
@@ -492,7 +500,14 @@ func (s *surface) touch(e *wire.TouchEvent) {
 			s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: e.X, Y: e.Y, Touch: true, Pointer: platform.PointerTouch, TouchTime: e.Time, Time: e.Time * 1000})
 		}
 	case "up", "cancel":
-		delete(s.fingers, e.Pointer)
+		if _, ok := s.fingers[e.Pointer]; ok {
+			delete(s.fingers, e.Pointer)
+			kind := platform.TouchUp
+			if e.Phase == "cancel" {
+				kind = platform.TouchCancel
+			}
+			s.sendTouch(kind, e)
+		}
 		if len(s.fingers) < 2 {
 			s.pinchDist = 0
 		} else if len(s.fingers) == 2 {
@@ -510,6 +525,18 @@ func (s *surface) touch(e *wire.TouchEvent) {
 		s.send(platform.SurfaceEvent{Kind: platform.PointerLeave, Touch: true})
 		s.lastTapX, s.lastTapY, s.lastTapTime = e.X, e.Y, e.Time
 	}
+}
+
+func (s *surface) sendTouch(kind platform.SurfaceEventKind, e *wire.TouchEvent) {
+	s.send(platform.SurfaceEvent{
+		Kind:      kind,
+		ID:        uint64(e.Pointer),
+		X:         e.X,
+		Y:         e.Y,
+		Pressure:  e.Pressure,
+		TouchTime: e.Time,
+		Time:      e.Time * 1000,
+	})
 }
 
 // cancel ends the finger's press without a click: it lets go far outside
@@ -592,9 +619,9 @@ func (s *surface) mouse(e *wire.TouchEvent) {
 	}
 	// A pen (Apple Pencil) is a pointer of its own, with its pressure, as on
 	// the desktop: what draws can tell it from a finger and a mouse.
-	pointer, pressure, double := platform.PointerMouse, 0.0, platform.DefaultDoubleClick
+	pointer, pressure, pressureKnown, double := platform.PointerMouse, 0.0, false, platform.DefaultDoubleClick
 	if e.Kind == "pen" {
-		pointer, pressure = platform.PointerPen, e.Pressure
+		pointer, pressure, pressureKnown = platform.PointerPen, e.Pressure, true
 		// Taps land further apart than clicks.
 		double.DX, double.DY = platform.TouchSlop, platform.TouchSlop
 	}
@@ -602,7 +629,7 @@ func (s *surface) mouse(e *wire.TouchEvent) {
 	case "down":
 		s.mouseButton, s.mouseClicks = button, s.clicks.Press(button, e.X, e.Y, uint32(int64(e.Time*1000)), double)
 		s.send(platform.SurfaceEvent{Kind: platform.PointerDown, X: e.X, Y: e.Y, Button: button, Clicks: s.mouseClicks, Pointer: pointer, Pressure: pressure,
-			Time: e.Time * 1000, TiltX: e.TiltX, TiltY: e.TiltY, Twist: e.Twist})
+			PressureKnown: pressureKnown, Time: e.Time * 1000, TiltX: e.TiltX, TiltY: e.TiltY, Twist: e.Twist})
 	case "up":
 		// The one that went down: a release tells of none held any more.
 		s.send(platform.SurfaceEvent{Kind: platform.PointerUp, X: e.X, Y: e.Y, Button: s.mouseButton, Clicks: s.mouseClicks, Pointer: pointer,
@@ -611,7 +638,7 @@ func (s *surface) mouse(e *wire.TouchEvent) {
 		s.send(platform.SurfaceEvent{Kind: platform.PointerLeave})
 	default:
 		s.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: e.X, Y: e.Y, Pointer: pointer, Pressure: pressure,
-			Time: e.Time * 1000, TiltX: e.TiltX, TiltY: e.TiltY, Twist: e.Twist})
+			PressureKnown: pressureKnown, Time: e.Time * 1000, TiltX: e.TiltX, TiltY: e.TiltY, Twist: e.Twist})
 	}
 }
 
@@ -678,6 +705,14 @@ func (s *surface) hardwareKey(e *wire.KeyEvent) bool {
 
 // accessTree encodes the content's accessible elements for the host,
 // asking the content for them first if it was not giving them yet.
+//
+// Phone screen readers read the emitted nodes as a flat list of stops
+// (VoiceOver's accessibilityElements, TalkBack's virtual children of the
+// surface). Unnamed non-control containers add no stop of their own, and
+// inside a named item, row, header, heading, link or tooltip whose label
+// already speaks for its content, only interactive controls and elements
+// with a value remain stops so a list row is not read whole and then
+// again text by text (#4578).
 func (s *surface) accessTree() []byte {
 	if !s.accessOn {
 		s.accessOn = true
@@ -688,33 +723,142 @@ func (s *surface) accessTree() []byte {
 	if s.access == nil {
 		return w.Buf
 	}
-	for i := range s.access.Nodes {
-		n := &s.access.Nodes[i]
-		w.Int(int(n.ID))
-		parent := 0
-		if n.Parent >= 0 && n.Parent < len(s.access.Nodes) {
-			parent = int(s.access.Nodes[n.Parent].ID)
+	nodes := s.access.Nodes
+	var rank []int
+	if len(s.access.HitOrder) == len(nodes) {
+		rank = make([]int, len(nodes))
+		for order, idx := range s.access.HitOrder {
+			if idx >= 0 && idx < len(nodes) {
+				rank[idx] = order
+			}
 		}
-		w.Int(parent)
-		w.Int(int(n.Role))
-		w.String(n.Label)
+	}
+	const scrollActions = platform.ActionScrollUp | platform.ActionScrollDown | platform.ActionScrollLeft | platform.ActionScrollRight
+	collectionSize := make([]int, len(nodes))
+	for i := range nodes {
+		n := &nodes[i]
+		if n.Parent < 0 || n.Parent >= i || !accessCollectionRole(nodes[n.Parent].Role) {
+			continue
+		}
+		pos := n.PosInSet
+		if pos == 0 {
+			pos = n.RowIndex
+		}
+		if pos <= 0 {
+			continue
+		}
+		if n.SetSize > collectionSize[n.Parent] {
+			collectionSize[n.Parent] = n.SetSize
+		} else if collectionSize[n.Parent] < pos {
+			collectionSize[n.Parent] = pos
+		}
+	}
+	covered := make([]bool, len(nodes))
+	emitted := make([]int, len(nodes))
+	for i := range nodes {
+		n := &nodes[i]
+		inCovered := false
+		parent := 0
+		if n.Parent >= 0 && n.Parent < i {
+			inCovered = covered[n.Parent]
+			parent = emitted[n.Parent]
+		}
 		value := n.Value
 		// Now below Min is an unknown length (a Spinner, an indeterminate
 		// progress): there is no percentage to read.
 		if n.Role.Ranged() && value == "" && n.Max > n.Min && n.Now >= n.Min {
 			value = strconv.Itoa(int(math.Round(100*(n.Now-n.Min)/(n.Max-n.Min)))) + "%"
 		}
+		posInSet, setSize := n.PosInSet, n.SetSize
+		if posInSet == 0 && n.RowIndex > 0 {
+			posInSet = n.RowIndex
+		}
+		if setSize == 0 && n.RowCount > 0 {
+			setSize = n.RowCount
+		}
+		if setSize == 0 && collectionSize[i] > 0 {
+			setSize = collectionSize[i]
+		}
+		named := n.Label != "" || value != "" || n.Description != ""
+		control := accessControlRole(n.Role)
+		container := n.Actions&scrollActions != 0 || accessCollectionRole(n.Role) && setSize > 0
+		interactive := control || n.States&platform.AccessFocusable != 0 ||
+			n.Actions&^platform.ActionScrollIntoView != 0 || value != ""
+		if !named && !control && !container || inCovered && !interactive {
+			covered[i] = inCovered
+			emitted[i] = parent
+			continue
+		}
+		covered[i] = inCovered || n.Label != "" && accessCoversContent(n.Role)
+		emitted[i] = int(n.ID)
+		order := i
+		if rank != nil {
+			order = rank[i]
+		}
+		w.Int(int(n.ID))
+		w.Int(parent)
+		w.Int(int(n.Role))
+		w.String(n.Label)
 		w.String(value)
 		w.String(n.Description)
 		w.Float(n.Bounds.X)
 		w.Float(n.Bounds.Y)
 		w.Float(n.Bounds.W)
 		w.Float(n.Bounds.H)
+		w.Float(n.Visible.X)
+		w.Float(n.Visible.Y)
+		w.Float(n.Visible.W)
+		w.Float(n.Visible.H)
 		w.Int(int(n.States))
 		w.Int(int(n.Actions))
 		w.Int(n.Level)
+		w.Int(order)
+		w.Int(posInSet)
+		w.Int(setSize)
 	}
 	return w.Buf
+}
+
+// accessCollectionRole reports whether nodes of role r are collection
+// containers whose item count and hierarchy screen readers (TalkBack's
+// CollectionInfo) read around their items.
+func accessCollectionRole(r platform.AccessRole) bool {
+	switch r {
+	case platform.RoleList, platform.RoleTabList, platform.RoleTable,
+		platform.RoleTree, platform.RoleMenu, platform.RoleGrid, platform.RoleTreeGrid:
+		return true
+	}
+	return false
+}
+
+// accessControlRole reports whether nodes of role r are controls or status
+// meters that stay screen-reader stops on their own even when disabled or
+// empty, and inside a named row or item.
+func accessControlRole(r platform.AccessRole) bool {
+	switch r {
+	case platform.RoleButton, platform.RoleLink, platform.RoleCheckBox, platform.RoleRadio,
+		platform.RoleSwitch, platform.RoleSlider, platform.RoleProgress, platform.RoleTextField,
+		platform.RolePopUpButton, platform.RoleTab, platform.RoleSplitter, platform.RoleTreeItem,
+		platform.RoleMenuButton, platform.RoleToggleButton, platform.RoleComboBox, platform.RoleDisclosure,
+		platform.RoleMeter, platform.RoleStepper, platform.RoleColorWell, platform.RoleMenuItem,
+		platform.RoleMenuItemCheckBox, platform.RoleMenuItemRadio:
+		return true
+	}
+	return false
+}
+
+// accessCoversContent reports whether a named node of role r already
+// represents its passive descendants' text (rows, list items, cells,
+// headers, headings, links, tooltips), so flattening the tree for phones
+// does not read them twice.
+func accessCoversContent(r platform.AccessRole) bool {
+	switch r {
+	case platform.RoleListItem, platform.RoleRow, platform.RoleCell,
+		platform.RoleColumnHeader, platform.RoleRowHeader, platform.RoleHeading,
+		platform.RoleLink, platform.RoleTooltip:
+		return true
+	}
+	return false
 }
 
 // accessAction performs an assistive technology's action on an element.
@@ -723,12 +867,21 @@ func (s *surface) accessAction(node int, action string) bool {
 		"press": platform.AccessPress, "focus": platform.AccessFocus, "increment": platform.AccessIncrement,
 		"decrement": platform.AccessDecrement, "scrollIntoView": platform.AccessScrollIntoView,
 		"expand": platform.AccessExpand, "collapse": platform.AccessCollapse,
+		"longPress": platform.AccessLongPress,
+		"scrollUp": platform.AccessScrollUp, "scrollDown": platform.AccessScrollDown,
+		"scrollLeft": platform.AccessScrollLeft, "scrollRight": platform.AccessScrollRight,
 	}
 	k, ok := kinds[action]
 	if !ok {
 		return false
 	}
-	s.send(platform.SurfaceEvent{Kind: platform.AccessAction, ID: uint64(node), Action: k})
+	did := s.send(platform.SurfaceEvent{Kind: platform.AccessAction, ID: uint64(node), Action: k})
+	// Scrolling alone says whether it did anything: the screen reader
+	// tells that an end is reached.
+	switch k {
+	case platform.AccessScrollUp, platform.AccessScrollDown, platform.AccessScrollLeft, platform.AccessScrollRight:
+		return did
+	}
 	return true
 }
 

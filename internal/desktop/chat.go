@@ -170,7 +170,7 @@ func (a *App) chatDock() (func() bool, func() composerDockFrame) {
 		return a.sessionID != "" || a.launchingNewSession || a.hasLocalSend(a.sessionID)
 	}
 	docked := ui.Untrack(dockTarget)
-	reduced := a.reduceMotion()
+	reduced := ui.Untrack(a.reduceMotion)
 	if !docked && a.composerDock.docked {
 		// Navigation reveals a new empty editor, rather than moving the old
 		// session's placeholder through its compact insets and controls.

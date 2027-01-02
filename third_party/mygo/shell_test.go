@@ -131,6 +131,30 @@ func TestTrashItemResultRelativePath(t *testing.T) {
 	}
 }
 
+// TestItemWithoutPath checks that a path that names no item reaches no
+// backend: filepath.Abs makes the working directory of an empty one, which
+// TrashItem moved to the trash, and native calls cut a path at a NUL.
+func TestItemWithoutPath(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	defer func() { fake.Trashed, fake.Previewed, fake.Revealed = nil, nil, nil }()
+	for _, path := range []string{"", dir + "\x00ignored"} {
+		if err := Shell.TrashItem(path); !errors.Is(err, os.ErrInvalid) {
+			t.Errorf("TrashItem(%q) = %v, want %v", path, err, os.ErrInvalid)
+		}
+		if p, err := Shell.TrashItemResult(path); p != "" || !errors.Is(err, os.ErrInvalid) {
+			t.Errorf("TrashItemResult(%q) = %q, %v, want %v", path, p, err, os.ErrInvalid)
+		}
+		if err := Shell.PreviewItem(path); !errors.Is(err, os.ErrInvalid) {
+			t.Errorf("PreviewItem(%q) = %v, want %v", path, err, os.ErrInvalid)
+		}
+		Shell.ShowItemInFolder(path) // tells no error
+	}
+	if len(fake.Trashed) != 0 || len(fake.Previewed) != 0 || len(fake.Revealed) != 0 {
+		t.Errorf("trashed %q, previewed %q, showed %q, want nothing", fake.Trashed, fake.Previewed, fake.Revealed)
+	}
+}
+
 // TestPreviewItemRelativePath checks that a relative path reaches the
 // backend absolute, as the preview needs a file URL.
 func TestPreviewItemRelativePath(t *testing.T) {
@@ -244,5 +268,45 @@ func TestDefaultApp(t *testing.T) {
 	}
 	if want := []string{"https://example.com"}; !slices.Equal(fake.DefaultAppURLs, want) {
 		t.Errorf("DefaultApp passed %q, want %q", fake.DefaultAppURLs, want)
+	}
+}
+
+func TestOpenExternalValidation(t *testing.T) {
+	onMain(func() { fake.OpenedExternal = nil })
+	defer onMain(func() { fake.OpenedExternal = nil })
+
+	for _, bad := range []string{
+		"",
+		"calc",
+		`\\host\x.exe`,
+		`C:\Windows\win.ini`,
+		"/etc/passwd",
+		"javascript:alert(1)",
+		"vbscript:msgbox(1)",
+		"data:text/html,<script>alert(1)</script>",
+		"https://example.com\ncalc",
+		"https:",
+	} {
+		if err := Shell.OpenExternal(bad); err == nil {
+			t.Errorf("OpenExternal(%q) = nil, want error", bad)
+		}
+	}
+	if got := onMainValue(func() []string { return slices.Clone(fake.OpenedExternal) }); len(got) != 0 {
+		t.Fatalf("invalid URLs reached backend: %q", got)
+	}
+
+	good := []string{
+		"https://example.com",
+		"mailto:hi@example.com",
+		"vscode://file/a.go",
+		"file:///tmp/report.html",
+	}
+	for _, u := range good {
+		if err := Shell.OpenExternal(u); err != nil {
+			t.Errorf("OpenExternal(%q) = %v, want nil", u, err)
+		}
+	}
+	if got := onMainValue(func() []string { return slices.Clone(fake.OpenedExternal) }); !slices.Equal(got, good) {
+		t.Errorf("opened %q, want %q", got, good)
 	}
 }

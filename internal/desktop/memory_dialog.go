@@ -123,7 +123,7 @@ func (a *App) submitMemory(d *memoryDialog, filter *ui.Signal[memoryScope], quer
 	current := a.state.Memory.Entries
 	if d.entry.ID != "" && !slices.Contains(current, d.entry) ||
 		d.entries != nil && !slices.Equal(scope.entries(current, ""), d.entries) {
-		d.message.Set(a.t("The memories have changed. Close this dialog and review the latest entries."))
+		d.message.Set(a.t("memories changed — close this dialog and review the latest entries"))
 		return
 	}
 	command := contracts.EditMemory{Action: d.action, ID: d.entry.ID, ProjectID: scope.projectID}

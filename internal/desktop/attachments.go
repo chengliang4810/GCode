@@ -345,7 +345,7 @@ func (a *App) startMediaWork() {
 }
 
 func (c *composerController) removeAttachment(id string) {
-	items := &c.App.attachments
+	items := &c.attachments
 	refresh := c.refreshStagedComposer
 	if c.side != nil {
 		items, refresh = &c.side.Attachments, c.side.refreshStaged

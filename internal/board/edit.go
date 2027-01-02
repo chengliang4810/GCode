@@ -83,7 +83,7 @@ func editCard(b *contracts.Board, cmd contracts.EditBoard, now time.Time) error 
 		return errors.New("board card not found")
 	}
 	c := b.Cards[i]
-	if c.Column == contracts.BoardDoing && !(cmd.Action == contracts.MoveBoardCard && cmd.Column == c.Column) {
+	if c.Column == contracts.BoardDoing && (cmd.Action != contracts.MoveBoardCard || cmd.Column != c.Column) {
 		return errors.New("stop the running session before changing its card")
 	}
 	switch cmd.Action {

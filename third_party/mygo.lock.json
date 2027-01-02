@@ -1,75 +1,75 @@
 {
   "schemaVersion": 1,
   "module": "github.com/egoist/mygo",
-  "upstreamVersion": "v1.0.0-beta.16",
-  "upstreamSum": "h1:+rh3W+Kqo3TWPLqt3mcFfKF4OkUl3VTw5aCJDcc40PM=",
-  "revision": "rcode-native-ui.64",
+  "upstreamVersion": "v1.0.0-beta.20",
+  "upstreamSum": "h1:oETA0KMQhWFNGQ+iAfmQrbnWRAru7eUY9p2+iHohWOI=",
+  "revision": "rcode-native-ui.65",
   "sourceDir": "third_party/mygo",
-  "treeSha256": "befbe334ff25d6bed1c352d84ae4a286ad41190affc3bdb3a4208ca927d88841",
-  "fileCount": 4773,
+  "treeSha256": "7db71427ef640f3c7b72ccf95ea1c4db4aab082f132fe66e782a974fa2cdcbbb",
+  "fileCount": 4959,
   "patches": [
     {
-      "path": "patches/mygo-v1.0.0-beta.16-02-build-and-packaging.patch",
-      "sha256": "a4155d30d21c7cf377c9ced753ee1d27484e6e60224c9612b0135b762421af60"
+      "path": "patches/mygo-v1.0.0-beta.20-02-build-and-packaging.patch",
+      "sha256": "f560afb9e1d49ded3cc2327383186c55cf6b24452fdc4d14c825f772e6923ec1"
     },
     {
-      "path": "patches/mygo-v1.0.0-beta.16-04-inline-link-input.patch",
-      "sha256": "b03e9fe9f42450789702a7cb64ad1a6cec438ad8b4e7399e3f26a23f1dcafb77"
+      "path": "patches/mygo-v1.0.0-beta.20-04-inline-link-input.patch",
+      "sha256": "7c5064815ed23988b979c59e62bcd8ceb8786ced022c596f2cd49b463550a5a3"
     },
     {
-      "path": "patches/mygo-v1.0.0-beta.16-05-headless-e2e.patch",
+      "path": "patches/mygo-v1.0.0-beta.20-05-headless-e2e.patch",
       "sha256": "0bbbcb6f6af12d78fe645b6323adba149692220cb20de85d7bb249b85d1818ca"
     },
     {
-      "path": "patches/mygo-v1.0.0-beta.16-06-loading-start.patch",
+      "path": "patches/mygo-v1.0.0-beta.20-06-loading-start.patch",
       "sha256": "47dd15a1b92b15ff9a41715dab264dc81c7d6568d54b89d3968632d2b8fea542"
     },
     {
-      "path": "patches/mygo-v1.0.0-beta.16-08-microphone.patch",
+      "path": "patches/mygo-v1.0.0-beta.20-08-microphone.patch",
       "sha256": "f190c8a3540d81857c4dd3cba121f4c96d5bfb377cdae8a0d0b2b498b30f9f4b"
     },
     {
-      "path": "patches/mygo-v1.0.0-beta.16-09-attachment-names.patch",
+      "path": "patches/mygo-v1.0.0-beta.20-09-attachment-names.patch",
       "sha256": "028d163f3347700f55e734530d1c97b176bd77c66399c010f61d927e85457889"
     },
     {
-      "path": "patches/mygo-v1.0.0-beta.16-10-paste-command.patch",
-      "sha256": "80c63ad5e6ba3cf3003ff0adae60870c655bd96ed76291de4067b58e7df414ba"
+      "path": "patches/mygo-v1.0.0-beta.20-10-paste-command.patch",
+      "sha256": "b23466caecc4fc09d9e053a1927df02cc824d156524105569af337267e4747e0"
     },
     {
-      "path": "patches/mygo-v1.0.0-beta.16-11-compact-diff.patch",
-      "sha256": "1a58ddfec9422e70ddd3a20e08220d97de39965d04b51e8eaf9946df45b8c2b4"
+      "path": "patches/mygo-v1.0.0-beta.20-11-compact-diff.patch",
+      "sha256": "3f1fa54a05150afefa1127a51d2396168f24de1beeed27c0a0a7b0f31d3a0c42"
     },
     {
-      "path": "patches/mygo-v1.0.0-beta.16-12-selection-escape.patch",
-      "sha256": "9553decc49b86a46b19bcf5302c73f28c18ce005717a6be31a8a5b48d9562548"
+      "path": "patches/mygo-v1.0.0-beta.20-12-selection-escape.patch",
+      "sha256": "402cc38f3fa17341585a028a8ecb6e6dcc4778691be6e8989e0d3bf1726c526f"
     },
     {
-      "path": "patches/mygo-v1.0.0-beta.16-13-background-webview-capture.patch",
+      "path": "patches/mygo-v1.0.0-beta.20-13-background-webview-capture.patch",
       "sha256": "2331c2eb5812b02488d5b34b453dc96de5de5d9eaaaf04f1ce25d0437a709b9a"
     },
     {
-      "path": "patches/mygo-v1.0.0-beta.16-14-release-webview-environment.patch",
-      "sha256": "ded4e1a80105a5d35b80d18df81e80515cd9dd8b9d25839455ce617e81abb56b"
+      "path": "patches/mygo-v1.0.0-beta.20-14-release-webview-environment.patch",
+      "sha256": "f21f1325ee186f1998a281b03a715f525b4830fcb89ad942bb74e7ff4f31767e"
     },
     {
-      "path": "patches/mygo-v1.0.0-beta.16-15-webview-clipping-input.patch",
-      "sha256": "8e0923a6bd5e9b61b55ce7514592930fa2352a4cf93f4f15e3aeacb4e1ab357e"
+      "path": "patches/mygo-v1.0.0-beta.20-15-webview-clipping-input.patch",
+      "sha256": "7e457c4209a4607048421ca7de990cf5f9a7b2a0080c023af0ade8bff8c3bcad"
     },
     {
-      "path": "patches/mygo-v1.0.0-beta.16-16-signal-text-history.patch",
-      "sha256": "df892ec334eeade8a7171bb8caf1665156bc58605fd1b6738a0c9cbb459e2dcf"
+      "path": "patches/mygo-v1.0.0-beta.20-16-signal-text-history.patch",
+      "sha256": "2461d52658ea09d6d283a314e4c61a03ab19f78a4ede9f1e07f2c597e675254a"
     },
     {
-      "path": "patches/mygo-v1.0.0-beta.16-17-updater-activity.patch",
+      "path": "patches/mygo-v1.0.0-beta.20-17-updater-activity.patch",
       "sha256": "866ef91754b047a8281837b01983ef5363939242dd66414ba6477f4da9b72aaa"
     },
     {
-      "path": "patches/mygo-v1.0.0-beta.16-18-markdown-math.patch",
-      "sha256": "a29ff6f120d3d4085eb7255eaa55855479fc1d70302921559039cc64e7f00a0a"
+      "path": "patches/mygo-v1.0.0-beta.20-18-markdown-math.patch",
+      "sha256": "c7ca925aa70becb2e8a202a90ce0a3144ff20111073af692b411a854f31f5984"
     },
     {
-      "path": "patches/mygo-v1.0.0-beta.16-19-markdown-quote.patch",
+      "path": "patches/mygo-v1.0.0-beta.20-19-markdown-quote.patch",
       "sha256": "42e97ff8dbea2225d5f4eb203395bcdf57923820ee2df4464fde51bb85b8f223"
     }
   ]

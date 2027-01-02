@@ -52,7 +52,7 @@ func (a *App) pruneSessionUIState() {
 	pruneSessionMap(a.goalActions, exists)
 	pruneSessionMap(a.loadingSince, exists)
 	pruneSessionMap(a.sideTranscripts, exists)
-	pruneSessionMap(a.streamText, exists)
+	pruneSessionMap(a.transcriptStreams, exists)
 	pruneSessionMap(a.messageProjections, exists)
 	streaming := make(map[string]bool)
 	for id, messages := range a.state.Messages {

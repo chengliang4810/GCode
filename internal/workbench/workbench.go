@@ -176,10 +176,11 @@ type State struct {
 	BrowserEnvironments *BrowserEnvironments
 	terminals           map[string]*terminalView
 	folders             *ui.Set[string]
-	fileChildrenIndex   map[string][]contracts.File
+	fileChildrenIndex   map[string][]fileNode
 	fileByID            map[string]int
 	fileIndexProject    string
 	fileIndexHidden     bool
+	projectFilesVersion uint64
 	sessionFiles        sessionFileTree
 	fileSearch          string
 	search              fileSearchState
@@ -283,14 +284,21 @@ func (s *State) Update(snapshot contracts.Snapshot) {
 		return
 	}
 	appearanceChanged := s.snapshot.Settings.Appearance != snapshot.Settings.Appearance
-	filesChanged := !slices.Equal(s.snapshot.Files, snapshot.Files)
+	hiddenChanged := s.snapshot.Settings.Files.ShowHidden != snapshot.Settings.Files.ShowHidden
+	filesChanged := !sameFileList(s.snapshot.Files, snapshot.Files)
 	beforeScan := s.projectFileScan()
 	if filesChanged {
-		s.fileChildrenIndex = nil
+		s.projectFilesVersion++
 	}
 	s.reconcileFileChanges(snapshot.Changes)
 	s.releaseDeletedBrowsers(snapshot)
 	s.snapshot = snapshot
+	if filesChanged || hiddenChanged || s.fileIndexProject != s.ProjectID {
+		s.invalidateFileIndex()
+		s.refreshExplorer()
+	} else if beforeScan != s.projectFileScan() {
+		s.refreshExplorer()
+	}
 	if appearanceChanged {
 		s.refreshTabs()
 	}
@@ -298,9 +306,7 @@ func (s *State) Update(snapshot contracts.Snapshot) {
 		s.gitAvailable.Set(s.hasGit())
 	}
 	s.refreshSessionFiles()
-	if filesChanged || beforeScan != s.projectFileScan() {
-		s.refreshExplorer()
-	}
+	s.syncFileSearch()
 	s.refreshGitHistory(false)
 	s.reconcileDocuments()
 	liveTerminals := make(map[string]bool, len(snapshot.Terminals))
@@ -1069,18 +1075,19 @@ func (s *State) fileExplorer(host string, controls *fileExplorerControls) {
 				element.OnShortcut(0, ui.KeyDown, func() { s.moveFileSearch(1, controls) })
 				element.OnShortcut(0, ui.KeyUp, func() { s.moveFileSearch(-1, controls) })
 			})
-			icon, label := "eye-closed", "Show all files (even hidden)"
-			if s.snapshot.Settings.Files.ShowHidden {
-				icon = "eye"
-				label = "Hide hidden and ignored files"
-			}
-			s.iconButton(icon, label, func() {
-				settings := s.snapshot.Settings
-				settings.Files.ShowHidden = !settings.Files.ShowHidden
-				s.command(contracts.UpdateSettings{Settings: &settings})
-				if s.fileSearch != "" {
-					s.refreshFileSearch()
+			ui.DynamicOn(func() bool {
+				s.explorerUpdates().Get()
+				return s.snapshot.Settings.Files.ShowHidden
+			}, func(showHidden bool) {
+				icon, label := "eye-closed", "Show all files (even hidden)"
+				if showHidden {
+					icon, label = "eye", "Hide hidden and ignored files"
 				}
+				s.iconButton(icon, label, func() {
+					settings := s.snapshot.Settings
+					settings.Files.ShowHidden = !settings.Files.ShowHidden
+					s.command(contracts.UpdateSettings{Settings: &settings})
+				})
 			})
 		})
 		ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0), style.Padding(4, 0)).Children(func() {
@@ -1121,15 +1128,18 @@ func (s *State) fileTree(host string, p design.Tokens) ui.Element {
 		initial = []string{id}
 	}
 	chosen := ui.NewSet(initial...)
-	tree := ui.TreeBase(s.filesIn(""), func(file contracts.File) string { return file.ID }, func(file contracts.File) []contracts.File {
-		if file.Kind != "directory" {
+	roots := s.filesIn("")
+	files, children := s.explorerFiles(), s.fileChildrenIndex
+	tree := ui.TreeBase(roots, func(node fileNode) string { return node.ID }, func(node fileNode) []fileNode {
+		if files[node.index].Kind != "directory" {
 			return nil
 		}
-		if children := s.filesIn(file.ID); children != nil {
-			return children
+		if nodes := children[node.ID]; nodes != nil {
+			return nodes
 		}
-		return []contracts.File{}
-	}, func(file contracts.File, item ui.TreeRow) {
+		return []fileNode{}
+	}, func(node fileNode, item ui.TreeRow) {
+		file := files[node.index]
 		directory := file.Kind == "directory"
 		depth := item.Depth()
 		row := item.Element().Label(file.Name).Style(
@@ -1179,8 +1189,9 @@ func (s *State) fileTree(host string, p design.Tokens) ui.Element {
 			text.Style(style.TextColor(p.Readable(p.Warning)))
 		}
 	})
-	tree.Expanded(folders).SelectMany(chosen).RowLabel(func(file contracts.File) string { return file.Name }).
-		OnActivate(func(file contracts.File) {
+	tree.Expanded(folders).SelectMany(chosen).RowLabel(func(node fileNode) string { return files[node.index].Name }).
+		OnActivate(func(node fileNode) {
+			file := files[node.index]
 			if file.Kind == "directory" {
 				folders.Toggle(file.ID)
 			} else {
@@ -1188,25 +1199,26 @@ func (s *State) fileTree(host string, p design.Tokens) ui.Element {
 			}
 		})
 	tree.DragRows(func(rows []int) any {
-		var files []contracts.File
+		selected := make([]contracts.File, 0, len(rows))
 		var walk func(string)
 		index := 0
 		walk = func(parent string) {
-			for _, f := range s.filesIn(parent) {
-				if len(files) == len(rows) {
+			for _, node := range children[parent] {
+				if len(selected) == len(rows) {
 					return
 				}
-				if index == rows[len(files)] {
-					files = append(files, f)
+				file := &files[node.index]
+				if index == rows[len(selected)] {
+					selected = append(selected, *file)
 				}
 				index++
-				if f.Kind == "directory" && folders.PeekHas(f.ID) {
-					walk(f.ID)
+				if file.Kind == "directory" && folders.PeekHas(file.ID) {
+					walk(file.ID)
 				}
 			}
 		}
 		walk("")
-		return selectedFiles(files)
+		return selectedFiles(selected)
 	})
 	tree.RowHeight(fileSearchRowHeight)
 	tree.Label(tr("Workspace files")).Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0))

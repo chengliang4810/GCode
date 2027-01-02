@@ -112,27 +112,60 @@ func (b *Batch) add(kind string, index int, value json.RawMessage) {
 	b.next.Head = id
 }
 
-// A null collection and an empty collection are distinct for projected state.
+// EncodedRow keeps a fingerprint with immutable JSON, independent of the revision
+// it will be compared against after a retry or a branch change.
+type EncodedRow struct {
+	data json.RawMessage
+	sum  [sha256.Size]byte
+}
+
+func NewEncodedRow(data json.RawMessage) EncodedRow {
+	return EncodedRow{data: data, sum: sha256.Sum256(data)}
+}
+
 func (b *Batch) Set(kind string, values []json.RawMessage) {
-	previous := b.prior.sums[kind]
-	var hashes [][sha256.Size]byte
 	if values != nil {
-		hashes = make([][sha256.Size]byte, len(values))
+		b.SetRows(kind, len(values), func(i int) EncodedRow { return NewEncodedRow(values[i]) })
+		return
 	}
-	if values == nil && previous != nil {
+	// A null collection and an empty collection are distinct for projected state.
+	if b.prior.sums[kind] != nil {
 		b.add(kind, -1, nil)
-	} else if values != nil && (len(values) < len(previous) || previous == nil && len(values) == 0) {
-		b.add(kind, len(values), nil)
 	}
-	for i, value := range values {
-		hashes[i] = sha256.Sum256(value)
-		if i >= len(previous) || hashes[i] != previous[i] {
-			b.add(kind, i, value)
+	b.next.sums[kind] = nil
+	if kind == Message {
+		b.next.lastMessage = nil
+	}
+}
+
+func (b *Batch) SetRows(kind string, count int, at func(int) EncodedRow) {
+	previous := b.prior.sums[kind]
+	if count < len(previous) || previous == nil && count == 0 {
+		b.add(kind, count, nil)
+	}
+	hashes := previous
+	shared := previous != nil && count == len(previous)
+	if !shared {
+		hashes = make([][sha256.Size]byte, count)
+	}
+	var last json.RawMessage
+	for i := range count {
+		row := at(i)
+		last = row.data
+		if i >= len(previous) || row.sum != previous[i] {
+			if shared {
+				hashes = slices.Clone(previous)
+				shared = false
+			}
+			b.add(kind, i, row.data)
+		}
+		if !shared {
+			hashes[i] = row.sum
 		}
 	}
 	b.next.sums[kind] = hashes
 	if kind == Message {
-		b.next.lastMessage = messageTail(values)
+		b.next.lastMessage = messageTail(last)
 	}
 }
 
@@ -285,6 +318,9 @@ func (j *Journal) Project(head string) (State, Revision, error) {
 		id = j.entries[i].ParentID
 	}
 	state := make(State)
+	// Only a reconstructed tail is private to this projection. Full rows
+	// belong to the journal and may be read by other branches concurrently.
+	ownedTail := false
 	for _, i := range slices.Backward(path) {
 		e := j.entries[i]
 		if e.Type == commit || e.Type == navigate {
@@ -293,6 +329,9 @@ func (j *Journal) Project(head string) (State, Revision, error) {
 		values := state[e.Type]
 		if e.Index > len(values) {
 			return nil, Revision{}, fmt.Errorf("session journal skips %s rows", e.Type)
+		}
+		if e.Type == Message && (e.Cut || e.Prefix == 0 && e.Suffix == 0) {
+			ownedTail = false
 		}
 		switch {
 		case e.Cut && e.Index < 0:
@@ -306,11 +345,12 @@ func (j *Journal) Project(head string) (State, Revision, error) {
 			if e.Index != len(values)-1 {
 				return nil, Revision{}, errors.New("invalid message delta position")
 			}
-			value, err := e.expand(values[e.Index])
+			value, err := e.expand(values[e.Index], ownedTail)
 			if err != nil {
 				return nil, Revision{}, err
 			}
 			values[e.Index] = value
+			ownedTail = true
 		case e.Index == len(values):
 			values = append(values, e.Value)
 		default:
@@ -319,7 +359,9 @@ func (j *Journal) Project(head string) (State, Revision, error) {
 		state[e.Type] = values
 	}
 	rev := Revision{Head: head, sums: make(map[string][][sha256.Size]byte)}
-	rev.lastMessage = messageTail(state[Message])
+	if messages := state[Message]; len(messages) > 0 {
+		rev.lastMessage = messageTail(messages[len(messages)-1])
+	}
 	for kind, values := range state {
 		if values == nil {
 			continue

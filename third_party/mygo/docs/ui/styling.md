@@ -392,13 +392,15 @@ Create colors with package `style`:
 
 ### Theme tokens and adaptive pairs
 
-- **`s.Palette`** names the 20 colors of the active theme: `Background`,
+- **`s.Palette`** names the 22 colors of the active theme: `Background`,
   `Surface`, `SurfaceHover`, `SurfacePressed`, `Border`, `Text`,
   `TextMuted`, `Accent`, `AccentHover`, `AccentPressed`, `AccentText`,
   `Danger`, `Warning`, `Success`, `Selection`, `Focus`, `Scrollbar`,
-  `BorderStrong`, and `Inverse` with `InverseText`: the theme turned over,
+  `BorderStrong`, `Inverse` with `InverseText`: the theme turned over,
   dark in a light theme and light in a dark one, as tooltips and toasts
-  stand out from what they are over.
+  stand out from what they are over, and `MenuHighlight` with
+  `MenuHighlightText`: the item highlighted in a drawn menu, a select or a
+  combobox, the accent unless the theme sets them.
 - **`s.LightDark(light, dark)`** creates an adaptive color that resolves
   to `light` in light themes and `dark` in dark themes at paint time,
   without bindings (define pairs once as package variables; up to 224
@@ -517,8 +519,17 @@ ui.Effect(func() {
 })
 ```
 
-A window not taking the keyboard draws the accent in
-`Theme.InactiveAccent` (see [Windows](windows.md#active-hidden-and-region)).
+A window not taking the keyboard fades the accent to
+`Theme.InactiveAccent` (neutral gray on `LightTheme` and `DarkTheme`,
+kept by `WithAccent` as AppKit fades any accent in an inactive window;
+see [Windows](windows.md#active-hidden-and-region)). To keep a brand
+accent in unfocused windows too, clear `InactiveAccent` to the zero
+color:
+
+```go
+brand := ui.LightTheme().WithAccent(s.Hex("#0078d4"))
+brand.InactiveAccent = s.Color{}
+```
 
 ### Component theme values
 

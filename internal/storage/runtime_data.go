@@ -51,8 +51,10 @@ func PrepareRuntime(store *Store) error {
 	if err != nil {
 		return err
 	}
-	defer root.Close()
-	return prepareRuntime(root)
+	if err = prepareRuntime(root); err == nil {
+		err = ensureRuntimeDirectories(root, "workspaces", "uploads", "sessions")
+	}
+	return errors.Join(err, root.Close())
 }
 
 // OpenPerformanceDirectory opens the app-owned diagnostics directory under the
@@ -67,7 +69,11 @@ func OpenPerformanceDirectory(store *Store) (*os.Root, error) {
 }
 
 func prepareRuntime(root *os.Root) error {
-	for _, name := range []string{"logs", runtimeCacheDirectory, runtimeTempDirectory, "browser", "downloads"} {
+	return ensureRuntimeDirectories(root, "logs", runtimeCacheDirectory, runtimeTempDirectory, "browser", "downloads")
+}
+
+func ensureRuntimeDirectories(root *os.Root, names ...string) error {
+	for _, name := range names {
 		if err := ensureRuntimeDirectory(root, name); err != nil {
 			return fmt.Errorf("prepare runtime %s: %w", name, err)
 		}

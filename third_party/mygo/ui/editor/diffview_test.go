@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/internal/diff"
+	"github.com/egoist/mygo/internal/platform"
+	"github.com/egoist/mygo/internal/surface"
 	"github.com/egoist/mygo/internal/wait"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -2205,6 +2207,146 @@ func TestDiffLargeTypingWhileComparing(t *testing.T) {
 	}
 }
 
+// A binding reading Comparing, Hunks and Stats hears that a comparison off
+// the main thread ended, in both layouts, also after Refresh while it ran
+// and whether the binding sits before or after DiffView (#4614).
+func TestDiffComparingBindingEndsAfterRefresh(t *testing.T) {
+	old, nw := largeDiffTexts(diffSyncLines)
+	wantHunks := diffSyncLines / 50
+	for _, layout := range []struct {
+		name   string
+		layout DiffLayout
+	}{{"split", DiffSplit}, {"unified", DiffUnified}} {
+		for _, refresh := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/refresh=%v", layout.name, refresh), func(t *testing.T) {
+				jobs := holdDiffs(t)
+				d := &DiffState{Layout: layout.layout, Old: NewBuffer(old), New: NewBuffer(nw)}
+				said := ""
+				tt := ui.NewTester(func() {
+					ui.Column().Style(fillStyle).Children(func() {
+						DiffView(d).Style(style.Width(style.Fill), style.Grow(1))
+						ui.Text(func() string {
+							a, del := d.Stats()
+							said = fmt.Sprintf("comparing=%v hunks=%d +%d -%d", d.Comparing(), len(d.Hunks()), a, del)
+							return said
+						})
+					})
+				}, 700, 400)
+				tt.Frame()
+				if refresh {
+					d.Refresh()
+					tt.Frame()
+				}
+				if len(*jobs) != 1 {
+					t.Fatalf("started %d comparisons, want 1", len(*jobs))
+				}
+				if want := "comparing=true hunks=0 +0 -0"; said != want || !tt.HasText(want) {
+					t.Fatalf("while comparing: said=%q texts=%q, want %q", said, tt.Texts(), want)
+				}
+				(*jobs)[0]()
+				tt.Frame()
+				want := fmt.Sprintf("comparing=false hunks=%d +%d -%d", wantHunks, wantHunks, wantHunks)
+				if said != want || !tt.HasText(want) {
+					t.Fatalf("after comparison ended: said=%q texts=%q (Comparing=%v), want %q", said, tt.Texts(), d.Comparing(), want)
+				}
+				if w := tt.OwnedWrites(); len(w) > 0 {
+					t.Fatalf("owned writes reported: %v", w)
+				}
+			})
+		}
+		// A status bar placed before DiffView updates in the same frame when a
+		// comparison started after mount ends.
+		t.Run(layout.name+"/before", func(t *testing.T) {
+			jobs := holdDiffs(t)
+			d := &DiffState{Layout: layout.layout, Old: NewBuffer("a\n"), New: NewBuffer("a\n")}
+			said := ""
+			tt := ui.NewTester(func() {
+				ui.Column().Style(fillStyle).Children(func() {
+					ui.Text(func() string {
+						a, del := d.Stats()
+						said = fmt.Sprintf("comparing=%v hunks=%d +%d -%d", d.Comparing(), len(d.Hunks()), a, del)
+						return said
+					})
+					DiffView(d).Style(style.Width(style.Fill), style.Grow(1))
+				})
+			}, 700, 400)
+			tt.Frame()
+			d.Old, d.New = NewBuffer(old), NewBuffer(nw)
+			d.Refresh()
+			tt.Frame()
+			if len(*jobs) != 1 {
+				t.Fatalf("started %d comparisons, want 1", len(*jobs))
+			}
+			if want := "comparing=true hunks=0 +0 -0"; said != want || !tt.HasText(want) {
+				t.Fatalf("while comparing: said=%q texts=%q, want %q", said, tt.Texts(), want)
+			}
+			(*jobs)[0]()
+			tt.Frame()
+			want := fmt.Sprintf("comparing=false hunks=%d +%d -%d", wantHunks, wantHunks, wantHunks)
+			if said != want || !tt.HasText(want) {
+				t.Fatalf("after comparison ended: said=%q texts=%q (Comparing=%v), want %q", said, tt.Texts(), d.Comparing(), want)
+			}
+			if w := tt.OwnedWrites(); len(w) > 0 {
+				t.Fatalf("owned writes reported: %v", w)
+			}
+		})
+	}
+}
+
+// Swapping Old/New to fresh buffers (or the same buffer while a large
+// comparison runs) notifies bindings in both layouts.
+func TestDiffBindingsFollowBufferSwap(t *testing.T) {
+	old, nw := largeDiffTexts(diffSyncLines)
+	for _, layout := range []struct {
+		name   string
+		layout DiffLayout
+	}{{"split", DiffSplit}, {"unified", DiffUnified}} {
+		t.Run(layout.name, func(t *testing.T) {
+			jobs := holdDiffs(t)
+			d := &DiffState{Layout: layout.layout, Old: NewBuffer("a\n"), New: NewBuffer("b\n")}
+			tt := ui.NewTester(func() {
+				ui.Column().Style(fillStyle).Children(func() {
+					DiffView(d).Style(style.Width(style.Fill), style.Grow(1))
+					ui.Text(func() string {
+						a, del := d.Stats()
+						return fmt.Sprintf("comparing=%v +%d -%d", d.Comparing(), a, del)
+					})
+				})
+			}, 700, 400)
+			tt.Frame()
+			d.Refresh()
+			tt.Frame()
+			if !tt.HasText("comparing=false +1 -1") {
+				t.Fatalf("initial texts=%q", tt.Texts())
+			}
+			// Fresh buffers both start at version 0.
+			d.Old, d.New = NewBuffer("1\n2\n3\n"), NewBuffer("1\n")
+			d.Refresh()
+			tt.Frame()
+			if !tt.HasText("comparing=false +0 -2") {
+				t.Fatalf("after buffer swap: texts=%q", tt.Texts())
+			}
+			// Large buffers start a background comparison, then setting New = Old
+			// cancels it without incrementing model.version.
+			d.Old, d.New = NewBuffer(old), NewBuffer(nw)
+			d.Refresh()
+			tt.Frame()
+			if len(*jobs) != 1 || !tt.HasText("comparing=true +0 -0") {
+				t.Fatalf("after large swap: jobs=%d texts=%q", len(*jobs), tt.Texts())
+			}
+			d.New = d.Old
+			d.Refresh()
+			tt.Frame()
+			if !tt.HasText("comparing=false +0 -0") {
+				t.Fatalf("after setting New = Old: texts=%q (Comparing=%v)", tt.Texts(), d.Comparing())
+			}
+			if w := tt.OwnedWrites(); len(w) > 0 {
+				t.Fatalf("owned writes reported: %v", w)
+			}
+		})
+	}
+}
+
 // With ScrollPastEnd, GoToHunk brings the last change to the middle of the
 // view, where without it the view stops at the last line; Focus then gives
 // the side its caret's editor the keyboard.
@@ -2335,6 +2477,126 @@ func TestDiffPartsStayUnderThePointer(t *testing.T) {
 	tt.Frame()
 	if d.elems[fmt.Sprint("gutter button ", DiffNew, " ", 2)] != nil {
 		t.Fatal("the gutter button stayed as the pointer left it")
+	}
+}
+
+type diffDragSurface struct {
+	platform.Surface
+	w, h float64
+}
+
+func (s *diffDragSurface) Native() platform.SurfaceNative           { return platform.SurfaceNative{} }
+func (s *diffDragSurface) Size() (float64, float64, float64)        { return s.w, s.h, 1 }
+func (s *diffDragSurface) RequestFrame()                            {}
+func (s *diffDragSurface) RefreshRate() float64                     { return 60 }
+func (s *diffDragSurface) PresentPixels([]byte, int, int, int)      {}
+func (s *diffDragSurface) SetCursor(platform.Cursor)                {}
+func (s *diffDragSurface) SetTextInput(platform.TextInputState)     {}
+func (s *diffDragSurface) UpdateAccessibility(*platform.AccessTree) {}
+
+func TestDiffSplitDragPreservesCumulativeDelta(t *testing.T) {
+	var oldB, newB strings.Builder
+	for i := range 80 {
+		fmt.Fprintf(&oldB, "old line %d with enough text to wrap cleanly across a narrow split pane when resized\n", i)
+		fmt.Fprintf(&newB, "new line %d with enough text to wrap cleanly across a narrow split pane when resized\n", i)
+	}
+	d := &DiffState{
+		Old:          NewBuffer(oldB.String()),
+		New:          NewBuffer(newB.String()),
+		Layout:       DiffSplit,
+		Wrap:         true,
+		SplitPercent: 50,
+	}
+	conn := &surface.Conn{
+		Surface: &diffDragSurface{w: 901, h: 400},
+		Post:    func(fn func()) { fn() },
+	}
+	ui.View(func() {
+		DiffView(d).Style(style.Width(901), style.Height(400))
+	}).AttachContent(conn)
+	defer conn.Detach()
+	conn.Event(platform.SurfaceEvent{Kind: platform.SurfaceFrame})
+
+	// Multiple pointer moves before a frame must accumulate from the grab
+	// position rather than losing intermediate deltas against stale layout widths.
+	conn.Event(platform.SurfaceEvent{Kind: platform.PointerMove, X: 450.5, Y: 200})
+	conn.Event(platform.SurfaceEvent{Kind: platform.PointerDown, X: 450.5, Y: 200, Clicks: 1})
+	for step := 1; step <= 12; step++ {
+		conn.Event(platform.SurfaceEvent{Kind: platform.PointerMove, X: 450.5 + float64(step*10), Y: 200})
+	}
+	conn.Event(platform.SurfaceEvent{Kind: platform.PointerUp, X: 570.5, Y: 200})
+	conn.Event(platform.SurfaceEvent{Kind: platform.SurfaceFrame})
+
+	if a, b, _ := sideWidths(d); math.Abs(float64(a-570)) > 1 || math.Abs(float64(b-330)) > 1 {
+		t.Fatalf("batched pointer moves lost delta: oldW=%.2f newW=%.2f SplitPercent=%.2f, want 570/330", a, b, d.SplitPercent)
+	}
+
+	// Multiple key presses before a frame must also accumulate.
+	for range 3 {
+		conn.Event(platform.SurfaceEvent{Kind: platform.KeyPressed, Key: platform.KeyRight})
+	}
+	conn.Event(platform.SurfaceEvent{Kind: platform.SurfaceFrame})
+	if a, _, _ := sideWidths(d); math.Abs(float64(a-600)) > 1 {
+		t.Fatalf("batched KeyRight presses lost delta: oldW=%.2f, want 600", a)
+	}
+
+	// Click without moving must not overwrite SplitPercent when unset (0) or clamped.
+	d2 := splitDiff(false)
+	tt := newTester(func() { DiffView(d2).Style(fillStyle) }, 901, 400)
+	tt.Frame()
+	tt.Press(450.5, 200)
+	tt.Release(450.5, 200)
+	if d2.SplitPercent != 0 {
+		t.Fatalf("click without moving changed default SplitPercent from 0 to %v", d2.SplitPercent)
+	}
+	d2.SideMin = 270
+	d2.SplitPercent = 10
+	d2.root.Relayout()
+	tt.Frame()
+	tt.Press(270.5, 200)
+	tt.Move(200, 200)
+	tt.Release(200, 200)
+	if d2.SplitPercent != 10 {
+		t.Fatalf("dragging into minimum clamp overwrote SplitPercent from 10 to %v", d2.SplitPercent)
+	}
+}
+
+func TestDiffSplitResizeAlignsLongWrappedLines(t *testing.T) {
+	var oldB, newB strings.Builder
+	for i := range 500 {
+		fmt.Fprintf(&oldB, "line %03d %s\n", i, strings.Repeat("word ", 20))
+		fmt.Fprintf(&newB, "line %03d %s\n", i, strings.Repeat("word ", 20))
+	}
+	d := &DiffState{
+		Old:             NewBuffer(oldB.String()),
+		New:             NewBuffer(newB.String()),
+		Layout:          DiffSplit,
+		Wrap:            true,
+		SplitPercent:    50,
+		ExpandUnchanged: true,
+	}
+	tt := newTester(func() { DiffView(d).Style(fillStyle) }, 901, 400)
+	tt.Frame()
+	for tt.FramePending() {
+		tt.Frame()
+	}
+
+	d.SplitPercent = 30
+	d.root.Relayout()
+	tt.Frame()
+	for frames := 1; tt.FramePending(); frames++ {
+		if frames > 20 {
+			t.Fatal("wrapped split diff never stopped asking for frames after resize")
+		}
+		tt.Frame()
+	}
+
+	ha, hb := &d.eds[0].view.heights, &d.eds[1].view.heights
+	if ha.total() != hb.total() {
+		t.Fatalf("sides misaligned after split resize: oldTotal=%.1f newTotal=%.1f", ha.total(), hb.total())
+	}
+	if ga, gb := rowsTop(ha, 450), rowsTop(hb, 450); ga != gb {
+		t.Fatalf("line 450 misaligned after split resize: old=%.1f new=%.1f", ga, gb)
 	}
 }
 

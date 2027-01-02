@@ -31,6 +31,7 @@ func initSystemCallbacks() {
 	cbThemeChanged = purego.NewCallback(func(a, b, data ptr) {
 		if data == themeNameChanged {
 			keepThemeColors()
+			controlsThemeChanged()
 		}
 		theBackend.h.ThemeChanged()
 	})
@@ -304,12 +305,18 @@ func (screen) Displays() []platform.Display {
 		var geo gdkRectangle
 		gdkMonitorGetGeometry(m, &geo)
 		work := workArea(m)
+		scale := 1.0
+		if gdkMonitorGetScale != nil {
+			scale = gdkMonitorGetScale(m)
+		} else {
+			scale = float64(max(gdkMonitorGetScaleFactor(m), 1))
+		}
 		out = append(out, platform.Display{
 			ID:          int64(i),
 			Label:       goStr(gdkMonitorGetModel(m)),
 			Bounds:      platform.Rect{X: int(geo.X), Y: int(geo.Y), Width: int(geo.Width), Height: int(geo.Height)},
 			WorkArea:    platform.Rect{X: int(work.X), Y: int(work.Y), Width: int(work.Width), Height: int(work.Height)},
-			ScaleFactor: gdkMonitorGetScale(m),
+			ScaleFactor: scale,
 			Primary:     m == primary || (primary == 0 && i == 0),
 		})
 	}
@@ -356,6 +363,26 @@ func primaryMonitor() ptr {
 	return monitors[0] // the display's list keeps it
 }
 
+// monitorRects returns the geometry of every monitor on the default display.
+func monitorRects() []platform.Rect {
+	d := gdkDisplayGetDefault()
+	if d == 0 {
+		return nil
+	}
+	monitors, release := listModel(gdkDisplayGetMonitors(d))
+	defer release()
+	if len(monitors) == 0 {
+		return nil
+	}
+	rects := make([]platform.Rect, 0, len(monitors))
+	for _, m := range monitors {
+		var g gdkRectangle
+		gdkMonitorGetGeometry(m, &g)
+		rects = append(rects, platform.Rect{X: int(g.X), Y: int(g.Y), Width: int(g.Width), Height: int(g.Height)})
+	}
+	return rects
+}
+
 // monitorAt returns the monitor at a point of the screen, or the primary
 // one.
 func monitorAt(x, y int) ptr {
@@ -392,11 +419,11 @@ const gtkFontRenderingAutomatic = 0
 // (gtk_widget's update_pango_context). From GTK 4.16, where
 // gtk-font-rendering is automatic (its default), they are grayscale
 // antialiasing, slight hinting and unhinted metrics, whatever the desktop
-// says; where it is manual, and in GTK 4.14, they are the gtk-xft settings,
-// which the desktop's settings daemon gives (XSETTINGS) or GDK's defaults
-// (no hinting where hinting is off, and subpixel antialiasing where the
-// screen's subpixels have an order), with metrics hinted as
-// gtk-hint-font-metrics says, which GTK 4.14 does at scale 1 anyway.
+// says; where it is manual, and in GTK before 4.16, they are the gtk-xft
+// settings, which the desktop's settings daemon gives (XSETTINGS) or GDK's
+// defaults (no hinting where hinting is off, and subpixel antialiasing
+// where the screen's subpixels have an order), with metrics hinted as
+// gtk-hint-font-metrics says, which GTK before 4.16 does at scale 1 anyway.
 func (theme) FontRendering() platform.FontRendering {
 	settings := gtkSettingsGetDefault()
 	if settings == 0 {
@@ -748,7 +775,6 @@ const colorSchemeDark, colorSchemeLight = 2, 3
 
 var (
 	gObjectClassFindProperty func(class ptr, name *byte) ptr
-	gObjectSetInt            func(obj ptr, name *byte, v int32, end ptr) // g_object_set
 	gObjectNotify            func(obj ptr, name *byte)
 )
 
@@ -764,8 +790,7 @@ func hasColorScheme(settings ptr) bool {
 // which hears of gtk-application-prefer-dark-theme alone. WebKitGTK
 // before 2.54 also reads that alone, which then takes the scheme too.
 func setColorScheme(settings ptr, scheme int32) bool {
-	if gObjectSetInt == nil && (!bind(libGObject, &gObjectSetInt, "g_object_set") || !bind(libGObject, &gObjectNotify, "g_object_notify")) {
-		gObjectSetInt = nil
+	if gObjectNotify == nil && !bind(libGObject, &gObjectNotify, "g_object_notify") {
 		return false
 	}
 	if webKitReadsPreferDark() {
@@ -931,16 +956,15 @@ func (b *Backend) updateLauncherEntry() {
 }
 
 // desktopEntryID is the file name of the app's desktop entry: the one it
-// was launched from, else the one `mygo build` writes, named after the
-// executable.
+// was launched from, else the one named after the program (Init), as `mygo
+// build` names its own.
 func desktopEntryID() string {
 	for _, env := range []string{"GIO_LAUNCHED_DESKTOP_FILE", "BAMF_DESKTOP_FILE_HINT"} {
 		if p := os.Getenv(env); p != "" {
 			return filepath.Base(p)
 		}
 	}
-	exe, _ := os.Executable()
-	return filepath.Base(exe) + ".desktop"
+	return goStr(gGetPrgname()) + ".desktop"
 }
 
 // Notifications (org.freedesktop.Notifications).

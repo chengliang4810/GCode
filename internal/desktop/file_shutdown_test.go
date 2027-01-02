@@ -86,7 +86,7 @@ func TestWindowCloseSettlesFileSaveAfterDiskWriteBeforeUIResult(t *testing.T) {
 			case "running-job":
 				a.jobsDone = make(chan struct{})
 				a.startClose()
-				if err := job.Operation.Apply(t.Context(), a.service); err != nil {
+				if err := job.Apply(t.Context(), a.service); err != nil {
 					close(a.jobsDone)
 					t.Fatal(err)
 				}

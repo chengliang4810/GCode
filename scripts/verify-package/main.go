@@ -314,7 +314,7 @@ func verifyDictationAssets(apk *zip.Reader) error {
 	for _, name := range []string{"assets/model.int8.onnx", "assets/tokens.txt", "lib/arm64-v8a/libsherpa-onnx-jni.so"} {
 		info, err := fs.Stat(apk, name)
 		if err != nil {
-			return fmt.Errorf("Android dictation: %w", err)
+			return fmt.Errorf("check Android dictation assets: %w", err)
 		}
 		if !info.Mode().IsRegular() || info.Size() == 0 {
 			return fmt.Errorf("invalid Android dictation asset %s", name)

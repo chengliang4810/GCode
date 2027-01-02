@@ -80,7 +80,7 @@ func TestAutomationVisualScheduleEditor(t *testing.T) {
 			app.editAutomation(nil)
 			d := &app.automationUI.Draft
 			d.Name, d.Prompt, d.ProjectID = "Review", "Review changes", state.Projects[0].ID
-			tt := ui.NewTester(func() { ui.Current().SetTheme(app.palette.UI()); app.automationPage() }, width, 1200)
+			tt := ui.NewTester(func() { ui.Current().SetTheme(app.palette.UI()); app.automationPage(func() float32 { return width }) }, width, 1200)
 			click := func(key string) {
 				t.Helper()
 				if err := tt.Click(key); err != nil {

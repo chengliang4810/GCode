@@ -99,9 +99,9 @@ const preferencesScriptIndex = 1
 // the bridge, the preferences of the page, the console script while it
 // has OnConsoleMessage listeners and the preload script.
 // It binds the controls of a title bar the first time a window has a page
-// (bindTitleBarControls).
+// (bindTitleBarControls), in builds that have pages (webViewBuilt).
 func (w *Window) pageScripts() []platform.UserScript {
-	if !w.content {
+	if webViewBuilt && !w.content {
 		bindTitleBarControls()
 	}
 	scripts := []platform.UserScript{{Source: w.bridgeScript()}, {Source: preferencesScript()}}
@@ -186,7 +186,7 @@ func (w *Window) sendPreferences(prefs ThemePreferences, script string) {
 }
 
 // decodeResult decodes the JSON result of eval into v.
-func decodeResult(raw []byte, v any) error { return json.Unmarshal(raw, v) }
+func decodeResult(raw []byte, v any) error { return json.Unmarshal(raw, v, decodeOptions) }
 
 // evalCanceled, a hook of tests, runs after eval delivered the
 // cancellation of its context. Cancellations run on goroutines of their
@@ -280,7 +280,7 @@ func (w *Window) eval(ctx context.Context, code string) (jsontext.Value, error) 
 		E    string   `json:"e"`
 		Left bool     `json:"left"`
 	}
-	if err := json.Unmarshal(stringBytes(r.raw), &out); err != nil {
+	if err := json.Unmarshal(stringBytes(r.raw), &out, decodeOptions); err != nil {
 		return nil, fmt.Errorf("mygo: unexpected eval result %q: %w", r.raw, err)
 	}
 	if out.Left {

@@ -154,3 +154,38 @@ func TestCloneMessagesOwnsContinuationAndSlices(t *testing.T) {
 		t.Fatal("worker mutation changed the persisted source history")
 	}
 }
+
+func TestCloneMessagesOwnsInstructionEdits(t *testing.T) {
+	original := []Message{{Listings: Listings{{
+		Kind: InstructionList, Name: "project",
+		Edits: []InstructionEdit{{Start: 3, Added: []string{"new"}, Removed: []string{"old"}}},
+	}}}}
+	before := original[0].Listings.Text()
+	worker := CloneMessages(original)
+	edit := &worker[0].Listings[0].Edits[0]
+	edit.Start = 4
+	edit.Added[0] = "worker addition"
+	edit.Removed[0] = "worker removal"
+	if after := original[0].Listings.Text(); after != before {
+		t.Fatalf("worker changed source instructions\nbefore %s\nafter %s", before, after)
+	}
+}
+
+func TestArrayContinuationsRejectInvalidOrTrailingData(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		wire adapter
+	}{
+		{"messages", messagesAdapter{}},
+		{"responses", responsesAdapter{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, raw := range []string{`{}`, `[{"type":"text"}`, `[{},]`, `[] []`, `null []`, `["bad\z"]`} {
+				message := Message{Role: "assistant", Continuation: &Continuation{data: json.RawMessage(raw)}}
+				if _, err := tc.wire.encode(Request{History: []Message{message}}, adapterTarget{}); err == nil || err.Error() != "invalid model continuation" {
+					t.Fatalf("raw %q returned %v", raw, err)
+				}
+			}
+		})
+	}
+}

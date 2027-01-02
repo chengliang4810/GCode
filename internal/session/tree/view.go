@@ -24,9 +24,10 @@ func (j *Journal) View(ctx context.Context) (View, map[string]Target, error) {
 	view := View{SessionID: j.Header.ID}
 	anchors := make(map[string]Target)
 	positions := make(map[string]int)
-	latest := make(map[string]json.RawMessage)
 	recorded := make(map[string]string)
 	var active, pending []string
+	var head string
+	var last json.RawMessage
 	var tail previewTail
 	link := func(id, role string) {
 		if id == "" || recorded[id] != "" {
@@ -73,11 +74,15 @@ func (j *Journal) View(ctx context.Context) (View, map[string]Target, error) {
 				active = append(active, id)
 			}
 			slices.Reverse(active)
+			head, last, tail = e.ParentID, nil, previewTail{}
 		case Message:
 			if e.Index > len(active) {
 				return View{}, nil, errors.New("invalid session message position")
 			}
 			if e.Cut {
+				if e.Index < len(active) {
+					last, tail = nil, previewTail{}
+				}
 				active = active[:max(0, e.Index)]
 				continue
 			}
@@ -87,8 +92,20 @@ func (j *Journal) View(ctx context.Context) (View, map[string]Target, error) {
 					return View{}, nil, errors.New("invalid message delta position")
 				}
 				previousID = active[e.Index]
+				// A different branch may have overwritten this ID. Resolve the
+				// selected revision only if a delta needs its original bytes.
+				if last == nil {
+					rows, _, err := j.Project(head)
+					if err != nil {
+						return View{}, nil, err
+					}
+					if e.Index >= len(rows[Message]) {
+						return View{}, nil, errors.New("invalid message delta position")
+					}
+					last = rows[Message][e.Index]
+				}
 			}
-			node, value, err := tail.preview(e, previousID, latest[previousID])
+			node, value, err := tail.preview(e, previousID, last)
 			if err != nil {
 				return View{}, nil, err
 			}
@@ -98,7 +115,6 @@ func (j *Journal) View(ctx context.Context) (View, map[string]Target, error) {
 			if node.CreatedAt.IsZero() {
 				node.CreatedAt = e.Timestamp
 			}
-			latest[node.ID] = value
 			if e.Index > 0 {
 				node.ParentID = active[e.Index-1]
 			}
@@ -121,7 +137,11 @@ func (j *Journal) View(ctx context.Context) (View, map[string]Target, error) {
 			} else {
 				active[e.Index] = node.ID
 			}
+			if e.Index == len(active)-1 {
+				last = value
+			}
 		case commit:
+			head = e.ID
 			for _, id := range pending {
 				anchors[id] = Target{Head: e.ID, Count: anchors[id].Count}
 			}

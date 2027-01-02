@@ -187,6 +187,19 @@ m.ItemStyle(s.Padding(2, 8), s.Radius(6))
 m.SeparatorStyle(s.Margin(4, 8))
 ```
 
+The highlight is the theme's: its `MenuHighlight`, with its
+`MenuHighlightText` on it, which are its `Accent` and `AccentText` left
+zero, as the system's menus highlight in its accent. A theme whose menus
+highlight as its rows hover sets them, and every menu drawn in the window,
+those of text fields and the options of selects and comboboxes among them,
+takes them, while its buttons and checked controls keep the accent:
+
+```go
+theme := ui.LightTheme()
+theme.MenuHighlight, theme.MenuHighlightText = s.Palette.SurfaceHover, s.Palette.Text
+c.SetTheme(theme)
+```
+
 ### Every menu of a window
 
 `Context.SetMenuPresentation(ui.PopoverMenus)` draws every `ContextMenu`
@@ -212,11 +225,12 @@ menu stay the system's.
 
 ## Testing
 
-In tests, `tt.RightClick` opens a context menu. For system menus,
-`tt.Menu` returns item labels, `tt.SystemMenu` inspects the items,
-`tt.ChooseMenuItem` chooses by path and `tt.CloseMenu` dismisses it. For
-drawn menus (`PopoverMenu`, `PopoverMenus`, or `tt.SetSystemMenus(false)`),
-items are ordinary elements found with `tt.HasText` and chosen with
+In tests, `tt.RightClick` opens a context menu. For both system menus
+and drawn menus (`PopoverMenu`, `PopoverMenus`, or
+`tt.SetSystemMenus(false)`), `tt.Menu` returns item labels,
+`tt.ChooseMenuItem` chooses by path and `tt.CloseMenu` dismisses it;
+`tt.SystemMenu` inspects a system menu alone. In drawn menus, items are
+also ordinary elements found with `tt.HasText` and chosen with
 `tt.Click`.
 
 ## Accessibility

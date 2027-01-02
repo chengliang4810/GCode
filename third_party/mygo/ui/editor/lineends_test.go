@@ -345,6 +345,92 @@ func TestLineEndsConvert(t *testing.T) {
 	checkEnds(t, b)
 }
 
+func TestLineEndsConvertVersion(t *testing.T) {
+	b := NewBuffer("a\nb")
+	before := b.Version()
+	var wakes []bool
+	unwatch := b.watch(func(edit bool) { wakes = append(wakes, edit) })
+	defer unwatch()
+	var told []struct {
+		old, new Snapshot
+		changes  []Change
+	}
+	off := b.OnEdit(func(old, new Snapshot, changes []Change) {
+		told = append(told, struct {
+			old, new Snapshot
+			changes  []Change
+		}{old, new, changes})
+	})
+	defer off()
+
+	b.SetLineEnding("\r\n")
+	entries, current, ok := b.entriesSince(before)
+	if !ok || current != before+1 || len(entries) != 1 || len(entries[0].changes) != 0 {
+		t.Fatalf("line endings should advance the version without text changes: %v, %d, %v", entries, current, ok)
+	}
+	if b.Version() != current || b.Snapshot().LineEndingAt(0) != "\r\n" || !b.Modified() {
+		t.Fatalf("version %d, ending %q, modified %v", b.Version(), b.Snapshot().LineEndingAt(0), b.Modified())
+	}
+	if len(wakes) != 1 || !wakes[0] {
+		t.Fatalf("wakes %v, want [true]", wakes)
+	}
+	if len(told) != 1 || told[0].old.Version() != before || told[0].new.Version() != current ||
+		told[0].old.LineEndingAt(0) != "\n" || told[0].new.LineEndingAt(0) != "\r\n" || len(told[0].changes) != 0 {
+		t.Fatalf("OnEdit got %+v, want one ending-only change from %d to %d", told, before, current)
+	}
+	checkEnds(t, b)
+
+	// Setting the same ending again changes nothing.
+	b.SetLineEnding("\r\n")
+	if b.Version() != current || len(wakes) != 1 || len(told) != 1 {
+		t.Fatalf("unchanged SetLineEnding bumped version to %d, wakes %v, told %d", b.Version(), wakes, len(told))
+	}
+
+	// A binding following State.Version updates when SetLineEnding changes endings.
+	st := &State{Buffer: NewBuffer("a\nb")}
+	tt := ui.NewTester(func() {
+		ui.Column().Style(fillStyle).Children(func() {
+			View(st).Style(fillStyle)
+			ui.Text(func() string {
+				st.Version()
+				if st.Buffer.LineEnding() == "\r\n" && st.Buffer.Modified() {
+					return "CRLF modified"
+				}
+				return "LF clean"
+			})
+		})
+	}, 400, 200)
+	if !tt.HasText("LF clean") {
+		t.Fatalf("initial status %q", tt.Texts())
+	}
+	st.Buffer.SetLineEnding("\r\n")
+	tt.Frame()
+	if !tt.HasText("CRLF modified") {
+		t.Fatalf("after SetLineEnding, status %q", tt.Texts())
+	}
+
+	// A single-line buffer has no line breaks to convert.
+	one := NewBuffer("one line")
+	v := one.Version()
+	one.SetLineEnding("\r\n")
+	if one.Version() != v {
+		t.Fatalf("single-line SetLineEnding bumped version from %d to %d", v, one.Version())
+	}
+
+	// Undo/redo endings still convert when the current text has no breaks.
+	empty := NewBuffer("a\r\nb")
+	empty.Edit(Edit{Start: 1, End: 2})
+	v = empty.Version()
+	empty.SetLineEnding("\n")
+	if empty.Version() != v {
+		t.Fatalf("SetLineEnding with no breaks bumped version from %d to %d", v, empty.Version())
+	}
+	if !empty.Undo() || written(t, empty) != "a\nb" {
+		t.Fatalf("after undo %q, want %q", written(t, empty), "a\nb")
+	}
+	checkEnds(t, empty)
+}
+
 // MixedLineEndings tells a text whose line breaks all end alike from one
 // whose breaks mix endings, as edits, SetLineEnding and undo change them.
 func TestLineEndsMixed(t *testing.T) {
@@ -722,6 +808,55 @@ func TestWriteToRandomLarge(t *testing.T) {
 	for _, src := range []string{"", "\r\n", "\r", "\n", "x", "x\r\n", "x\r", "\r\n\r\n", "\r\r"} {
 		if got := written(t, NewBuffer(src)); got != src {
 			t.Errorf("%q written as %q", src, got)
+		}
+	}
+}
+
+// Replacing line endings with the same codes keeps the existing rope,
+// including ranges that cross chunk boundaries. A changed code still
+// updates both the rope and its counts, without changing the old version.
+func TestLineEndsReplaceUnchanged(t *testing.T) {
+	for _, codes := range []string{
+		strings.Repeat("n", 2*rope.ChunkBytes),
+		strings.Repeat("c", 2*rope.ChunkBytes),
+		strings.Repeat("ncr", rope.ChunkBytes),
+	} {
+		e := lineEnds{codes: rope.New(codes)}
+		e.count(codes, 1)
+		for _, r := range [][2]int{{0, 0}, {1, 2}, {rope.ChunkBytes - 2, rope.ChunkBytes + 2}, {0, len(codes)}} {
+			got := e.replace(r[0], r[1], codes[r[0]:r[1]])
+			if !got.codes.Same(e.codes) || got.crlf != e.crlf || got.cr != e.cr {
+				t.Fatalf("unchanged range %v rebuilt the endings", r)
+			}
+		}
+		a, z := rope.ChunkBytes-2, rope.ChunkBytes+2
+		want := codes[:a] + "rnc" + codes[z:]
+		got := e.replace(a, z, "rnc")
+		if got.codes.String() != want || got.crlf != strings.Count(want, "c") || got.cr != strings.Count(want, "r") || e.codes.String() != codes {
+			t.Fatal("changed range did not preserve the endings and their counts")
+		}
+	}
+}
+
+func TestLineEndsBatchKeepsBreaks(t *testing.T) {
+	for _, src := range []string{"a\nb\nc\nd\n", "a\r\nb\r\nc\r\nd\r\n", "a\rb\nc\r\nd\n"} {
+		b := NewBuffer(src)
+		before := b.Snapshot()
+		b.Edit(
+			Edit{Start: before.LineStart(0), End: before.LineStart(1), Text: "α\n"},
+			Edit{Start: before.LineStart(2), End: before.LineStart(3), Text: "β\n"},
+		)
+		want := strings.NewReplacer("a", "α", "c", "β").Replace(src)
+		if got := written(t, b); got != want {
+			t.Fatalf("written %q, want %q", got, want)
+		}
+		if !b.Snapshot().ends.codes.Same(before.ends.codes) {
+			t.Fatal("unchanged endings rebuilt the rope")
+		}
+		checkEnds(t, b)
+		checkReads(t, b)
+		if !b.Undo() || written(t, b) != src || !b.Redo() || written(t, b) != want {
+			t.Fatal("undo/redo did not preserve the line endings")
 		}
 	}
 }

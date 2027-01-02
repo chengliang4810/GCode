@@ -18,6 +18,7 @@ import (
 )
 
 const reference = "Zeron@ab189159f10cf8e63c0502be75a59bbc487e0eaf/"
+const mygo = "github.com/egoist/mygo@v1.0.0-beta.20/"
 const ghostty = "https://raw.githubusercontent.com/ghostty-org/ghostty/befcdfd2c3a1cb24d9ec886e93c95b2b5daa7028/"
 const uucode = "https://raw.githubusercontent.com/jacobsandlund/uucode/9d55524551411b493cca41ca06363625d90aff1e/"
 const wuffs = "https://raw.githubusercontent.com/google/wuffs-mirror-release-c/7411f488fe2e2c205c3d3b3d28638b7356522930/"
@@ -87,7 +88,8 @@ var origins = map[string]string{
 	"open-claude-ui/LICENSE.txt":                         "https://github.com/Caho1/open-claude-ui/blob/c89e1b38cfe49412964b567f762ced95b82ab3a7/LICENSE",
 	"OPEN-ITEMS.md":                                      "project-maintained unresolved provenance inventory; no license grant",
 	"zeron/LICENSE.txt":                                  reference + "LICENSE",
-	"mygo/LICENSE.txt":                                   "github.com/egoist/mygo@v1.0.0-beta.16/LICENSE (fixed local source copy)",
+	"mygo/LICENSE.txt":                                   mygo + "LICENSE (fixed local source copy)",
+	"mygo/loading-NOTICE.md":                             mygo + "plugins/loading/NOTICE.md (verbatim local source)",
 	"fonts/Geist-OFL.txt":                                reference + "crates/ui/assets/fonts/licenses/Geist-OFL.txt",
 	"fonts/Geist-NOTICE.md":                              reference + "crates/ui/assets/fonts/licenses/THIRD_PARTY_NOTICES.md",
 	"fonts/GUST-font-metadata.json":                      "verbatim sfnt name-table fields from the two reference GUST OTFs; paths and font hashes recorded inside",
@@ -96,7 +98,7 @@ var origins = map[string]string{
 	"icons/Solar-ATTRIBUTION.md":                         reference + "crates/ui/src/icons.rs attribution, with replica drawing changes stated",
 	"icons/Symbols-LICENSE.txt":                          reference + "crates/ui/assets/file-icons/LICENSE.symbols",
 	"themes/Zeron-theme-adaptations-NOTICES.md":          reference + "THIRD_PARTY_NOTICES.md, complete Bundled theme palette adaptations section",
-	"themes/iTerm2-Color-Schemes-MIT.txt":                "github.com/egoist/mygo@v1.0.0-beta.16/plugins/terminal/ghostty_themes.go, original complete license comment with comment markers removed",
+	"themes/iTerm2-Color-Schemes-MIT.txt":                mygo + "plugins/terminal/ghostty_themes.go, original complete license comment with comment markers removed",
 	"go/Go-runtime-BSD-3-Clause.txt":                     "go1.27.5 selected toolchain/LICENSE",
 	"go/purego-Apache-2.0.txt":                           "github.com/ebitengine/purego@v0.11.3/LICENSE (local module cache)",
 	"go/go-text-typesetting-LICENSE.txt":                 "github.com/go-text/typesetting@v0.3.5/LICENSE (local module cache)",
@@ -106,7 +108,7 @@ var origins = map[string]string{
 	"go/x-net-BSD-3-Clause.txt":                          "golang.org/x/net@v0.65.0/LICENSE (local module cache)",
 	"go/x-text-BSD-3-Clause.txt":                         "golang.org/x/text@v0.45.0/LICENSE (local module cache)",
 	"native/Ghostty-MIT.txt":                             ghostty + "LICENSE",
-	"native/ghostty-vt-manifest.json":                    "github.com/egoist/mygo@v1.0.0-beta.16/plugins/terminal/mygo-plugin.json (verbatim local source)",
+	"native/ghostty-vt-manifest.json":                    mygo + "plugins/terminal/mygo-plugin.json (verbatim local source)",
 	"native/PROVENANCE.md":                               "project-maintained source inspection record; pinned Ghostty build source paths recorded inside",
 	"native/uucode-LICENSE.md":                           uucode + "LICENSE.md",
 	"native/uucode-Bjoern-Hoehrmann-MIT.txt":             uucode + "licenses/LICENSE_Bjoern_Hoehrmann",

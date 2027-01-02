@@ -1,0 +1,1213 @@
+stage	limit	benchmark	ns/op	B/op	allocs/op	retained-B	other	iterations
+baseline	200ms	RefreshLongConversation/turns=20	8338	21944	31			26157
+baseline	200ms	RefreshLongConversation/turns=20	8000	21944	31			32128
+baseline	200ms	RefreshLongConversation/turns=20	8645	21944	31			28558
+baseline	200ms	RefreshLongConversation/turns=20	8282	21944	31			31209
+baseline	200ms	RefreshLongConversation/turns=20	8140	21944	31			26624
+baseline	200ms	RefreshLongConversation/turns=20	7920	21944	31			28347
+baseline	200ms	RefreshLongConversation/turns=200	81065	196858	214			3339
+baseline	200ms	RefreshLongConversation/turns=200	88381	196858	214			2911
+baseline	200ms	RefreshLongConversation/turns=200	113791	196858	214			2126
+baseline	200ms	RefreshLongConversation/turns=200	77539	196858	214			2937
+baseline	200ms	RefreshLongConversation/turns=200	95869	196858	214			2565
+baseline	200ms	RefreshLongConversation/turns=200	90841	196858	214			3193
+baseline	200ms	RefreshOneOfManySessions/refresh	52020	145408	217			5906
+baseline	200ms	RefreshOneOfManySessions/refresh	44771	145408	217			5545
+baseline	200ms	RefreshOneOfManySessions/refresh	32236	145408	217			8157
+baseline	200ms	RefreshOneOfManySessions/refresh	34958	145408	217			7340
+baseline	200ms	RefreshOneOfManySessions/refresh	43840	145408	217			7647
+baseline	200ms	RefreshOneOfManySessions/refresh	48918	145408	217			8499
+baseline	200ms	RefreshOneOfManySessions/projection	67576	163001	213			8070
+baseline	200ms	RefreshOneOfManySessions/projection	67604	163001	213			8474
+baseline	200ms	RefreshOneOfManySessions/projection	80872	163000	213			8432
+baseline	200ms	RefreshOneOfManySessions/projection	92927	163001	213			5445
+baseline	200ms	RefreshOneOfManySessions/projection	96632	163001	213			3602
+baseline	200ms	RefreshOneOfManySessions/projection	54297	163000	213			7497
+baseline	200ms	HookConditionMatches	1081	472	8			217791
+baseline	200ms	HookConditionMatches	1156	472	8			232364
+baseline	200ms	HookConditionMatches	1108	472	8			227792
+baseline	200ms	HookConditionMatches	1136	472	8			197145
+baseline	200ms	HookConditionMatches	1117	472	8			231052
+baseline	200ms	HookConditionMatches	1069	472	8			237967
+baseline	200ms	ReadLogPage	675401	74055	23		22949.31 MB/s	351
+baseline	200ms	ReadLogPage	662302	74057	23		23403.23 MB/s	362
+baseline	200ms	ReadLogPage	660107	74055	23		23481.04 MB/s	376
+baseline	200ms	ReadLogPage	676462	74056	23		22913.35 MB/s	373
+baseline	200ms	ReadLogPage	669429	74055	23		23154.07 MB/s	337
+baseline	200ms	ReadLogPage	719121	74057	23		21554.09 MB/s	331
+baseline	200ms	UsageSessionUpdate/rebuild	727364	163241	699			325
+baseline	200ms	UsageSessionUpdate/rebuild	739320	163224	699			326
+baseline	200ms	UsageSessionUpdate/rebuild	762583	163225	699			325
+baseline	200ms	UsageSessionUpdate/rebuild	809197	163224	699			291
+baseline	200ms	UsageSessionUpdate/rebuild	884923	163224	699			264
+baseline	200ms	UsageSessionUpdate/rebuild	832088	163224	699			266
+baseline	200ms	UsageSessionUpdate/incremental	40523	18008	63			7225
+baseline	200ms	UsageSessionUpdate/incremental	39292	18008	63			5412
+baseline	200ms	UsageSessionUpdate/incremental	32953	18008	63			8403
+baseline	200ms	UsageSessionUpdate/incremental	33315	18008	63			8620
+baseline	200ms	UsageSessionUpdate/incremental	37883	18008	63			8679
+baseline	200ms	UsageSessionUpdate/incremental	35836	18008	63			7636
+baseline	200ms	ActivityDetailTenThousandLinesColdCache	295513	492184	6			776
+baseline	200ms	ActivityDetailTenThousandLinesColdCache	278834	492176	6			856
+baseline	200ms	ActivityDetailTenThousandLinesColdCache	283283	492177	6			843
+baseline	200ms	ActivityDetailTenThousandLinesColdCache	292089	492177	6			772
+baseline	200ms	ActivityDetailTenThousandLinesColdCache	292320	492176	6			867
+baseline	200ms	ActivityDetailTenThousandLinesColdCache	285768	492176	6			820
+baseline	200ms	ActivityDetailTenThousandLinesWarmCache	23.80	0	0			8908354
+baseline	200ms	ActivityDetailTenThousandLinesWarmCache	22.09	0	0			10939023
+baseline	200ms	ActivityDetailTenThousandLinesWarmCache	22.15	0	0			10209768
+baseline	200ms	ActivityDetailTenThousandLinesWarmCache	22.07	0	0			10904084
+baseline	200ms	ActivityDetailTenThousandLinesWarmCache	21.22	0	0			12016221
+baseline	200ms	ActivityDetailTenThousandLinesWarmCache	22.71	0	0			11410640
+baseline	200ms	TranscriptWheel/messages=20/rich=false	115624	57639	305		18.00 scrolled-rows	1954
+baseline	200ms	TranscriptWheel/messages=20/rich=false	121012	57818	305		18.00 scrolled-rows	1977
+baseline	200ms	TranscriptWheel/messages=20/rich=false	130973	58731	304		18.00 scrolled-rows	1684
+baseline	200ms	TranscriptWheel/messages=20/rich=false	111019	57814	304		18.00 scrolled-rows	1972
+baseline	200ms	TranscriptWheel/messages=20/rich=false	123138	57161	304		18.00 scrolled-rows	2152
+baseline	200ms	TranscriptWheel/messages=20/rich=false	117703	57566	304		18.00 scrolled-rows	1962
+baseline	200ms	TranscriptWheel/messages=200/rich=false	114344	58402	305		18.00 scrolled-rows	1779
+baseline	200ms	TranscriptWheel/messages=200/rich=false	116403	58662	305		18.00 scrolled-rows	1746
+baseline	200ms	TranscriptWheel/messages=200/rich=false	118398	57097	304		18.00 scrolled-rows	2180
+baseline	200ms	TranscriptWheel/messages=200/rich=false	126021	57891	304		18.00 scrolled-rows	1935
+baseline	200ms	TranscriptWheel/messages=200/rich=false	120351	58688	304		18.00 scrolled-rows	1701
+baseline	200ms	TranscriptWheel/messages=200/rich=false	118540	57756	304		18.00 scrolled-rows	1995
+baseline	200ms	TranscriptWheel/messages=200/rich=true	137775	127745	156		2.000 scrolled-rows	1738
+baseline	200ms	TranscriptWheel/messages=200/rich=true	138637	128597	156		2.000 scrolled-rows	1915
+baseline	200ms	TranscriptWheel/messages=200/rich=true	136900	128188	157		2.000 scrolled-rows	1720
+baseline	200ms	TranscriptWheel/messages=200/rich=true	131767	129119	157		2.000 scrolled-rows	1783
+baseline	200ms	TranscriptWheel/messages=200/rich=true	134181	128674	156		2.000 scrolled-rows	1812
+baseline	200ms	TranscriptWheel/messages=200/rich=true	134089	128763	156		2.000 scrolled-rows	1780
+baseline	200ms	TranscriptLongSession/turns=100/cold-open	5203448	8811401	26490		1300 rows	40
+baseline	200ms	TranscriptLongSession/turns=100/cold-open	4951940	8805121	26371		1300 rows	43
+baseline	200ms	TranscriptLongSession/turns=100/cold-open	5027229	8805180	26288		1300 rows	42
+baseline	200ms	TranscriptLongSession/turns=100/cold-open	5199692	8788803	26287		1300 rows	48
+baseline	200ms	TranscriptLongSession/turns=100/cold-open	5038005	8796323	26290		1300 rows	43
+baseline	200ms	TranscriptLongSession/turns=100/cold-open	4537287	8793150	26286		1300 rows	52
+baseline	200ms	TranscriptLongSession/turns=100/stream-while-reading-history	39530	65636	49			5389
+baseline	200ms	TranscriptLongSession/turns=100/stream-while-reading-history	40148	65641	49			6037
+baseline	200ms	TranscriptLongSession/turns=100/stream-while-reading-history	38549	65635	49			5670
+baseline	200ms	TranscriptLongSession/turns=100/stream-while-reading-history	41974	65636	49			5392
+baseline	200ms	TranscriptLongSession/turns=100/stream-while-reading-history	39113	65640	49			6160
+baseline	200ms	TranscriptLongSession/turns=100/stream-while-reading-history	41105	65636	49			5499
+baseline	200ms	TranscriptLongSession/turns=1000/cold-open	7944758	14777962	42579		13000 rows	26
+baseline	200ms	TranscriptLongSession/turns=1000/cold-open	8130722	14746621	42544		13000 rows	27
+baseline	200ms	TranscriptLongSession/turns=1000/cold-open	6677381	14750828	42537		13000 rows	31
+baseline	200ms	TranscriptLongSession/turns=1000/cold-open	7213142	14741350	42529		13000 rows	33
+baseline	200ms	TranscriptLongSession/turns=1000/cold-open	7493425	14748367	42527		13000 rows	32
+baseline	200ms	TranscriptLongSession/turns=1000/cold-open	8910363	14745768	42529		13000 rows	27
+baseline	200ms	TranscriptLongSession/turns=1000/stream-while-reading-history	213217	524389	49			1082
+baseline	200ms	TranscriptLongSession/turns=1000/stream-while-reading-history	180576	524386	49			1225
+baseline	200ms	TranscriptLongSession/turns=1000/stream-while-reading-history	181240	524388	49			1144
+baseline	200ms	TranscriptLongSession/turns=1000/stream-while-reading-history	197068	524385	49			1299
+baseline	200ms	TranscriptLongSession/turns=1000/stream-while-reading-history	203932	524386	49			1234
+baseline	200ms	TranscriptLongSession/turns=1000/stream-while-reading-history	180611	524387	49			1227
+baseline	200ms	TranscriptMessageChanged/turns=100/text	43695	75261	40		1289 rows	5192
+baseline	200ms	TranscriptMessageChanged/turns=100/text	43602	78561	40		1289 rows	6442
+baseline	200ms	TranscriptMessageChanged/turns=100/text	42576	76240	40		1289 rows	5581
+baseline	200ms	TranscriptMessageChanged/turns=100/text	42067	76292	40		1289 rows	5602
+baseline	200ms	TranscriptMessageChanged/turns=100/text	48046	74045	40		1289 rows	4732
+baseline	200ms	TranscriptMessageChanged/turns=100/text	44755	76247	40		1289 rows	5584
+baseline	200ms	TranscriptMessageChanged/turns=100/tool	69820	76828	44		1289 rows	5913
+baseline	200ms	TranscriptMessageChanged/turns=100/tool	63877	75241	44		1289 rows	5310
+baseline	200ms	TranscriptMessageChanged/turns=100/tool	70213	79082	44		1289 rows	6716
+baseline	200ms	TranscriptMessageChanged/turns=100/tool	65832	74864	44		1289 rows	5163
+baseline	200ms	TranscriptMessageChanged/turns=100/tool	71340	77732	44		1289 rows	6241
+baseline	200ms	TranscriptMessageChanged/turns=100/tool	81116	68884	44		1289 rows	2894
+baseline	200ms	TranscriptMessageChanged/turns=1000/text	305732	522329	40		12989 rows	727
+baseline	200ms	TranscriptMessageChanged/turns=1000/text	191873	523574	40		12989 rows	1200
+baseline	200ms	TranscriptMessageChanged/turns=1000/text	195556	523557	41		12989 rows	1191
+baseline	200ms	TranscriptMessageChanged/turns=1000/text	224062	523347	40		12989 rows	1112
+baseline	200ms	TranscriptMessageChanged/turns=1000/text	222069	522897	41		12989 rows	936
+baseline	200ms	TranscriptMessageChanged/turns=1000/text	195859	523231	40		12989 rows	1072
+baseline	200ms	TranscriptMessageChanged/turns=1000/tool	223403	523405	44		12989 rows	1256
+baseline	200ms	TranscriptMessageChanged/turns=1000/tool	216822	523167	44		12989 rows	1159
+baseline	200ms	TranscriptMessageChanged/turns=1000/tool	215344	523552	44		12989 rows	1317
+baseline	200ms	TranscriptMessageChanged/turns=1000/tool	208082	523239	44		12989 rows	1188
+baseline	200ms	TranscriptMessageChanged/turns=1000/tool	197144	523299	44		12989 rows	1213
+baseline	200ms	TranscriptMessageChanged/turns=1000/tool	199410	523490	44		12989 rows	1291
+baseline	200ms	TranscriptMessageChanged/turns=5000/text	1505019	2568623	40		64989 rows	160
+baseline	200ms	TranscriptMessageChanged/turns=5000/text	1453029	2568615	40		64989 rows	158
+baseline	200ms	TranscriptMessageChanged/turns=5000/text	1612125	2568607	40		64989 rows	156
+baseline	200ms	TranscriptMessageChanged/turns=5000/text	1432159	2568678	40		64989 rows	176
+baseline	200ms	TranscriptMessageChanged/turns=5000/text	1489709	2568595	40		64989 rows	153
+baseline	200ms	TranscriptMessageChanged/turns=5000/text	1381286	2568651	40		64989 rows	168
+baseline	200ms	TranscriptMessageChanged/turns=5000/tool	1423707	2568450	44		64989 rows	166
+baseline	200ms	TranscriptMessageChanged/turns=5000/tool	1475002	2568471	44		64989 rows	174
+baseline	200ms	TranscriptMessageChanged/turns=5000/tool	1490761	2568410	44		64989 rows	152
+baseline	200ms	TranscriptMessageChanged/turns=5000/tool	1192577	2568537	44		64989 rows	199
+baseline	200ms	TranscriptMessageChanged/turns=5000/tool	1361681	2568475	44		64989 rows	176
+baseline	200ms	TranscriptMessageChanged/turns=5000/tool	1742092	2568393	44		64989 rows	145
+baseline	200ms	WrapThought/Chinese4096	3072246	26698917	8375			76
+baseline	200ms	WrapThought/Chinese4096	3089081	26698920	8375			72
+baseline	200ms	WrapThought/Chinese4096	3294779	26698918	8375			75
+baseline	200ms	WrapThought/Chinese4096	2698314	26698922	8375			84
+baseline	200ms	WrapThought/Chinese4096	2487496	26698926	8375			100
+baseline	200ms	WrapThought/Chinese4096	2623050	26698920	8375			86
+baseline	200ms	WrapThought/MixedStyles	159684	228176	9740			1299
+baseline	200ms	WrapThought/MixedStyles	154547	228176	9740			1569
+baseline	200ms	WrapThought/MixedStyles	177385	228176	9740			1418
+baseline	200ms	WrapThought/MixedStyles	166302	228176	9740			1492
+baseline	200ms	WrapThought/MixedStyles	161578	228176	9740			1574
+baseline	200ms	WrapThought/MixedStyles	160432	228175	9740			1566
+baseline	200ms	MobileFrameProjection/tools=false	291054	303645	846		306.72 MB/s	930
+baseline	200ms	MobileFrameProjection/tools=false	301306	309787	847		296.29 MB/s	888
+baseline	200ms	MobileFrameProjection/tools=false	298438	308926	847		299.13 MB/s	903
+baseline	200ms	MobileFrameProjection/tools=false	340000	313509	847		262.57 MB/s	906
+baseline	200ms	MobileFrameProjection/tools=false	280155	307459	846		318.66 MB/s	942
+baseline	200ms	MobileFrameProjection/tools=false	283098	308398	846		315.34 MB/s	968
+baseline	200ms	MobileFrameProjection/tools=true	1199040	959895	3172		168.46 MB/s	234
+baseline	200ms	MobileFrameProjection/tools=true	1695126	935769	3171		119.16 MB/s	151
+baseline	200ms	MobileFrameProjection/tools=true	1156940	998490	3173		174.59 MB/s	270
+baseline	200ms	MobileFrameProjection/tools=true	1416744	987845	3173		142.57 MB/s	186
+baseline	200ms	MobileFrameProjection/tools=true	1374688	996838	3173		146.93 MB/s	180
+baseline	200ms	MobileFrameProjection/tools=true	1145082	987133	3173		176.39 MB/s	217
+baseline	200ms	MessagesToolHistory/plain	2066077	2732704	2620			100
+baseline	200ms	MessagesToolHistory/plain	1680124	2826103	2622			140
+baseline	200ms	MessagesToolHistory/plain	2025107	2811257	2621			100
+baseline	200ms	MessagesToolHistory/plain	1905741	2745552	2619			152
+baseline	200ms	MessagesToolHistory/plain	2091720	2887702	2623			100
+baseline	200ms	MessagesToolHistory/plain	1743436	2636455	2617			148
+baseline	200ms	MessagesToolHistory/thinking	2121193	3196178	3763			100
+baseline	200ms	MessagesToolHistory/thinking	2234016	3051343	3760			100
+baseline	200ms	MessagesToolHistory/thinking	1803203	3041868	3760			130
+baseline	200ms	MessagesToolHistory/thinking	2324187	3214327	3763			100
+baseline	200ms	MessagesToolHistory/thinking	1778569	3220964	3764			130
+baseline	200ms	MessagesToolHistory/thinking	2088339	3049979	3759			100
+baseline	200ms	StreamAccumulation/text	269780	514736	21		379.57 MB/s	1532
+baseline	200ms	StreamAccumulation/text	325254	514737	21		314.83 MB/s	1616
+baseline	200ms	StreamAccumulation/text	295148	514737	21		346.94 MB/s	732
+baseline	200ms	StreamAccumulation/text	281988	514736	21		363.14 MB/s	805
+baseline	200ms	StreamAccumulation/text	383810	514737	21		266.80 MB/s	782
+baseline	200ms	StreamAccumulation/text	239643	514737	21		427.30 MB/s	1155
+baseline	200ms	StreamAccumulation/chat_arguments	943492	874815	3226		108.53 MB/s	253
+baseline	200ms	StreamAccumulation/chat_arguments	828665	874721	3225		123.57 MB/s	246
+baseline	200ms	StreamAccumulation/chat_arguments	762281	874774	3225		134.33 MB/s	322
+baseline	200ms	StreamAccumulation/chat_arguments	797704	874910	3225		128.37 MB/s	283
+baseline	200ms	StreamAccumulation/chat_arguments	823165	874702	3225		124.40 MB/s	300
+baseline	200ms	StreamAccumulation/chat_arguments	800203	874733	3225		127.97 MB/s	319
+baseline	200ms	StreamAccumulation/messages_blocks	891195	1544509	1648		114.90 MB/s	284
+baseline	200ms	StreamAccumulation/messages_blocks	1016610	1544496	1648		100.73 MB/s	283
+baseline	200ms	StreamAccumulation/messages_blocks	979472	1544508	1648		104.55 MB/s	270
+baseline	200ms	StreamAccumulation/messages_blocks	949496	1544296	1648		107.85 MB/s	267
+baseline	200ms	StreamAccumulation/messages_blocks	1037493	1544716	1648		98.70 MB/s	249
+baseline	200ms	StreamAccumulation/messages_blocks	819896	1544632	1648		124.89 MB/s	303
+baseline	200ms	SessionRecordProgressEncoding	2307472	197990	149			98
+baseline	200ms	SessionRecordProgressEncoding	2304780	196800	138			98
+baseline	200ms	SessionRecordProgressEncoding	2291856	193893	134			102
+baseline	200ms	SessionRecordProgressEncoding	2296995	193348	134			103
+baseline	200ms	SessionRecordProgressEncoding	2466489	206600	152			87
+baseline	200ms	SessionRecordProgressEncoding	2334098	195363	136			100
+baseline	200ms	SessionRecordLoadedHeap	22188450	33581186	56	8396568		10
+baseline	200ms	SessionRecordLoadedHeap	22059580	33581704	58	8396232		10
+baseline	200ms	SessionRecordLoadedHeap	22260570	33582376	61	8396232		10
+baseline	200ms	SessionRecordLoadedHeap	23011790	33581776	61	8396328		10
+baseline	200ms	SessionRecordLoadedHeap	22490878	33580744	54	8396568		9
+baseline	200ms	SessionRecordLoadedHeap	21741160	33580591	53	8396232		10
+baseline	200ms	LoadSharedRoot/sessions=1	468269	10913	77			566
+baseline	200ms	LoadSharedRoot/sessions=1	413280	10922	77			597
+baseline	200ms	LoadSharedRoot/sessions=1	405388	10942	77			616
+baseline	200ms	LoadSharedRoot/sessions=1	379038	10912	77			607
+baseline	200ms	LoadSharedRoot/sessions=1	386377	10916	77			628
+baseline	200ms	LoadSharedRoot/sessions=1	404844	10931	77			576
+baseline	200ms	LoadSharedRoot/sessions=100	838399	260492	691			280
+baseline	200ms	LoadSharedRoot/sessions=100	864524	260334	690			320
+baseline	200ms	LoadSharedRoot/sessions=100	839900	260395	692			291
+baseline	200ms	LoadSharedRoot/sessions=100	798370	260410	691			264
+baseline	200ms	LoadSharedRoot/sessions=100	791287	260394	691			315
+baseline	200ms	LoadSharedRoot/sessions=100	743810	258899	691			334
+baseline	200ms	LoadSharedRoot/sessions=10000	31053243	35776790	60663			7
+baseline	200ms	LoadSharedRoot/sessions=10000	30533700	35790660	60743			7
+baseline	200ms	LoadSharedRoot/sessions=10000	31244786	35780637	60622			7
+baseline	200ms	LoadSharedRoot/sessions=10000	30177100	35784777	60631			7
+baseline	200ms	LoadSharedRoot/sessions=10000	31957514	35777862	60695			7
+baseline	200ms	LoadSharedRoot/sessions=10000	30645871	35775508	60599			7
+baseline	200ms	ApplyFilePatch	5902240	4245632	28780			40
+baseline	200ms	ApplyFilePatch	7320203	4086121	28780			58
+baseline	200ms	ApplyFilePatch	6590171	4202970	28782			52
+baseline	200ms	ApplyFilePatch	5900365	4271797	28783			49
+baseline	200ms	ApplyFilePatch	7125106	4075662	28776			32
+baseline	200ms	ApplyFilePatch	7162262	4149017	28780			56
+baseline	200ms	MobileWatchFrame	712999	856756	2726			366
+baseline	200ms	MobileWatchFrame	626507	868201	2725			422
+baseline	200ms	MobileWatchFrame	633425	875335	2726			426
+baseline	200ms	MobileWatchFrame	741530	859626	2725			309
+baseline	200ms	MobileWatchFrame	770466	857669	2725			432
+baseline	200ms	MobileWatchFrame	959945	862643	2725			236
+baseline	200ms	JournalProject/K256-S1	107482	872	7			2215
+baseline	200ms	JournalProject/K256-S1	105089	872	7			2317
+baseline	200ms	JournalProject/K256-S1	106132	872	7			2307
+baseline	200ms	JournalProject/K256-S1	107350	872	7			2319
+baseline	200ms	JournalProject/K256-S1	106623	872	7			2301
+baseline	200ms	JournalProject/K256-S1	107752	872	7			2128
+baseline	200ms	JournalProject/K256-S64	1881543	9159619	211			124
+baseline	200ms	JournalProject/K256-S64	3284466	9156047	210			100
+baseline	200ms	JournalProject/K256-S64	5537685	9159495	211			100
+baseline	200ms	JournalProject/K256-S64	5794266	9159901	211			100
+baseline	200ms	JournalProject/K256-S64	5993556	9159880	211			43
+baseline	200ms	JournalProject/K256-S64	7280485	9159047	211			100
+baseline	200ms	JournalProject/K256-S256	24616307	35094225	813			46
+baseline	200ms	JournalProject/K256-S256	14905149	35092310	810			43
+baseline	200ms	JournalProject/K256-S256	23117471	35087567	809			52
+baseline	200ms	JournalProject/K256-S256	23036960	35089018	810			10
+baseline	200ms	JournalProject/K256-S256	18385771	35085421	809			14
+baseline	200ms	JournalProject/K256-S256	25057654	35092095	812			13
+baseline	200ms	ApplyMessageBatch/messages=1	215451	1052837	12			1074
+baseline	200ms	ApplyMessageBatch/messages=1	168372	1053004	12			1389
+baseline	200ms	ApplyMessageBatch/messages=1	173482	1053017	12			1425
+baseline	200ms	ApplyMessageBatch/messages=1	175448	1053118	12			1609
+baseline	200ms	ApplyMessageBatch/messages=1	165519	1053096	12			1473
+baseline	200ms	ApplyMessageBatch/messages=1	169744	1053102	12			1407
+baseline	200ms	ApplyMessageBatch/messages=32	365933	1078390	114			657
+baseline	200ms	ApplyMessageBatch/messages=32	350966	1078432	114			676
+baseline	200ms	ApplyMessageBatch/messages=32	362224	1078389	114			650
+baseline	200ms	ApplyMessageBatch/messages=32	359826	1078562	115			674
+baseline	200ms	ApplyMessageBatch/messages=32	352462	1078355	114			679
+baseline	200ms	ApplyMessageBatch/messages=32	385484	1078410	114			692
+baseline	200ms	ShellOf/ordinary	35386	3258	96			6333
+baseline	200ms	ShellOf/ordinary	35401	3260	96			6885
+baseline	200ms	ShellOf/ordinary	35779	3251	96			6565
+baseline	200ms	ShellOf/ordinary	35520	3250	96			7322
+baseline	200ms	ShellOf/ordinary	34555	3262	96			6346
+baseline	200ms	ShellOf/ordinary	34791	3242	96			6264
+baseline	200ms	ShellOf/large-tool	3279	1124	11			67422
+baseline	200ms	ShellOf/large-tool	3193	1125	11			72792
+baseline	200ms	ShellOf/large-tool	3374	1125	11			80707
+baseline	200ms	ShellOf/large-tool	3416	1125	11			78289
+baseline	200ms	ShellOf/large-tool	3273	1126	11			69435
+baseline	200ms	ShellOf/large-tool	3610	1126	11			76183
+baseline	200ms	MessagePageOf/ordinary	166207	34147	225			1492
+baseline	200ms	MessagePageOf/ordinary	162142	34147	225			1526
+baseline	200ms	MessagePageOf/ordinary	163043	34142	225			1459
+baseline	200ms	MessagePageOf/ordinary	164595	34140	225			1459
+baseline	200ms	MessagePageOf/ordinary	171883	34143	225			1431
+baseline	200ms	MessagePageOf/ordinary	165804	34145	225			1441
+baseline	200ms	MessagePageOf/large-next	1621	432	5			139134
+baseline	200ms	MessagePageOf/large-next	1574	432	5			153228
+baseline	200ms	MessagePageOf/large-next	1467	432	5			160963
+baseline	200ms	MessagePageOf/large-next	1488	432	5			160152
+baseline	200ms	MessagePageOf/large-next	1456	432	5			161823
+baseline	200ms	MessagePageOf/large-next	1534	432	5			167730
+baseline	200ms	FileTreeChildren/Rebuild	2762631	4310058	8075			93
+baseline	200ms	FileTreeChildren/Rebuild	2417444	4309997	8075			100
+baseline	200ms	FileTreeChildren/Rebuild	2306216	4309995	8075			100
+baseline	200ms	FileTreeChildren/Rebuild	1904163	4309994	8075			120
+baseline	200ms	FileTreeChildren/Rebuild	1713813	4309996	8075			130
+baseline	200ms	FileTreeChildren/Rebuild	2329619	4309998	8075			100
+baseline	200ms	FileTreeChildren/Cached	6301	0	0			37862
+baseline	200ms	FileTreeChildren/Cached	6818	0	0			31954
+baseline	200ms	FileTreeChildren/Cached	5945	0	0			39931
+baseline	200ms	FileTreeChildren/Cached	6338	0	0			38136
+baseline	200ms	FileTreeChildren/Cached	6357	0	0			37388
+baseline	200ms	FileTreeChildren/Cached	5767	0	0			41833
+baseline	200ms	BatchChangeEvent/existing100/batch1/hits1	1976	672	7			124726
+baseline	200ms	BatchChangeEvent/existing100/batch1/hits1	1853	672	7			132009
+baseline	200ms	BatchChangeEvent/existing100/batch1/hits1	1966	672	7			129456
+baseline	200ms	BatchChangeEvent/existing100/batch1/hits1	2184	672	7			130052
+baseline	200ms	BatchChangeEvent/existing100/batch1/hits1	2755	672	7			75668
+baseline	200ms	BatchChangeEvent/existing100/batch1/hits1	2565	672	7			95269
+baseline	200ms	BatchChangeEvent/existing100/batch4/hits2	3876	2528	14			58058
+baseline	200ms	BatchChangeEvent/existing100/batch4/hits2	3898	2528	14			62500
+baseline	200ms	BatchChangeEvent/existing100/batch4/hits2	3285	2528	14			64158
+baseline	200ms	BatchChangeEvent/existing100/batch4/hits2	2904	2528	14			85585
+baseline	200ms	BatchChangeEvent/existing100/batch4/hits2	2705	2528	14			89924
+baseline	200ms	BatchChangeEvent/existing100/batch4/hits2	3022	2528	14			89486
+baseline	200ms	BatchChangeEvent/existing512/batch512/hits512	214145	458921	3083			1180
+baseline	200ms	BatchChangeEvent/existing512/batch512/hits512	225256	458920	3083			1009
+baseline	200ms	BatchChangeEvent/existing512/batch512/hits512	244356	458920	3083			1196
+baseline	200ms	BatchChangeEvent/existing512/batch512/hits512	233571	458917	3083			1069
+baseline	200ms	BatchChangeEvent/existing512/batch512/hits512	204982	458920	3083			1219
+baseline	200ms	BatchChangeEvent/existing512/batch512/hits512	210901	458919	3083			1156
+baseline	200ms	BatchChangeEvent/existing5000/batch128/hits64	137291	101666	395			1892
+baseline	200ms	BatchChangeEvent/existing5000/batch128/hits64	136395	101666	395			2008
+baseline	200ms	BatchChangeEvent/existing5000/batch128/hits64	171379	101666	395			1969
+baseline	200ms	BatchChangeEvent/existing5000/batch128/hits64	185452	101667	395			1740
+baseline	200ms	BatchChangeEvent/existing5000/batch128/hits64	187346	101666	395			1900
+baseline	200ms	BatchChangeEvent/existing5000/batch128/hits64	150219	101665	395			1498
+baseline	200ms	BatchChangeEvent/existing20000/batch1/hits1	440729	674	7			532
+baseline	200ms	BatchChangeEvent/existing20000/batch1/hits1	439143	674	7			540
+baseline	200ms	BatchChangeEvent/existing20000/batch1/hits1	439165	674	7			531
+baseline	200ms	BatchChangeEvent/existing20000/batch1/hits1	458449	674	7			494
+baseline	200ms	BatchChangeEvent/existing20000/batch1/hits1	531671	675	7			444
+baseline	200ms	BatchChangeEvent/existing20000/batch1/hits1	452822	674	7			537
+baseline	200ms	BatchChangeEvent/existing20000/batch512/hits256	652408	393259	1547			330
+baseline	200ms	BatchChangeEvent/existing20000/batch512/hits256	722543	393265	1547			285
+baseline	200ms	BatchChangeEvent/existing20000/batch512/hits256	608839	393258	1547			382
+baseline	200ms	BatchChangeEvent/existing20000/batch512/hits256	607870	393259	1547			388
+baseline	200ms	BatchChangeEvent/existing20000/batch512/hits256	638365	393264	1547			344
+baseline	200ms	BatchChangeEvent/existing20000/batch512/hits256	608365	393263	1547			368
+baseline	200ms	ReplyStats/10	112.4	96	1			3756596
+baseline	200ms	ReplyStats/10	136.8	96	1			1888580
+baseline	200ms	ReplyStats/10	100.6	96	1			2138149
+baseline	200ms	ReplyStats/10	79.91	96	1			3856616
+baseline	200ms	ReplyStats/10	66.02	96	1			3421747
+baseline	200ms	ReplyStats/10	65.10	96	1			3712021
+baseline	200ms	ReplyStats/modify/10	115.7	96	1			2147859
+baseline	200ms	ReplyStats/modify/10	115.5	96	1			2269779
+baseline	200ms	ReplyStats/modify/10	148.8	96	1			1561455
+baseline	200ms	ReplyStats/modify/10	202.8	96	1			1202536
+baseline	200ms	ReplyStats/modify/10	181.0	96	1			1416793
+baseline	200ms	ReplyStats/modify/10	204.9	96	1			1000000
+baseline	200ms	ReplyStats/10000	944.2	96	1			252633
+baseline	200ms	ReplyStats/10000	831.8	96	1			280471
+baseline	200ms	ReplyStats/10000	806.5	96	1			299240
+baseline	200ms	ReplyStats/10000	834.5	96	1			270220
+baseline	200ms	ReplyStats/10000	867.5	96	1			299680
+baseline	200ms	ReplyStats/10000	890.5	96	1			296047
+baseline	200ms	ReplyStats/modify/10000	4630	96	1			51393
+baseline	200ms	ReplyStats/modify/10000	4770	96	1			55771
+baseline	200ms	ReplyStats/modify/10000	4461	96	1			51745
+baseline	200ms	ReplyStats/modify/10000	4283	96	1			55332
+baseline	200ms	ReplyStats/modify/10000	4346	96	1			55225
+baseline	200ms	ReplyStats/modify/10000	4382	96	1			56894
+baseline	200ms	ReplyStats/100000	8465	96	1			30112
+baseline	200ms	ReplyStats/100000	8558	96	1			24514
+baseline	200ms	ReplyStats/100000	9091	96	1			30541
+baseline	200ms	ReplyStats/100000	8759	96	1			24622
+baseline	200ms	ReplyStats/100000	8069	96	1			28299
+baseline	200ms	ReplyStats/100000	7885	96	1			31320
+baseline	200ms	ReplyStats/modify/100000	43918	96	1			5742
+baseline	200ms	ReplyStats/modify/100000	44179	96	1			5991
+baseline	200ms	ReplyStats/modify/100000	42817	96	1			5536
+baseline	200ms	ReplyStats/modify/100000	52477	96	1			4552
+baseline	200ms	ReplyStats/modify/100000	51615	96	1			5281
+baseline	200ms	ReplyStats/modify/100000	50948	96	1			4467
+before	200ms	RefreshLongConversation/turns=20	8393	21944	31			25180
+before	200ms	RefreshLongConversation/turns=200	81014	196858	214			3241
+before	200ms	RefreshOneOfManySessions/refresh	58798	145408	217			3957
+before	200ms	RefreshOneOfManySessions/projection	54349	163001	213			7962
+before	200ms	RefreshLongConversation/turns=20	8477	21944	31			27307
+before	200ms	RefreshLongConversation/turns=200	82694	196858	214			3237
+before	200ms	RefreshOneOfManySessions/refresh	33381	145408	217			7525
+before	200ms	RefreshOneOfManySessions/projection	33260	163000	213			6765
+before	200ms	RefreshLongConversation/turns=20	8002	21944	31			28566
+before	200ms	RefreshLongConversation/turns=200	76381	196858	214			2984
+before	200ms	RefreshOneOfManySessions/refresh	32322	145408	217			7864
+before	200ms	RefreshOneOfManySessions/projection	31250	163000	213			8197
+before	200ms	RefreshLongConversation/turns=20	8749	21944	31			29666
+before	200ms	RefreshLongConversation/turns=200	100411	196858	214			2647
+before	200ms	RefreshOneOfManySessions/refresh	40613	145408	217			6002
+before	200ms	RefreshOneOfManySessions/projection	41688	163000	213			6310
+before	200ms	RefreshLongConversation/turns=20	9255	21944	31			24144
+before	200ms	RefreshLongConversation/turns=200	75589	196857	214			2994
+before	200ms	RefreshOneOfManySessions/refresh	36438	145408	217			5624
+before	200ms	RefreshOneOfManySessions/projection	36225	163000	213			5676
+before	200ms	RefreshLongConversation/turns=20	8605	21944	31			28399
+before	200ms	RefreshLongConversation/turns=200	89433	196858	214			3271
+before	200ms	RefreshOneOfManySessions/refresh	33544	145408	217			6270
+before	200ms	RefreshOneOfManySessions/projection	30330	163000	213			8280
+before	200ms	HookConditionMatches	1128	472	8			187774
+before	200ms	ReadLogPage	757102	74059	23		20472.81 MB/s	368
+before	200ms	HookConditionMatches	1089	472	8			186093
+before	200ms	ReadLogPage	669057	74057	23		23166.93 MB/s	337
+before	200ms	HookConditionMatches	1143	472	8			199832
+before	200ms	ReadLogPage	670912	74056	23		23102.89 MB/s	358
+before	200ms	HookConditionMatches	1105	472	8			209818
+before	200ms	ReadLogPage	697325	74057	23		22227.80 MB/s	343
+before	200ms	HookConditionMatches	1078	472	8			216882
+before	200ms	ReadLogPage	652376	74056	23		23759.30 MB/s	370
+before	200ms	HookConditionMatches	1130	472	8			209989
+before	200ms	ReadLogPage	640904	74056	23		24184.58 MB/s	368
+before	200ms	UsageSessionUpdate/rebuild	750787	163241	699			321
+before	200ms	UsageSessionUpdate/incremental	31130	18008	63			6997
+before	200ms	UsageSessionUpdate/rebuild	750683	163241	699			308
+before	200ms	UsageSessionUpdate/incremental	32390	18008	63			8406
+before	200ms	UsageSessionUpdate/rebuild	743097	163240	699			327
+before	200ms	UsageSessionUpdate/incremental	32166	18008	63			8464
+before	200ms	UsageSessionUpdate/rebuild	739165	163240	699			319
+before	200ms	UsageSessionUpdate/incremental	33358	18008	63			7018
+before	200ms	UsageSessionUpdate/rebuild	748075	163224	699			309
+before	200ms	UsageSessionUpdate/incremental	34299	18008	63			7669
+before	200ms	UsageSessionUpdate/rebuild	788114	163241	699			322
+before	200ms	UsageSessionUpdate/incremental	30994	18008	63			8116
+before	200ms	ActivityDetailTenThousandLinesColdCache	285926	492184	6			753
+before	200ms	ActivityDetailTenThousandLinesWarmCache	21.02	0	0			10822608
+before	200ms	TranscriptWheel/messages=20/rich=false	114113	58000	305		18.00 scrolled-rows	1856
+before	200ms	TranscriptWheel/messages=200/rich=false	119067	58169	305		18.00 scrolled-rows	1850
+before	200ms	TranscriptWheel/messages=200/rich=true	133211	127925	157		2.000 scrolled-rows	1713
+before	200ms	TranscriptLongSession/turns=100/cold-open	5278567	8809238	26550		1300 rows	39
+before	200ms	TranscriptLongSession/turns=100/stream-while-reading-history	40933	65637	49			5491
+before	200ms	TranscriptLongSession/turns=1000/cold-open	6672033	14754036	42539		13000 rows	36
+before	200ms	TranscriptLongSession/turns=1000/stream-while-reading-history	192270	524388	49			1168
+before	200ms	TranscriptMessageChanged/turns=100/text	43393	76493	40		1289 rows	5684
+before	200ms	TranscriptMessageChanged/turns=100/tool	71253	74265	44		1289 rows	4946
+before	200ms	TranscriptMessageChanged/turns=1000/text	194542	523258	40		12989 rows	1081
+before	200ms	TranscriptMessageChanged/turns=1000/tool	203201	523174	44		12989 rows	1162
+before	200ms	TranscriptMessageChanged/turns=5000/text	1265576	2568714	40		64989 rows	186
+before	200ms	TranscriptMessageChanged/turns=5000/tool	1297417	2568497	44		64989 rows	184
+before	200ms	WrapThought/Chinese4096	2710766	26698921	8375			93
+before	200ms	WrapThought/MixedStyles	165539	228176	9740			1264
+before	200ms	ActivityDetailTenThousandLinesColdCache	293977	492177	6			808
+before	200ms	ActivityDetailTenThousandLinesWarmCache	22.86	0	0			10272740
+before	200ms	TranscriptWheel/messages=20/rich=false	111953	57255	305		18.00 scrolled-rows	2128
+before	200ms	TranscriptWheel/messages=200/rich=false	113319	57478	305		18.00 scrolled-rows	2097
+before	200ms	TranscriptWheel/messages=200/rich=true	134694	129000	157		2.000 scrolled-rows	1831
+before	200ms	TranscriptLongSession/turns=100/cold-open	5467195	8815315	26569		1300 rows	37
+before	200ms	TranscriptLongSession/turns=100/stream-while-reading-history	37849	65636	49			5509
+before	200ms	TranscriptLongSession/turns=1000/cold-open	6850243	14760649	42547		13000 rows	30
+before	200ms	TranscriptLongSession/turns=1000/stream-while-reading-history	197626	524387	49			1212
+before	200ms	TranscriptMessageChanged/turns=100/text	43541	73966	40		1289 rows	4701
+before	200ms	TranscriptMessageChanged/turns=100/tool	62125	72499	44		1289 rows	4282
+before	200ms	TranscriptMessageChanged/turns=1000/text	195639	523145	40		12989 rows	1036
+before	200ms	TranscriptMessageChanged/turns=1000/tool	212706	523093	44		12989 rows	1131
+before	200ms	TranscriptMessageChanged/turns=5000/text	1291425	2568707	40		64989 rows	184
+before	200ms	TranscriptMessageChanged/turns=5000/tool	1653386	2568398	44		64989 rows	147
+before	200ms	WrapThought/Chinese4096	3333891	26698925	8375			87
+before	200ms	WrapThought/MixedStyles	181576	228176	9740			1377
+before	200ms	ActivityDetailTenThousandLinesColdCache	304385	492177	6			732
+before	200ms	ActivityDetailTenThousandLinesWarmCache	22.41	0	0			11359924
+before	200ms	TranscriptWheel/messages=20/rich=false	120189	57593	305		18.00 scrolled-rows	1947
+before	200ms	TranscriptWheel/messages=200/rich=false	120163	58342	305		18.00 scrolled-rows	1807
+before	200ms	TranscriptWheel/messages=200/rich=true	129785	128244	157		2.000 scrolled-rows	1708
+before	200ms	TranscriptLongSession/turns=100/cold-open	5427255	8812495	26562		1300 rows	38
+before	200ms	TranscriptLongSession/turns=100/stream-while-reading-history	43286	65637	49			5504
+before	200ms	TranscriptLongSession/turns=1000/cold-open	9454512	14761852	42547		13000 rows	32
+before	200ms	TranscriptLongSession/turns=1000/stream-while-reading-history	223859	524388	49			1141
+before	200ms	TranscriptMessageChanged/turns=100/text	43112	76495	40		1289 rows	5685
+before	200ms	TranscriptMessageChanged/turns=100/tool	71618	75998	44		1289 rows	5613
+before	200ms	TranscriptMessageChanged/turns=1000/text	200567	523198	40		12989 rows	1058
+before	200ms	TranscriptMessageChanged/turns=1000/tool	198963	523215	44		12989 rows	1178
+before	200ms	TranscriptMessageChanged/turns=5000/text	1323029	2568696	40		64989 rows	181
+before	200ms	TranscriptMessageChanged/turns=5000/tool	1396259	2568488	44		64989 rows	181
+before	200ms	WrapThought/Chinese4096	2703460	26698922	8375			96
+before	200ms	WrapThought/MixedStyles	169008	228176	9740			1464
+before	200ms	ActivityDetailTenThousandLinesColdCache	277835	492183	6			830
+before	200ms	ActivityDetailTenThousandLinesWarmCache	23.60	0	0			10803121
+before	200ms	TranscriptWheel/messages=20/rich=false	118286	57565	304		18.00 scrolled-rows	2024
+before	200ms	TranscriptWheel/messages=200/rich=false	117035	57956	305		18.00 scrolled-rows	1968
+before	200ms	TranscriptWheel/messages=200/rich=true	137988	129098	157		2.000 scrolled-rows	1846
+before	200ms	TranscriptLongSession/turns=100/cold-open	5017840	8810677	26456		1300 rows	42
+before	200ms	TranscriptLongSession/turns=100/stream-while-reading-history	39656	65643	49			5787
+before	200ms	TranscriptLongSession/turns=1000/cold-open	6863044	14759874	42544		13000 rows	34
+before	200ms	TranscriptLongSession/turns=1000/stream-while-reading-history	195188	524387	49			1170
+before	200ms	TranscriptMessageChanged/turns=100/text	40252	77215	40		1289 rows	5935
+before	200ms	TranscriptMessageChanged/turns=100/tool	64711	75933	44		1289 rows	5587
+before	200ms	TranscriptMessageChanged/turns=1000/text	197494	523276	40		12989 rows	1087
+before	200ms	TranscriptMessageChanged/turns=1000/tool	237201	523138	44		12989 rows	1148
+before	200ms	TranscriptMessageChanged/turns=5000/text	1321614	2568703	40		64989 rows	183
+before	200ms	TranscriptMessageChanged/turns=5000/tool	1312302	2568480	44		64989 rows	178
+before	200ms	WrapThought/Chinese4096	2607081	26698919	8375			86
+before	200ms	WrapThought/MixedStyles	167368	228176	9740			1632
+before	200ms	ActivityDetailTenThousandLinesColdCache	356457	492184	6			709
+before	200ms	ActivityDetailTenThousandLinesWarmCache	23.27	0	0			9538760
+before	200ms	TranscriptWheel/messages=20/rich=false	118512	58217	305		18.00 scrolled-rows	1802
+before	200ms	TranscriptWheel/messages=200/rich=false	115084	57986	305		18.00 scrolled-rows	1894
+before	200ms	TranscriptWheel/messages=200/rich=true	134839	128768	157		2.000 scrolled-rows	1561
+before	200ms	TranscriptLongSession/turns=100/cold-open	6380075	8814026	26608		1300 rows	32
+before	200ms	TranscriptLongSession/turns=100/stream-while-reading-history	38960	65636	49			5536
+before	200ms	TranscriptLongSession/turns=1000/cold-open	6852425	14761458	42546		13000 rows	36
+before	200ms	TranscriptLongSession/turns=1000/stream-while-reading-history	187533	524389	49			1075
+before	200ms	TranscriptMessageChanged/turns=100/text	46691	73911	40		1289 rows	4680
+before	200ms	TranscriptMessageChanged/turns=100/tool	59574	73151	44		1289 rows	4518
+before	200ms	TranscriptMessageChanged/turns=1000/text	190638	523342	40		12989 rows	1110
+before	200ms	TranscriptMessageChanged/turns=1000/tool	208970	522966	44		12989 rows	1086
+before	200ms	TranscriptMessageChanged/turns=5000/text	1488672	2568595	40		64989 rows	153
+before	200ms	TranscriptMessageChanged/turns=5000/tool	1464908	2568476	44		64989 rows	176
+before	200ms	WrapThought/Chinese4096	3085708	26698923	8375			73
+before	200ms	WrapThought/MixedStyles	160175	228176	9740			1482
+before	200ms	ActivityDetailTenThousandLinesColdCache	309731	492176	6			714
+before	200ms	ActivityDetailTenThousandLinesWarmCache	22.75	0	0			11779314
+before	200ms	TranscriptWheel/messages=20/rich=false	118725	58674	305		18.00 scrolled-rows	1710
+before	200ms	TranscriptWheel/messages=200/rich=false	117300	57931	305		18.00 scrolled-rows	1972
+before	200ms	TranscriptWheel/messages=200/rich=true	134116	128153	157		2.000 scrolled-rows	1748
+before	200ms	TranscriptLongSession/turns=100/cold-open	5202200	8806349	26455		1300 rows	42
+before	200ms	TranscriptLongSession/turns=100/stream-while-reading-history	40847	65639	49			6562
+before	200ms	TranscriptLongSession/turns=1000/cold-open	6978019	14756918	42544		13000 rows	36
+before	200ms	TranscriptLongSession/turns=1000/stream-while-reading-history	185108	524387	49			1178
+before	200ms	TranscriptMessageChanged/turns=100/text	41296	76978	40		1289 rows	5854
+before	200ms	TranscriptMessageChanged/turns=100/tool	68865	75833	44		1289 rows	5547
+before	200ms	TranscriptMessageChanged/turns=1000/text	192911	523695	40		12989 rows	1249
+before	200ms	TranscriptMessageChanged/turns=1000/tool	205225	522692	44		12989 rows	978
+before	200ms	TranscriptMessageChanged/turns=5000/text	1197126	2568752	40		64989 rows	198
+before	200ms	TranscriptMessageChanged/turns=5000/tool	1215424	2568553	44		64989 rows	205
+before	200ms	WrapThought/Chinese4096	2359141	26698924	8375			99
+before	200ms	WrapThought/MixedStyles	157918	228176	9740			1588
+before	200x	TranscriptMessageChanged/turns=100/text	48845	61986	40		1289 rows	200
+before	200x	TranscriptMessageChanged/turns=100/tool	39973	61787	44		1289 rows	200
+before	200x	TranscriptMessageChanged/turns=1000/text	200848	521068	40		12989 rows	200
+before	200x	TranscriptMessageChanged/turns=1000/tool	189172	520867	44		12989 rows	200
+before	200x	TranscriptMessageChanged/turns=5000/text	1183746	2568758	40		64989 rows	200
+before	200x	TranscriptMessageChanged/turns=5000/tool	1212276	2568539	44		64989 rows	200
+before	200x	TranscriptMessageChanged/turns=100/text	49678	61986	40		1289 rows	200
+before	200x	TranscriptMessageChanged/turns=100/tool	42768	61813	44		1289 rows	200
+before	200x	TranscriptMessageChanged/turns=1000/text	202967	521068	40		12989 rows	200
+before	200x	TranscriptMessageChanged/turns=1000/tool	209063	520867	44		12989 rows	200
+before	200x	TranscriptMessageChanged/turns=5000/text	1205085	2568758	40		64989 rows	200
+before	200x	TranscriptMessageChanged/turns=5000/tool	1329830	2568565	44		64989 rows	200
+before	200x	TranscriptMessageChanged/turns=100/text	44558	61986	40		1289 rows	200
+before	200x	TranscriptMessageChanged/turns=100/tool	44234	61787	44		1289 rows	200
+before	200x	TranscriptMessageChanged/turns=1000/text	234312	521068	40		12989 rows	200
+before	200x	TranscriptMessageChanged/turns=1000/tool	199939	520868	44		12989 rows	200
+before	200x	TranscriptMessageChanged/turns=5000/text	1281994	2568759	40		64989 rows	200
+before	200x	TranscriptMessageChanged/turns=5000/tool	1299490	2568539	44		64989 rows	200
+before	200x	TranscriptMessageChanged/turns=100/text	50532	61986	40		1289 rows	200
+before	200x	TranscriptMessageChanged/turns=100/tool	46588	61788	44		1289 rows	200
+before	200x	TranscriptMessageChanged/turns=1000/text	205590	521067	40		12989 rows	200
+before	200x	TranscriptMessageChanged/turns=1000/tool	204702	520867	44		12989 rows	200
+before	200x	TranscriptMessageChanged/turns=5000/text	1298082	2568758	40		64989 rows	200
+before	200x	TranscriptMessageChanged/turns=5000/tool	1306110	2568539	44		64989 rows	200
+before	200x	TranscriptMessageChanged/turns=100/text	57939	61986	40		1289 rows	200
+before	200x	TranscriptMessageChanged/turns=100/tool	38517	61787	44		1289 rows	200
+before	200x	TranscriptMessageChanged/turns=1000/text	208932	521068	40		12989 rows	200
+before	200x	TranscriptMessageChanged/turns=1000/tool	235041	520867	44		12989 rows	200
+before	200x	TranscriptMessageChanged/turns=5000/text	1266666	2568758	40		64989 rows	200
+before	200x	TranscriptMessageChanged/turns=5000/tool	1320164	2568540	44		64989 rows	200
+before	200x	TranscriptMessageChanged/turns=100/text	44339	61986	40		1289 rows	200
+before	200x	TranscriptMessageChanged/turns=100/tool	43106	61813	44		1289 rows	200
+before	200x	TranscriptMessageChanged/turns=1000/text	217716	521067	40		12989 rows	200
+before	200x	TranscriptMessageChanged/turns=1000/tool	205491	520867	44		12989 rows	200
+before	200x	TranscriptMessageChanged/turns=5000/text	1262222	2568758	40		64989 rows	200
+before	200x	TranscriptMessageChanged/turns=5000/tool	1252760	2568540	44		64989 rows	200
+before	200x	TranscriptLongSession/turns=100/stream-while-reading-history	46678	65650	49			200
+before	200x	TranscriptLongSession/turns=1000/stream-while-reading-history	199872	524379	49			200
+before	200x	TranscriptLongSession/turns=100/stream-while-reading-history	55514	65651	49			200
+before	200x	TranscriptLongSession/turns=1000/stream-while-reading-history	199704	524380	49			200
+before	200x	TranscriptLongSession/turns=100/stream-while-reading-history	42670	65650	49			200
+before	200x	TranscriptLongSession/turns=1000/stream-while-reading-history	205564	524379	49			200
+before	200x	TranscriptLongSession/turns=100/stream-while-reading-history	59048	65651	49			200
+before	200x	TranscriptLongSession/turns=1000/stream-while-reading-history	205033	524379	49			200
+before	200x	TranscriptLongSession/turns=100/stream-while-reading-history	47194	65650	49			200
+before	200x	TranscriptLongSession/turns=1000/stream-while-reading-history	226478	524380	49			200
+before	200x	TranscriptLongSession/turns=100/stream-while-reading-history	43802	65651	49			200
+before	200x	TranscriptLongSession/turns=1000/stream-while-reading-history	202406	524379	49			200
+before	200ms	MobileFrameProjection/tools=false	283354	306985	846		315.06 MB/s	896
+before	200ms	MobileFrameProjection/tools=true	867806	990409	3173		232.75 MB/s	268
+before	200ms	MobileFrameProjection/tools=false	268115	305284	846		332.96 MB/s	878
+before	200ms	MobileFrameProjection/tools=true	804053	1004418	3173		251.21 MB/s	309
+before	200ms	MobileFrameProjection/tools=false	312556	311641	847		285.62 MB/s	966
+before	200ms	MobileFrameProjection/tools=true	1169638	974863	3172		172.69 MB/s	199
+before	200ms	MobileFrameProjection/tools=false	293287	311845	847		304.39 MB/s	932
+before	200ms	MobileFrameProjection/tools=true	851158	939897	3171		237.31 MB/s	358
+before	200ms	MobileFrameProjection/tools=false	303053	307646	846		294.58 MB/s	745
+before	200ms	MobileFrameProjection/tools=true	761020	927413	3170		265.41 MB/s	301
+before	200ms	MobileFrameProjection/tools=false	247768	301869	846		360.31 MB/s	957
+before	200ms	MobileFrameProjection/tools=true	952089	984162	3172		212.15 MB/s	360
+before	200ms	MessagesToolHistory/plain	1661237	2752896	2621			147
+before	200ms	MessagesToolHistory/thinking	2525733	3082912	3760			100
+before	200ms	StreamAccumulation/text	274294	514736	21		373.32 MB/s	811
+before	200ms	StreamAccumulation/chat_arguments	1000425	875309	3227		102.36 MB/s	242
+before	200ms	StreamAccumulation/messages_blocks	1065075	1544855	1648		96.14 MB/s	236
+before	200ms	MessagesToolHistory/plain	2341805	2827269	2623			99
+before	200ms	MessagesToolHistory/thinking	2348093	3244859	3766			100
+before	200ms	StreamAccumulation/text	251038	514737	21		407.91 MB/s	2455
+before	200ms	StreamAccumulation/chat_arguments	1106228	874838	3226		92.57 MB/s	212
+before	200ms	StreamAccumulation/messages_blocks	1169562	1544807	1648		87.55 MB/s	307
+before	200ms	MessagesToolHistory/plain	2045620	2863493	2624			100
+before	200ms	MessagesToolHistory/thinking	2488425	3117177	3760			100
+before	200ms	StreamAccumulation/text	290725	514737	21		352.22 MB/s	1911
+before	200ms	StreamAccumulation/chat_arguments	1032374	875353	3227		99.19 MB/s	229
+before	200ms	StreamAccumulation/messages_blocks	947789	1544539	1648		108.04 MB/s	231
+before	200ms	MessagesToolHistory/plain	2086948	2930006	2627			130
+before	200ms	MessagesToolHistory/thinking	2379551	3122567	3760			100
+before	200ms	StreamAccumulation/text	228274	514736	21		448.58 MB/s	1021
+before	200ms	StreamAccumulation/chat_arguments	1018880	875236	3227		100.50 MB/s	226
+before	200ms	StreamAccumulation/messages_blocks	1015039	1544406	1648		100.88 MB/s	238
+before	200ms	MessagesToolHistory/plain	1732428	2888750	2624			138
+before	200ms	MessagesToolHistory/thinking	3038512	3219727	3764			100
+before	200ms	StreamAccumulation/text	291621	514736	21		351.14 MB/s	1302
+before	200ms	StreamAccumulation/chat_arguments	977676	875087	3227		104.74 MB/s	259
+before	200ms	StreamAccumulation/messages_blocks	1174032	1544944	1649		87.22 MB/s	193
+before	200ms	MessagesToolHistory/plain	2008419	2962975	2625			100
+before	200ms	MessagesToolHistory/thinking	2193221	3043028	3761			100
+before	200ms	StreamAccumulation/text	476556	514736	21		214.88 MB/s	610
+before	200ms	StreamAccumulation/chat_arguments	943996	874975	3226		108.48 MB/s	254
+before	200ms	StreamAccumulation/messages_blocks	965352	1544696	1648		106.08 MB/s	272
+before	200ms	SessionRecordProgressEncoding	2458578	203610	157			91
+before	200ms	SessionRecordLoadedHeap	21736640	33581170	56	8396392		10
+before	200ms	LoadSharedRoot/sessions=1	386221	10929	77			636
+before	200ms	LoadSharedRoot/sessions=100	876998	260586	692			309
+before	200ms	LoadSharedRoot/sessions=10000	31795743	35789202	60642			7
+before	200ms	SessionRecordProgressEncoding	2398679	203707	157			91
+before	200ms	SessionRecordLoadedHeap	21860920	33580604	54	8396376		10
+before	200ms	LoadSharedRoot/sessions=1	486620	10941	77			594
+before	200ms	LoadSharedRoot/sessions=100	964133	260422	691			243
+before	200ms	LoadSharedRoot/sessions=10000	30585600	35785542	60679			7
+before	200ms	SessionRecordProgressEncoding	2422690	199616	151			96
+before	200ms	SessionRecordLoadedHeap	21461350	33580655	55	8396328		10
+before	200ms	LoadSharedRoot/sessions=1	412246	10959	77			595
+before	200ms	LoadSharedRoot/sessions=100	824283	260906	707			290
+before	200ms	LoadSharedRoot/sessions=10000	30441357	35786301	60631			7
+before	200ms	SessionRecordProgressEncoding	2338163	197921	149			98
+before	200ms	SessionRecordLoadedHeap	21700020	33581165	56	8396360		10
+before	200ms	LoadSharedRoot/sessions=1	407220	10932	77			565
+before	200ms	LoadSharedRoot/sessions=100	805544	261017	708			283
+before	200ms	LoadSharedRoot/sessions=10000	29803014	35764742	60727			7
+before	200ms	SessionRecordProgressEncoding	2344459	198580	149			97
+before	200ms	SessionRecordLoadedHeap	21681580	33582249	59	8401584		10
+before	200ms	LoadSharedRoot/sessions=1	405808	10912	77			577
+before	200ms	LoadSharedRoot/sessions=100	869575	260375	691			313
+before	200ms	LoadSharedRoot/sessions=10000	30482288	35791490	60656			8
+before	200ms	SessionRecordProgressEncoding	2335667	197834	148			98
+before	200ms	SessionRecordLoadedHeap	22151790	33581675	57	8401568		10
+before	200ms	LoadSharedRoot/sessions=1	405004	10921	77			634
+before	200ms	LoadSharedRoot/sessions=100	827866	261680	707			262
+before	200ms	LoadSharedRoot/sessions=10000	30144971	35790166	60727			7
+before	200ms	MobileWatchFrame	572233	862423	2726			414
+before	200ms	MobileWatchFrame	587121	855728	2726			396
+before	200ms	MobileWatchFrame	617517	858890	2726			402
+before	200ms	MobileWatchFrame	791448	865909	2727			303
+before	200ms	MobileWatchFrame	1034107	845869	2726			235
+before	200ms	MobileWatchFrame	599450	856526	2726			386
+before	200ms	ApplyFilePatch	4731398	4377364	28786			52
+before	200ms	ApplyFilePatch	5021792	4077962	28776			50
+before	200ms	ApplyFilePatch	7071660	4350488	28784			50
+before	200ms	ApplyFilePatch	4476318	4223522	28782			55
+before	200ms	ApplyFilePatch	4247421	4019019	28775			48
+before	200ms	ApplyFilePatch	4506652	4205816	28783			50
+before	200ms	JournalProject/K256-S1	108153	872	7			2218
+before	200ms	JournalProject/K256-S64	2515898	9157927	211			121
+before	200ms	JournalProject/K256-S256	16692083	35099606	815			18
+before	200ms	JournalProject/K256-S1	107777	872	7			2262
+before	200ms	JournalProject/K256-S64	1723118	9159731	211			139
+before	200ms	JournalProject/K256-S256	17701240	35087646	809			52
+before	200ms	JournalProject/K256-S1	107780	872	7			2239
+before	200ms	JournalProject/K256-S64	3319897	9157392	210			100
+before	200ms	JournalProject/K256-S256	17963846	35088384	810			13
+before	200ms	JournalProject/K256-S1	105947	872	7			2079
+before	200ms	JournalProject/K256-S64	2031622	9156291	210			100
+before	200ms	JournalProject/K256-S256	23595617	35091489	811			52
+before	200ms	JournalProject/K256-S1	107677	872	7			2181
+before	200ms	JournalProject/K256-S64	2495719	9158971	211			100
+before	200ms	JournalProject/K256-S256	29596462	35085498	809			8
+before	200ms	JournalProject/K256-S1	107463	872	7			2304
+before	200ms	JournalProject/K256-S64	2037043	9158242	211			100
+before	200ms	JournalProject/K256-S256	19090365	35091166	812			48
+before	200ms	ApplyMessageBatch/messages=1	188083	1053145	13			1466
+before	200ms	ApplyMessageBatch/messages=32	396060	1078515	115			614
+before	200ms	ShellOf/ordinary	36360	3257	96			6728
+before	200ms	ShellOf/large-tool	3083	1123	11			79864
+before	200ms	MessagePageOf/ordinary	165573	34147	225			1374
+before	200ms	MessagePageOf/large-next	1482	432	5			158646
+before	200ms	ApplyMessageBatch/messages=1	157692	1053042	12			1519
+before	200ms	ApplyMessageBatch/messages=32	402312	1078447	114			658
+before	200ms	ShellOf/ordinary	35301	3259	96			5761
+before	200ms	ShellOf/large-tool	3143	1125	11			77756
+before	200ms	MessagePageOf/ordinary	162923	34148	225			1443
+before	200ms	MessagePageOf/large-next	1493	432	5			164478
+before	200ms	ApplyMessageBatch/messages=1	153022	1053071	12			1682
+before	200ms	ApplyMessageBatch/messages=32	402894	1078525	115			579
+before	200ms	ShellOf/ordinary	35009	3257	96			6850
+before	200ms	ShellOf/large-tool	3225	1124	11			79275
+before	200ms	MessagePageOf/ordinary	168283	34143	225			1473
+before	200ms	MessagePageOf/large-next	1712	432	5			128986
+before	200ms	ApplyMessageBatch/messages=1	166035	1053133	13			1431
+before	200ms	ApplyMessageBatch/messages=32	368582	1078424	114			615
+before	200ms	ShellOf/ordinary	35505	3256	96			6854
+before	200ms	ShellOf/large-tool	3180	1124	11			76280
+before	200ms	MessagePageOf/ordinary	166984	34142	225			1460
+before	200ms	MessagePageOf/large-next	1484	432	5			155847
+before	200ms	ApplyMessageBatch/messages=1	153041	1053128	13			1574
+before	200ms	ApplyMessageBatch/messages=32	373694	1078343	114			609
+before	200ms	ShellOf/ordinary	35327	3256	96			6840
+before	200ms	ShellOf/large-tool	3116	1125	11			78174
+before	200ms	MessagePageOf/ordinary	171445	34148	225			1378
+before	200ms	MessagePageOf/large-next	1729	432	5			160684
+before	200ms	ApplyMessageBatch/messages=1	165247	1053156	13			1441
+before	200ms	ApplyMessageBatch/messages=32	395094	1078478	115			570
+before	200ms	ShellOf/ordinary	35367	3256	96			7027
+before	200ms	ShellOf/large-tool	3079	1124	11			73824
+before	200ms	MessagePageOf/ordinary	173452	34147	225			1420
+before	200ms	MessagePageOf/large-next	1500	432	5			163407
+before	200ms	FileTreeChildren/Rebuild	1854288	4310044	8075			129
+before	200ms	FileTreeChildren/Cached	6440	0	0			38092
+before	200ms	FileTreeChildren/Rebuild	1633575	4310033	8075			144
+before	200ms	FileTreeChildren/Cached	6432	0	0			36432
+before	200ms	FileTreeChildren/Rebuild	1683329	4310075	8075			141
+before	200ms	FileTreeChildren/Cached	5945	0	0			41636
+before	200ms	FileTreeChildren/Rebuild	1471077	4310035	8075			164
+before	200ms	FileTreeChildren/Cached	6304	0	0			37874
+before	200ms	FileTreeChildren/Rebuild	1755870	4310045	8075			128
+before	200ms	FileTreeChildren/Cached	6447	0	0			38126
+before	200ms	FileTreeChildren/Rebuild	1557756	4310030	8075			162
+before	200ms	FileTreeChildren/Cached	5862	0	0			41083
+before	200ms	BatchChangeEvent/existing100/batch1/hits1	1917	672	7			121857
+before	200ms	BatchChangeEvent/existing100/batch4/hits2	2771	2528	14			87151
+before	200ms	BatchChangeEvent/existing512/batch512/hits512	210583	458923	3083			1048
+before	200ms	BatchChangeEvent/existing5000/batch128/hits64	173182	101666	395			1910
+before	200ms	BatchChangeEvent/existing20000/batch1/hits1	447619	674	7			452
+before	200ms	BatchChangeEvent/existing20000/batch512/hits256	822154	393262	1547			357
+before	200ms	ReplyStats/10	111.4	96	1			2014791
+before	200ms	ReplyStats/modify/10	139.7	96	1			1850823
+before	200ms	ReplyStats/10000	844.6	96	1			298890
+before	200ms	ReplyStats/modify/10000	4485	96	1			53215
+before	200ms	ReplyStats/100000	8123	96	1			28614
+before	200ms	ReplyStats/modify/100000	43625	96	1			5283
+before	200ms	BatchChangeEvent/existing100/batch1/hits1	1938	672	7			118448
+before	200ms	BatchChangeEvent/existing100/batch4/hits2	3064	2528	14			78183
+before	200ms	BatchChangeEvent/existing512/batch512/hits512	208778	458918	3083			1173
+before	200ms	BatchChangeEvent/existing5000/batch128/hits64	136630	101665	395			1881
+before	200ms	BatchChangeEvent/existing20000/batch1/hits1	433916	674	7			524
+before	200ms	BatchChangeEvent/existing20000/batch512/hits256	681171	393266	1547			367
+before	200ms	ReplyStats/10	64.13	96	1			3898958
+before	200ms	ReplyStats/modify/10	117.9	96	1			2127898
+before	200ms	ReplyStats/10000	837.0	96	1			285234
+before	200ms	ReplyStats/modify/10000	4425	96	1			55738
+before	200ms	ReplyStats/100000	7894	96	1			31545
+before	200ms	ReplyStats/modify/100000	43443	96	1			4695
+before	200ms	BatchChangeEvent/existing100/batch1/hits1	1941	672	7			123729
+before	200ms	BatchChangeEvent/existing100/batch4/hits2	2817	2528	14			85122
+before	200ms	BatchChangeEvent/existing512/batch512/hits512	203645	458921	3083			1191
+before	200ms	BatchChangeEvent/existing5000/batch128/hits64	127187	101666	395			1998
+before	200ms	BatchChangeEvent/existing20000/batch1/hits1	444793	674	7			501
+before	200ms	BatchChangeEvent/existing20000/batch512/hits256	639819	393261	1547			374
+before	200ms	ReplyStats/10	65.48	96	1			3625278
+before	200ms	ReplyStats/modify/10	127.3	96	1			1956525
+before	200ms	ReplyStats/10000	852.8	96	1			298677
+before	200ms	ReplyStats/modify/10000	4392	96	1			55676
+before	200ms	ReplyStats/100000	8035	96	1			31411
+before	200ms	ReplyStats/modify/100000	44803	96	1			4776
+before	200ms	BatchChangeEvent/existing100/batch1/hits1	2015	672	7			118476
+before	200ms	BatchChangeEvent/existing100/batch4/hits2	2811	2528	14			87831
+before	200ms	BatchChangeEvent/existing512/batch512/hits512	211586	458921	3083			1184
+before	200ms	BatchChangeEvent/existing5000/batch128/hits64	128087	101666	395			1562
+before	200ms	BatchChangeEvent/existing20000/batch1/hits1	453157	674	7			514
+before	200ms	BatchChangeEvent/existing20000/batch512/hits256	625352	393260	1547			370
+before	200ms	ReplyStats/10	64.01	96	1			3175879
+before	200ms	ReplyStats/modify/10	138.6	96	1			1625616
+before	200ms	ReplyStats/10000	843.5	96	1			292771
+before	200ms	ReplyStats/modify/10000	4473	96	1			51508
+before	200ms	ReplyStats/100000	9228	96	1			24760
+before	200ms	ReplyStats/modify/100000	47497	96	1			5895
+before	200ms	BatchChangeEvent/existing100/batch1/hits1	2024	672	7			119095
+before	200ms	BatchChangeEvent/existing100/batch4/hits2	2942	2528	14			82910
+before	200ms	BatchChangeEvent/existing512/batch512/hits512	210383	458916	3083			1186
+before	200ms	BatchChangeEvent/existing5000/batch128/hits64	156475	101666	395			1585
+before	200ms	BatchChangeEvent/existing20000/batch1/hits1	440528	674	7			535
+before	200ms	BatchChangeEvent/existing20000/batch512/hits256	660352	393263	1547			344
+before	200ms	ReplyStats/10	70.54	96	1			3707330
+before	200ms	ReplyStats/modify/10	143.0	96	1			1583055
+before	200ms	ReplyStats/10000	840.1	96	1			303770
+before	200ms	ReplyStats/modify/10000	4597	96	1			52690
+before	200ms	ReplyStats/100000	8160	96	1			28827
+before	200ms	ReplyStats/modify/100000	43396	96	1			5906
+before	200ms	BatchChangeEvent/existing100/batch1/hits1	2023	672	7			119463
+before	200ms	BatchChangeEvent/existing100/batch4/hits2	2895	2528	14			88814
+before	200ms	BatchChangeEvent/existing512/batch512/hits512	214742	458918	3083			1168
+before	200ms	BatchChangeEvent/existing5000/batch128/hits64	141759	101665	395			1718
+before	200ms	BatchChangeEvent/existing20000/batch1/hits1	463406	674	7			519
+before	200ms	BatchChangeEvent/existing20000/batch512/hits256	631016	393260	1547			374
+before	200ms	ReplyStats/10	96.52	96	1			2478188
+before	200ms	ReplyStats/modify/10	145.4	96	1			1764624
+before	200ms	ReplyStats/10000	847.0	96	1			306771
+before	200ms	ReplyStats/modify/10000	4375	96	1			55159
+before	200ms	ReplyStats/100000	8016	96	1			29708
+before	200ms	ReplyStats/modify/100000	44851	96	1			5125
+after	200ms	RefreshLongConversation/turns=20	9354	21944	31			22764
+after	200ms	RefreshLongConversation/turns=200	102171	196858	214			2392
+after	200ms	RefreshOneOfManySessions/refresh	53309	145408	217			4068
+after	200ms	RefreshOneOfManySessions/projection	43034	163000	213			7747
+after	200ms	RefreshLongConversation/turns=20	8008	21944	31			30426
+after	200ms	RefreshLongConversation/turns=200	78483	196859	214			3135
+after	200ms	RefreshOneOfManySessions/refresh	39622	145408	217			8001
+after	200ms	RefreshOneOfManySessions/projection	51128	163000	213			6585
+after	200ms	RefreshLongConversation/turns=20	7932	21944	31			29433
+after	200ms	RefreshLongConversation/turns=200	78378	196858	214			3063
+after	200ms	RefreshOneOfManySessions/refresh	32230	145408	217			6526
+after	200ms	RefreshOneOfManySessions/projection	35178	163000	213			6597
+after	200ms	RefreshLongConversation/turns=20	8446	21944	31			26427
+after	200ms	RefreshLongConversation/turns=200	77064	196857	214			3040
+after	200ms	RefreshOneOfManySessions/refresh	30522	145408	217			7875
+after	200ms	RefreshOneOfManySessions/projection	48077	163001	213			7587
+after	200ms	RefreshLongConversation/turns=20	7827	21944	31			29947
+after	200ms	RefreshLongConversation/turns=200	85536	196858	214			3001
+after	200ms	RefreshOneOfManySessions/refresh	32676	145408	217			6404
+after	200ms	RefreshOneOfManySessions/projection	34864	163000	213			8448
+after	200ms	RefreshLongConversation/turns=20	7947	21944	31			29054
+after	200ms	RefreshLongConversation/turns=200	77915	196858	214			3126
+after	200ms	RefreshOneOfManySessions/refresh	30483	145408	217			7930
+after	200ms	RefreshOneOfManySessions/projection	37880	163000	213			7592
+after	200ms	HookConditionMatches	848.3	48	3			280046
+after	200ms	ReadLogPage	846530	74060	23		18310.05 MB/s	290
+after	200ms	HookConditionMatches	767.5	48	3			335701
+after	200ms	ReadLogPage	748652	74057	23		20703.89 MB/s	324
+after	200ms	HookConditionMatches	737.9	48	3			336247
+after	200ms	ReadLogPage	700325	74058	23		22132.57 MB/s	310
+after	200ms	HookConditionMatches	745.2	48	3			311230
+after	200ms	ReadLogPage	714818	74055	23		21683.85 MB/s	356
+after	200ms	HookConditionMatches	744.7	48	3			319910
+after	200ms	ReadLogPage	690486	74056	23		22447.95 MB/s	338
+after	200ms	HookConditionMatches	741.4	48	3			316009
+after	200ms	ReadLogPage	697539	74056	23		22220.97 MB/s	342
+after	200ms	UsageSessionUpdate/rebuild	773470	163257	699			318
+after	200ms	UsageSessionUpdate/incremental	31218	18008	63			8091
+after	200ms	UsageSessionUpdate/rebuild	770748	163225	699			313
+after	200ms	UsageSessionUpdate/incremental	31254	18008	63			7573
+after	200ms	UsageSessionUpdate/rebuild	757148	163241	699			322
+after	200ms	UsageSessionUpdate/incremental	33028	18008	63			7651
+after	200ms	UsageSessionUpdate/rebuild	790710	163241	699			315
+after	200ms	UsageSessionUpdate/incremental	33056	18008	63			8271
+after	200ms	UsageSessionUpdate/rebuild	749310	163224	699			312
+after	200ms	UsageSessionUpdate/incremental	32883	18008	63			7729
+after	200ms	UsageSessionUpdate/rebuild	758573	163225	699			310
+after	200ms	UsageSessionUpdate/incremental	34683	18008	63			8275
+after	200ms	ActivityDetailTenThousandLinesColdCache	361080	492185	6			618
+after	200ms	ActivityDetailTenThousandLinesWarmCache	22.46	0	0			10332134
+after	200ms	TranscriptWheel/messages=20/rich=false	118933	52639	275		18.00 scrolled-rows	1933
+after	200ms	TranscriptWheel/messages=200/rich=false	112389	52441	274		18.00 scrolled-rows	2064
+after	200ms	TranscriptWheel/messages=200/rich=true	147908	116827	145		2.000 scrolled-rows	1802
+after	200ms	TranscriptLongSession/turns=100/cold-open	6591258	7979636	24404		1300 rows	33
+after	200ms	TranscriptLongSession/turns=100/stream-while-reading-history	25396	7978	46			9904
+after	200ms	TranscriptLongSession/turns=1000/cold-open	6763967	11635053	39515		13000 rows	36
+after	200ms	TranscriptLongSession/turns=1000/stream-while-reading-history	29182	8056	46			8198
+after	200ms	TranscriptMessageChanged/turns=100/text	27264	28440	37		1289 rows	9061
+after	200ms	TranscriptMessageChanged/turns=100/tool	69056	30559	41		1289 rows	10000
+after	200ms	TranscriptMessageChanged/turns=1000/text	31007	28483	37		12989 rows	9058
+after	200ms	TranscriptMessageChanged/turns=1000/tool	66823	25468	41		12989 rows	8149
+after	200ms	TranscriptMessageChanged/turns=5000/text	53561	16106	37		64989 rows	4441
+after	200ms	TranscriptMessageChanged/turns=5000/tool	72517	13270	41		64989 rows	3399
+after	200ms	WrapThought/Chinese4096	21178	5544	52			10000
+after	200ms	WrapThought/MixedStyles	39597	33176	1142			6460
+after	200ms	ActivityDetailTenThousandLinesColdCache	283574	492183	6			786
+after	200ms	ActivityDetailTenThousandLinesWarmCache	23.75	0	0			10541433
+after	200ms	TranscriptWheel/messages=20/rich=false	111076	52200	274		18.00 scrolled-rows	2127
+after	200ms	TranscriptWheel/messages=200/rich=false	114777	52591	275		18.00 scrolled-rows	2037
+after	200ms	TranscriptWheel/messages=200/rich=true	128669	116433	145		2.000 scrolled-rows	1833
+after	200ms	TranscriptLongSession/turns=100/cold-open	5945259	7986443	24387		1300 rows	37
+after	200ms	TranscriptLongSession/turns=100/stream-while-reading-history	24110	7980	46			9699
+after	200ms	TranscriptLongSession/turns=1000/cold-open	6253197	11640722	39516		13000 rows	38
+after	200ms	TranscriptLongSession/turns=1000/stream-while-reading-history	30759	8060	46			7718
+after	200ms	TranscriptMessageChanged/turns=100/text	27743	30885	37		1289 rows	10000
+after	200ms	TranscriptMessageChanged/turns=100/tool	70626	30559	41		1289 rows	10000
+after	200ms	TranscriptMessageChanged/turns=1000/text	31101	28152	37		12989 rows	8937
+after	200ms	TranscriptMessageChanged/turns=1000/tool	70159	27431	41		12989 rows	8797
+after	200ms	TranscriptMessageChanged/turns=5000/text	53206	16061	37		64989 rows	4425
+after	200ms	TranscriptMessageChanged/turns=5000/tool	66771	13447	41		64989 rows	3470
+after	200ms	WrapThought/Chinese4096	21366	5544	52			11182
+after	200ms	WrapThought/MixedStyles	39365	33176	1142			5888
+after	200ms	ActivityDetailTenThousandLinesColdCache	303836	492183	6			806
+after	200ms	ActivityDetailTenThousandLinesWarmCache	22.91	0	0			10817924
+after	200ms	TranscriptWheel/messages=20/rich=false	117447	53393	275		18.00 scrolled-rows	1740
+after	200ms	TranscriptWheel/messages=200/rich=false	112253	52429	275		18.00 scrolled-rows	2089
+after	200ms	TranscriptWheel/messages=200/rich=true	130229	116149	145		2.000 scrolled-rows	1891
+after	200ms	TranscriptLongSession/turns=100/cold-open	6333973	7992507	24413		1300 rows	33
+after	200ms	TranscriptLongSession/turns=100/stream-while-reading-history	24075	7977	46			9962
+after	200ms	TranscriptLongSession/turns=1000/cold-open	6609192	11644817	39517		13000 rows	36
+after	200ms	TranscriptLongSession/turns=1000/stream-while-reading-history	31175	8065	46			7515
+after	200ms	TranscriptMessageChanged/turns=100/text	26641	30885	37		1289 rows	10000
+after	200ms	TranscriptMessageChanged/turns=100/tool	70673	30559	41		1289 rows	10000
+after	200ms	TranscriptMessageChanged/turns=1000/text	33079	28529	37		12989 rows	9075
+after	200ms	TranscriptMessageChanged/turns=1000/tool	55152	20436	41		12989 rows	6385
+after	200ms	TranscriptMessageChanged/turns=5000/text	53910	15851	37		64989 rows	4351
+after	200ms	TranscriptMessageChanged/turns=5000/tool	78242	15275	41		64989 rows	4248
+after	200ms	WrapThought/Chinese4096	26696	5544	52			10000
+after	200ms	WrapThought/MixedStyles	48224	33176	1142			6150
+after	200ms	ActivityDetailTenThousandLinesColdCache	351099	492183	6			814
+after	200ms	ActivityDetailTenThousandLinesWarmCache	23.20	0	0			11217993
+after	200ms	TranscriptWheel/messages=20/rich=false	127635	53895	274		18.00 scrolled-rows	1626
+after	200ms	TranscriptWheel/messages=200/rich=false	118250	52530	275		18.00 scrolled-rows	2056
+after	200ms	TranscriptWheel/messages=200/rich=true	129272	115998	145		2.000 scrolled-rows	1838
+after	200ms	TranscriptLongSession/turns=100/cold-open	5512589	7985294	24383		1300 rows	38
+after	200ms	TranscriptLongSession/turns=100/stream-while-reading-history	24670	7979	46			9783
+after	200ms	TranscriptLongSession/turns=1000/cold-open	6818824	11650087	39625		13000 rows	33
+after	200ms	TranscriptLongSession/turns=1000/stream-while-reading-history	31635	8062	46			7630
+after	200ms	TranscriptMessageChanged/turns=100/text	27403	30885	37		1289 rows	10000
+after	200ms	TranscriptMessageChanged/turns=100/tool	59705	24405	41		1289 rows	7740
+after	200ms	TranscriptMessageChanged/turns=1000/text	30969	24799	38		12989 rows	7744
+after	200ms	TranscriptMessageChanged/turns=1000/tool	65049	26033	41		12989 rows	8335
+after	200ms	TranscriptMessageChanged/turns=5000/text	55203	15689	38		64989 rows	4280
+after	200ms	TranscriptMessageChanged/turns=5000/tool	66801	12579	41		64989 rows	3112
+after	200ms	WrapThought/Chinese4096	20530	5544	52			10000
+after	200ms	WrapThought/MixedStyles	40233	33176	1142			6690
+after	200ms	ActivityDetailTenThousandLinesColdCache	296916	492184	6			782
+after	200ms	ActivityDetailTenThousandLinesWarmCache	22.57	0	0			10807597
+after	200ms	TranscriptWheel/messages=20/rich=false	113075	52044	274		18.00 scrolled-rows	2176
+after	200ms	TranscriptWheel/messages=200/rich=false	106436	52002	275		18.00 scrolled-rows	2232
+after	200ms	TranscriptWheel/messages=200/rich=true	126114	116144	145		2.000 scrolled-rows	1758
+after	200ms	TranscriptLongSession/turns=100/cold-open	5635976	7991011	24392		1300 rows	37
+after	200ms	TranscriptLongSession/turns=100/stream-while-reading-history	25421	7993	46			8684
+after	200ms	TranscriptLongSession/turns=1000/cold-open	6355914	11641390	39521		13000 rows	36
+after	200ms	TranscriptLongSession/turns=1000/stream-while-reading-history	32912	8049	46			8178
+after	200ms	TranscriptMessageChanged/turns=100/text	26237	30885	37		1289 rows	10000
+after	200ms	TranscriptMessageChanged/turns=100/tool	70641	30559	41		1289 rows	10000
+after	200ms	TranscriptMessageChanged/turns=1000/text	31148	28681	37		12989 rows	9132
+after	200ms	TranscriptMessageChanged/turns=1000/tool	70569	28614	41		12989 rows	9230
+after	200ms	TranscriptMessageChanged/turns=5000/text	57111	15481	38		64989 rows	4192
+after	200ms	TranscriptMessageChanged/turns=5000/tool	71025	15177	41		64989 rows	4207
+after	200ms	WrapThought/Chinese4096	21202	5544	52			10000
+after	200ms	WrapThought/MixedStyles	40616	33176	1142			6614
+after	200ms	ActivityDetailTenThousandLinesColdCache	306016	492177	6			748
+after	200ms	ActivityDetailTenThousandLinesWarmCache	21.30	0	0			11880776
+after	200ms	TranscriptWheel/messages=20/rich=false	132504	54267	275		18.00 scrolled-rows	1567
+after	200ms	TranscriptWheel/messages=200/rich=false	112313	52919	275		18.00 scrolled-rows	1868
+after	200ms	TranscriptWheel/messages=200/rich=true	123313	116084	145		2.000 scrolled-rows	1900
+after	200ms	TranscriptLongSession/turns=100/cold-open	5053414	7980325	24360		1300 rows	43
+after	200ms	TranscriptLongSession/turns=100/stream-while-reading-history	23704	7975	46			10167
+after	200ms	TranscriptLongSession/turns=1000/cold-open	6286481	11633189	39510		13000 rows	37
+after	200ms	TranscriptLongSession/turns=1000/stream-while-reading-history	29648	8052	46			8043
+after	200ms	TranscriptMessageChanged/turns=100/text	31574	29352	37		1289 rows	9411
+after	200ms	TranscriptMessageChanged/turns=100/tool	77557	29469	41		1289 rows	9590
+after	200ms	TranscriptMessageChanged/turns=1000/text	32214	25879	37		12989 rows	8187
+after	200ms	TranscriptMessageChanged/turns=1000/tool	69325	28348	41		12989 rows	9129
+after	200ms	TranscriptMessageChanged/turns=5000/text	54855	14476	37		64989 rows	3772
+after	200ms	TranscriptMessageChanged/turns=5000/tool	69282	13262	41		64989 rows	3396
+after	200ms	WrapThought/Chinese4096	20741	5544	52			10000
+after	200ms	WrapThought/MixedStyles	39792	33176	1142			6153
+after	200x	TranscriptMessageChanged/turns=100/text	22735	4532	37		1289 rows	200
+after	200x	TranscriptMessageChanged/turns=100/tool	22567	4334	41		1289 rows	200
+after	200x	TranscriptMessageChanged/turns=1000/text	29765	6828	37		12989 rows	200
+after	200x	TranscriptMessageChanged/turns=1000/tool	28412	6628	41		12989 rows	200
+after	200x	TranscriptMessageChanged/turns=5000/text	66258	17086	37		64989 rows	200
+after	200x	TranscriptMessageChanged/turns=5000/tool	53356	16868	41		64989 rows	200
+after	200x	TranscriptMessageChanged/turns=100/text	22813	4558	38		1289 rows	200
+after	200x	TranscriptMessageChanged/turns=100/tool	23263	4335	41		1289 rows	200
+after	200x	TranscriptMessageChanged/turns=1000/text	31578	6828	37		12989 rows	200
+after	200x	TranscriptMessageChanged/turns=1000/tool	27414	6628	41		12989 rows	200
+after	200x	TranscriptMessageChanged/turns=5000/text	56121	17086	37		64989 rows	200
+after	200x	TranscriptMessageChanged/turns=5000/tool	54787	16868	41		64989 rows	200
+after	200x	TranscriptMessageChanged/turns=100/text	23806	4532	37		1289 rows	200
+after	200x	TranscriptMessageChanged/turns=100/tool	24288	4334	41		1289 rows	200
+after	200x	TranscriptMessageChanged/turns=1000/text	26884	6829	37		12989 rows	200
+after	200x	TranscriptMessageChanged/turns=1000/tool	29274	6628	41		12989 rows	200
+after	200x	TranscriptMessageChanged/turns=5000/text	55054	17086	37		64989 rows	200
+after	200x	TranscriptMessageChanged/turns=5000/tool	57740	16868	41		64989 rows	200
+after	200x	TranscriptMessageChanged/turns=100/text	25430	4533	37		1289 rows	200
+after	200x	TranscriptMessageChanged/turns=100/tool	26794	4334	41		1289 rows	200
+after	200x	TranscriptMessageChanged/turns=1000/text	33808	6829	37		12989 rows	200
+after	200x	TranscriptMessageChanged/turns=1000/tool	28303	6628	41		12989 rows	200
+after	200x	TranscriptMessageChanged/turns=5000/text	67039	17086	37		64989 rows	200
+after	200x	TranscriptMessageChanged/turns=5000/tool	67076	16868	41		64989 rows	200
+after	200x	TranscriptMessageChanged/turns=100/text	28958	4532	37		1289 rows	200
+after	200x	TranscriptMessageChanged/turns=100/tool	21985	4335	41		1289 rows	200
+after	200x	TranscriptMessageChanged/turns=1000/text	30212	6828	37		12989 rows	200
+after	200x	TranscriptMessageChanged/turns=1000/tool	28019	6628	41		12989 rows	200
+after	200x	TranscriptMessageChanged/turns=5000/text	58336	17086	37		64989 rows	200
+after	200x	TranscriptMessageChanged/turns=5000/tool	59914	16868	41		64989 rows	200
+after	200x	TranscriptMessageChanged/turns=100/text	25438	4533	37		1289 rows	200
+after	200x	TranscriptMessageChanged/turns=100/tool	36274	4334	41		1289 rows	200
+after	200x	TranscriptMessageChanged/turns=1000/text	28154	6828	37		12989 rows	200
+after	200x	TranscriptMessageChanged/turns=1000/tool	29894	6628	41		12989 rows	200
+after	200x	TranscriptMessageChanged/turns=5000/text	54708	17086	37		64989 rows	200
+after	200x	TranscriptMessageChanged/turns=5000/tool	61116	16868	41		64989 rows	200
+after	200x	TranscriptLongSession/turns=100/stream-while-reading-history	37621	12115	46			200
+after	200x	TranscriptLongSession/turns=1000/stream-while-reading-history	34428	14415	46			200
+after	200x	TranscriptLongSession/turns=100/stream-while-reading-history	23716	12142	46			200
+after	200x	TranscriptLongSession/turns=1000/stream-while-reading-history	32758	14384	46			200
+after	200x	TranscriptLongSession/turns=100/stream-while-reading-history	28397	12116	46			200
+after	200x	TranscriptLongSession/turns=1000/stream-while-reading-history	41492	14415	46			200
+after	200x	TranscriptLongSession/turns=100/stream-while-reading-history	22806	12141	46			200
+after	200x	TranscriptLongSession/turns=1000/stream-while-reading-history	36658	14385	46			200
+after	200x	TranscriptLongSession/turns=100/stream-while-reading-history	29760	12115	46			200
+after	200x	TranscriptLongSession/turns=1000/stream-while-reading-history	31920	14410	46			200
+after	200x	TranscriptLongSession/turns=100/stream-while-reading-history	29197	12115	46			200
+after	200x	TranscriptLongSession/turns=1000/stream-while-reading-history	39309	14385	46			200
+after	200ms	MobileFrameProjection/tools=false	254497	307338	846		350.78 MB/s	931
+after	200ms	MobileFrameProjection/tools=true	1091753	1027224	3174		185.01 MB/s	295
+after	200ms	MobileFrameProjection/tools=false	268845	312343	847		332.06 MB/s	916
+after	200ms	MobileFrameProjection/tools=true	867305	976422	3172		232.89 MB/s	332
+after	200ms	MobileFrameProjection/tools=false	267929	308206	846		333.20 MB/s	914
+after	200ms	MobileFrameProjection/tools=true	768267	977288	3172		262.91 MB/s	352
+after	200ms	MobileFrameProjection/tools=false	292404	313545	847		305.31 MB/s	714
+after	200ms	MobileFrameProjection/tools=true	793370	963666	3172		254.59 MB/s	327
+after	200ms	MobileFrameProjection/tools=false	282653	307647	846		315.84 MB/s	729
+after	200ms	MobileFrameProjection/tools=true	851414	950307	3171		237.23 MB/s	338
+after	200ms	MobileFrameProjection/tools=false	286263	307794	846		311.86 MB/s	945
+after	200ms	MobileFrameProjection/tools=true	788879	990219	3173		256.04 MB/s	295
+after	200ms	MessagesToolHistory/plain	888001	826137	2169			297
+after	200ms	MessagesToolHistory/thinking	1117408	865091	2702			206
+after	200ms	StreamAccumulation/text	154813	196016	10		661.44 MB/s	3072
+after	200ms	StreamAccumulation/chat_arguments	844240	415170	1615		121.29 MB/s	265
+after	200ms	StreamAccumulation/messages_blocks	565242	351674	814		181.16 MB/s	448
+after	200ms	MessagesToolHistory/plain	865998	828525	2170			304
+after	200ms	MessagesToolHistory/thinking	1111825	863784	2700			207
+after	200ms	StreamAccumulation/text	159051	196016	10		643.82 MB/s	4921
+after	200ms	StreamAccumulation/chat_arguments	705506	415021	1615		145.14 MB/s	360
+after	200ms	StreamAccumulation/messages_blocks	543354	351687	814		188.46 MB/s	471
+after	200ms	MessagesToolHistory/plain	876865	823946	2167			265
+after	200ms	MessagesToolHistory/thinking	1131836	862774	2699			213
+after	200ms	StreamAccumulation/text	144486	196016	10		708.72 MB/s	1915
+after	200ms	StreamAccumulation/chat_arguments	712599	415169	1615		143.70 MB/s	352
+after	200ms	StreamAccumulation/messages_blocks	556783	351649	814		183.91 MB/s	504
+after	200ms	MessagesToolHistory/plain	925454	826454	2169			271
+after	200ms	MessagesToolHistory/thinking	1203643	862138	2698			193
+after	200ms	StreamAccumulation/text	181736	196016	10		563.45 MB/s	1522
+after	200ms	StreamAccumulation/chat_arguments	680091	415137	1615		150.57 MB/s	385
+after	200ms	StreamAccumulation/messages_blocks	484323	351485	814		211.43 MB/s	434
+after	200ms	MessagesToolHistory/plain	884610	826833	2169			246
+after	200ms	MessagesToolHistory/thinking	1030742	865325	2701			232
+after	200ms	StreamAccumulation/text	156859	196017	10		652.82 MB/s	10000
+after	200ms	StreamAccumulation/chat_arguments	777996	415168	1615		131.62 MB/s	298
+after	200ms	StreamAccumulation/messages_blocks	502103	351698	814		203.94 MB/s	531
+after	200ms	MessagesToolHistory/plain	841946	828899	2171			313
+after	200ms	MessagesToolHistory/thinking	1104162	864089	2701			226
+after	200ms	StreamAccumulation/text	160577	196016	10		637.70 MB/s	1573
+after	200ms	StreamAccumulation/chat_arguments	856051	415259	1615		119.62 MB/s	300
+after	200ms	StreamAccumulation/messages_blocks	497245	351533	814		205.93 MB/s	460
+after	200ms	SessionRecordProgressEncoding	965995	70742	74			244
+after	200ms	SessionRecordLoadedHeap	24319822	33582604	63	8396472		9
+after	200ms	LoadSharedRoot/sessions=1	515499	10923	77			572
+after	200ms	LoadSharedRoot/sessions=100	772774	260465	692			321
+after	200ms	LoadSharedRoot/sessions=10000	32920186	35787354	60620			7
+after	200ms	SessionRecordProgressEncoding	1046090	78114	85			198
+after	200ms	SessionRecordLoadedHeap	24275089	33581423	56	8401360		9
+after	200ms	LoadSharedRoot/sessions=1	405808	10922	77			639
+after	200ms	LoadSharedRoot/sessions=100	812518	258943	695			277
+after	200ms	LoadSharedRoot/sessions=10000	30502071	35787062	60679			7
+after	200ms	SessionRecordProgressEncoding	991106	71606	75			237
+after	200ms	SessionRecordLoadedHeap	21328970	33580595	54	8401568		10
+after	200ms	LoadSharedRoot/sessions=1	401900	10913	77			583
+after	200ms	LoadSharedRoot/sessions=100	841074	258828	691			288
+after	200ms	LoadSharedRoot/sessions=10000	30449086	35782982	60599			7
+after	200ms	SessionRecordProgressEncoding	954901	70333	73			247
+after	200ms	SessionRecordLoadedHeap	22254190	33581740	59	8396488		10
+after	200ms	LoadSharedRoot/sessions=1	396498	10922	77			583
+after	200ms	LoadSharedRoot/sessions=100	802234	261576	706			310
+after	200ms	LoadSharedRoot/sessions=10000	29642462	35775445	60599			8
+after	200ms	SessionRecordProgressEncoding	962513	70443	74			246
+after	200ms	SessionRecordLoadedHeap	23623833	33582527	59	8406960		9
+after	200ms	LoadSharedRoot/sessions=1	420557	10944	77			585
+after	200ms	LoadSharedRoot/sessions=100	842121	260414	691			262
+after	200ms	LoadSharedRoot/sessions=10000	30218743	35770132	60663			7
+after	200ms	SessionRecordProgressEncoding	962919	70795	74			243
+after	200ms	SessionRecordLoadedHeap	21472420	33580088	53	8396456		10
+after	200ms	LoadSharedRoot/sessions=1	397407	10912	77			621
+after	200ms	LoadSharedRoot/sessions=100	766963	260412	691			328
+after	200ms	LoadSharedRoot/sessions=10000	29761029	35782004	60567			7
+after	200ms	MobileWatchFrame	323149	148561	28			654
+after	200ms	MobileWatchFrame	298920	142939	27			736
+after	200ms	MobileWatchFrame	323933	148779	27			723
+after	200ms	MobileWatchFrame	362924	145519	27			700
+after	200ms	MobileWatchFrame	383611	150653	28			596
+after	200ms	MobileWatchFrame	295882	145854	27			780
+after	200ms	ApplyFilePatch	27163	212295	32			8716
+after	200ms	ApplyFilePatch	29544	212242	32			7423
+after	200ms	ApplyFilePatch	30659	212282	32			7442
+after	200ms	ApplyFilePatch	27372	212285	32			8623
+after	200ms	ApplyFilePatch	29916	212247	32			8184
+after	200ms	ApplyFilePatch	27763	212273	32			7426
+after	200ms	JournalProject/K256-S1	107639	872	7			2307
+after	200ms	JournalProject/K256-S64	528749	1559718	152			459
+after	200ms	JournalProject/K256-S256	1488761	1584941	534			184
+after	200ms	JournalProject/K256-S1	107541	872	7			2305
+after	200ms	JournalProject/K256-S64	505409	1559591	151			483
+after	200ms	JournalProject/K256-S256	1612082	1584996	534			217
+after	200ms	JournalProject/K256-S1	107202	872	7			2301
+after	200ms	JournalProject/K256-S64	766372	1559950	152			289
+after	200ms	JournalProject/K256-S256	1189757	1584075	533			241
+after	200ms	JournalProject/K256-S1	105460	872	7			2108
+after	200ms	JournalProject/K256-S64	676898	1559819	151			457
+after	200ms	JournalProject/K256-S256	1594144	1584554	533			156
+after	200ms	JournalProject/K256-S1	105152	872	7			2312
+after	200ms	JournalProject/K256-S64	601172	1559796	151			481
+after	200ms	JournalProject/K256-S256	1473562	1584927	534			200
+after	200ms	JournalProject/K256-S1	105365	872	7			2330
+after	200ms	JournalProject/K256-S64	769163	1559831	151			277
+after	200ms	JournalProject/K256-S256	1818904	1584935	533			144
+after	200ms	ApplyMessageBatch/messages=1	162542	1053050	11			1509
+after	200ms	ApplyMessageBatch/messages=32	227824	1068231	108			1017
+after	200ms	ShellOf/ordinary	34390	3274	96			7128
+after	200ms	ShellOf/large-tool	3280	1126	11			64076
+after	200ms	MessagePageOf/ordinary	162934	34146	225			1424
+after	200ms	MessagePageOf/large-next	1565	432	5			158388
+after	200ms	ApplyMessageBatch/messages=1	177805	1052912	10			1311
+after	200ms	ApplyMessageBatch/messages=32	199522	1068406	109			1123
+after	200ms	ShellOf/ordinary	33814	3257	96			6733
+after	200ms	ShellOf/large-tool	3109	1124	11			80865
+after	200ms	MessagePageOf/ordinary	167196	34148	225			1383
+after	200ms	MessagePageOf/large-next	1572	432	5			147744
+after	200ms	ApplyMessageBatch/messages=1	164430	1053003	11			1390
+after	200ms	ApplyMessageBatch/messages=32	204021	1068424	109			1149
+after	200ms	ShellOf/ordinary	35260	3266	96			6843
+after	200ms	ShellOf/large-tool	3161	1125	11			79268
+after	200ms	MessagePageOf/ordinary	170232	34149	225			1245
+after	200ms	MessagePageOf/large-next	1473	432	5			163375
+after	200ms	ApplyMessageBatch/messages=1	161957	1052958	10			1417
+after	200ms	ApplyMessageBatch/messages=32	207855	1068466	109			1130
+after	200ms	ShellOf/ordinary	34666	3287	96			6379
+after	200ms	ShellOf/large-tool	2962	1125	11			79195
+after	200ms	MessagePageOf/ordinary	167617	34143	225			1456
+after	200ms	MessagePageOf/large-next	1538	432	5			134461
+after	200ms	ApplyMessageBatch/messages=1	233956	1052916	10			1125
+after	200ms	ApplyMessageBatch/messages=32	300906	1068246	108			711
+after	200ms	ShellOf/ordinary	38312	3276	96			6720
+after	200ms	ShellOf/large-tool	3119	1125	11			67546
+after	200ms	MessagePageOf/ordinary	167038	34148	225			1480
+after	200ms	MessagePageOf/large-next	1516	432	5			167095
+after	200ms	ApplyMessageBatch/messages=1	201246	1052990	11			1476
+after	200ms	ApplyMessageBatch/messages=32	241768	1068278	108			994
+after	200ms	ShellOf/ordinary	34160	3265	96			6890
+after	200ms	ShellOf/large-tool	3197	1125	11			75217
+after	200ms	MessagePageOf/ordinary	175749	34155	225			1200
+after	200ms	MessagePageOf/large-next	1643	432	5			138062
+after	200ms	FileTreeChildren/Rebuild	509330	586832	2528			399
+after	200ms	FileTreeChildren/Cached	3379	0	0			70396
+after	200ms	FileTreeChildren/Rebuild	433079	586828	2528			554
+after	200ms	FileTreeChildren/Cached	3431	0	0			67822
+after	200ms	FileTreeChildren/Rebuild	436346	586829	2528			516
+after	200ms	FileTreeChildren/Cached	3414	0	0			71294
+after	200ms	FileTreeChildren/Rebuild	448790	586840	2528			498
+after	200ms	FileTreeChildren/Cached	3320	0	0			71832
+after	200ms	FileTreeChildren/Rebuild	517268	586829	2528			517
+after	200ms	FileTreeChildren/Cached	3332	0	0			70912
+after	200ms	FileTreeChildren/Rebuild	520742	586844	2528			396
+after	200ms	FileTreeChildren/Cached	3286	0	0			73579
+after	200ms	BatchChangeEvent/existing100/batch1/hits1	2061	672	7			113085
+after	200ms	BatchChangeEvent/existing100/batch4/hits2	2896	2528	14			86625
+after	200ms	BatchChangeEvent/existing512/batch512/hits512	208755	458920	3083			1099
+after	200ms	BatchChangeEvent/existing5000/batch128/hits64	122123	101664	395			1936
+after	200ms	BatchChangeEvent/existing20000/batch1/hits1	451681	674	7			508
+after	200ms	BatchChangeEvent/existing20000/batch512/hits256	614000	393261	1547			380
+after	200ms	ReplyStats/10	65.25	96	1			3495138
+after	200ms	ReplyStats/modify/10	135.2	96	1			1642216
+after	200ms	ReplyStats/10000	850.7	96	1			287880
+after	200ms	ReplyStats/modify/10000	4310	96	1			55336
+after	200ms	ReplyStats/100000	7979	96	1			30476
+after	200ms	ReplyStats/modify/100000	45443	96	1			5346
+after	200ms	BatchChangeEvent/existing100/batch1/hits1	1977	672	7			123638
+after	200ms	BatchChangeEvent/existing100/batch4/hits2	2810	2528	14			83655
+after	200ms	BatchChangeEvent/existing512/batch512/hits512	207596	458922	3083			1164
+after	200ms	BatchChangeEvent/existing5000/batch128/hits64	134979	101665	395			1905
+after	200ms	BatchChangeEvent/existing20000/batch1/hits1	451771	674	7			508
+after	200ms	BatchChangeEvent/existing20000/batch512/hits256	648229	393263	1547			346
+after	200ms	ReplyStats/10	65.95	96	1			3505675
+after	200ms	ReplyStats/modify/10	136.9	96	1			1662510
+after	200ms	ReplyStats/10000	831.9	96	1			303420
+after	200ms	ReplyStats/modify/10000	4485	96	1			53157
+after	200ms	ReplyStats/100000	7728	96	1			31696
+after	200ms	ReplyStats/modify/100000	44094	96	1			5846
+after	200ms	BatchChangeEvent/existing100/batch1/hits1	2084	672	7			102219
+after	200ms	BatchChangeEvent/existing100/batch4/hits2	2834	2528	14			85681
+after	200ms	BatchChangeEvent/existing512/batch512/hits512	214984	458927	3083			1167
+after	200ms	BatchChangeEvent/existing5000/batch128/hits64	127455	101665	395			1922
+after	200ms	BatchChangeEvent/existing20000/batch1/hits1	442013	675	7			494
+after	200ms	BatchChangeEvent/existing20000/batch512/hits256	618569	393261	1547			384
+after	200ms	ReplyStats/10	68.03	96	1			3693358
+after	200ms	ReplyStats/modify/10	121.3	96	1			2066278
+after	200ms	ReplyStats/10000	854.8	96	1			298273
+after	200ms	ReplyStats/modify/10000	4381	96	1			55806
+after	200ms	ReplyStats/100000	8479	96	1			28216
+after	200ms	ReplyStats/modify/100000	45088	96	1			5568
+after	200ms	BatchChangeEvent/existing100/batch1/hits1	1992	672	7			119162
+after	200ms	BatchChangeEvent/existing100/batch4/hits2	2997	2528	14			86214
+after	200ms	BatchChangeEvent/existing512/batch512/hits512	205596	458922	3083			1191
+after	200ms	BatchChangeEvent/existing5000/batch128/hits64	123543	101665	395			1802
+after	200ms	BatchChangeEvent/existing20000/batch1/hits1	423191	674	7			552
+after	200ms	BatchChangeEvent/existing20000/batch512/hits256	641112	393260	1547			356
+after	200ms	ReplyStats/10	62.32	96	1			3903847
+after	200ms	ReplyStats/modify/10	118.2	96	1			1930458
+after	200ms	ReplyStats/10000	885.6	96	1			296511
+after	200ms	ReplyStats/modify/10000	4398	96	1			51684
+after	200ms	ReplyStats/100000	7998	96	1			29944
+after	200ms	ReplyStats/modify/100000	44347	96	1			5745
+after	200ms	BatchChangeEvent/existing100/batch1/hits1	1979	672	7			121672
+after	200ms	BatchChangeEvent/existing100/batch4/hits2	2847	2528	14			88744
+after	200ms	BatchChangeEvent/existing512/batch512/hits512	213355	458919	3083			1218
+after	200ms	BatchChangeEvent/existing5000/batch128/hits64	159827	101665	395			1857
+after	200ms	BatchChangeEvent/existing20000/batch1/hits1	419285	674	7			547
+after	200ms	BatchChangeEvent/existing20000/batch512/hits256	649846	393264	1547			346
+after	200ms	ReplyStats/10	68.39	96	1			3678836
+after	200ms	ReplyStats/modify/10	114.9	96	1			2118076
+after	200ms	ReplyStats/10000	825.8	96	1			296113
+after	200ms	ReplyStats/modify/10000	4497	96	1			57072
+after	200ms	ReplyStats/100000	7738	96	1			30748
+after	200ms	ReplyStats/modify/100000	43543	96	1			5982
+after	200ms	BatchChangeEvent/existing100/batch1/hits1	1901	672	7			124887
+after	200ms	BatchChangeEvent/existing100/batch4/hits2	2905	2528	14			85692
+after	200ms	BatchChangeEvent/existing512/batch512/hits512	207305	458916	3083			1063
+after	200ms	BatchChangeEvent/existing5000/batch128/hits64	130046	101665	395			2012
+after	200ms	BatchChangeEvent/existing20000/batch1/hits1	434750	674	7			536
+after	200ms	BatchChangeEvent/existing20000/batch512/hits256	631021	393259	1547			376
+after	200ms	ReplyStats/10	69.66	96	1			3319546
+after	200ms	ReplyStats/modify/10	117.4	96	1			2088592
+after	200ms	ReplyStats/10000	869.9	96	1			299217
+after	200ms	ReplyStats/modify/10000	4707	96	1			50804
+after	200ms	ReplyStats/100000	7766	96	1			31375
+after	200ms	ReplyStats/modify/100000	42188	96	1			5026

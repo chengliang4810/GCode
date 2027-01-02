@@ -83,7 +83,11 @@ func (a *App) automationAction(command contracts.EditAutomation) {
 		return func() {
 			s.Busy = false
 			if err != nil {
-				s.Error = a.serviceError(err)
+				if s.Open {
+					s.Error = a.serviceError(err)
+				} else {
+					a.notification(toastError, a.serviceError(err))
+				}
 				s.refreshAction()
 				return
 			}
@@ -120,13 +124,13 @@ func (a *App) refreshAutomations() {
 }
 
 // automationPage is a master/detail workspace; editing stays in the shared modal.
-func (a *App) automationPage() {
+func (a *App) automationPage(width func() float32) {
 	s := &a.automationUI
 	visible := s.visibility()
 	ui.Watch(visible.Get, func(open, _ bool) { s.Open = open })
 	ui.Dynamic(func() {
 		s.pageRevision.Get()
-		a.automationWorkspace()
+		a.automationWorkspace(width)
 	})
 	newTitle, editTitle := tr("New automation"), tr("Edit automation")
 	a.drawSettingsDialogContent("automation-editor-dialog", func() string {
@@ -149,10 +153,9 @@ func (s *automationPageState) errorText() string {
 	return s.Error
 }
 
-func (a *App) automationWorkspace() {
-	c := ui.Current()
+func (a *App) automationWorkspace(width func() float32) {
 	s := &a.automationUI
-	jobs := []contracts.Automation{}
+	jobs := make([]contracts.Automation, 0, len(a.state.Automations))
 	for _, job := range a.state.Automations {
 		if s.Filter == "active" && !job.Enabled || s.Filter == "paused" && job.Enabled {
 			continue
@@ -164,37 +167,33 @@ func (a *App) automationWorkspace() {
 	for i := range jobs {
 		if jobs[i].ID == s.SelectedID {
 			selected = &jobs[i]
+			break
 		}
 	}
 	if selected == nil && len(jobs) > 0 {
 		selected = &jobs[0]
 	}
-	ui.Column().Key("automation-workspace").Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(0)).Children(func() {
+	workspace := ui.Column().Key("automation-workspace").Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0))
+	workspace.Children(func() {
 		ui.Row().Key("automation-header").Style(style.Width(style.Fill), style.Padding(16, 20), style.Gap(10), style.Align(style.Center)).Children(func() {
-			icon("widget", 18)
+			icon("action-play", 18)
 			ui.Text(tr("Automations")).Style(style.FontWeight(style.Bold))
-			ui.Textf("%d", len(a.state.Automations)).Style(style.TextColor(style.Palette.TextMuted))
+			if n := len(a.state.Automations); n > 0 {
+				ui.Textf("%d", n).Style(style.TextColor(style.Palette.TextMuted), style.FontFeatures("tnum"))
+			}
 			ui.Spacer().Style(style.Grow(1))
 			ui.Show(func() bool { return len(a.state.Automations) > 0 }, func() {
 				buttonWithIcon(tr("New automation"), "plus", designsystem.ButtonPrimary).Key("automation-new").Disabled(s.busy).OnClick(func() { a.editAutomation(nil) })
 			})
 		})
 		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(style.Palette.Border))
-		ui.Show(func() bool { return s.errorText() != "" && !s.visibility().Get() }, func() {
-			ui.Text(s.errorText).Style(style.Margin(12, 20), style.TextColor(a.palette.Readable(a.palette.Danger)))
-		})
 		if len(a.state.Automations) == 0 {
-			ui.Box().Key("automation-empty").Style(style.Width(style.Fill), style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-				ui.Column().Style(style.Align(style.Center), style.Gap(12), style.Padding(24)).Children(func() {
-					icon("widget", 28)
-					ui.Text(tr("No automations")).Style(style.TextColor(style.Palette.TextMuted))
-					buttonWithIcon(tr("New automation"), "plus", designsystem.ButtonPrimary).Key("automation-new").Disabled(s.busy).OnClick(func() { a.editAutomation(nil) })
-				})
+			controlEmptyWorkspace("automation-empty", "action-play", tr("No automations"), func() {
+				buttonWithIcon(tr("New automation"), "plus", designsystem.ButtonPrimary).Key("automation-new").Disabled(s.busy).OnClick(func() { a.editAutomation(nil) })
 			})
 			return
 		}
-		viewport := c.Size()
-		narrow := func() bool { return viewport.Get().Width < 800 }
+		narrow := func() bool { return width() < 800 }
 		body := ui.Box().Key("automation-body").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Align(style.Stretch),
 			style.Dynamic(func() style.Attr {
 				if narrow() {
@@ -206,7 +205,7 @@ func (a *App) automationWorkspace() {
 			list := ui.Column().Key("automation-list").Style(style.Gap(12), style.Padding(16), style.MinHeight(0),
 				style.Dynamic(func() style.Attr {
 					if narrow() {
-						return style.Of(style.Width(style.Fill), style.Height(190))
+						return style.Of(style.Width(style.Fill), style.Height(212))
 					}
 					return style.Of(style.Width(280), style.Height(style.Fill), style.Shrink(0))
 				}))
@@ -223,25 +222,19 @@ func (a *App) automationWorkspace() {
 					}
 				})
 				designsystem.ScrollViewport(s.listScroll).Key("automation-task-list").Label(tr("Automations")).Style(style.Grow(1), style.Width(style.Fill), style.Gap(8)).Children(func() {
-					lastGroup := "\x00"
-					for _, value := range jobs {
-						job := value
-						project := tr("No project")
-						for _, p := range a.state.Projects {
-							if p.ID == job.ProjectID {
-								project = p.Name
+					projects := make(map[string]string, len(a.state.Projects))
+					for _, p := range a.state.Projects {
+						projects[p.ID] = p.Name
+					}
+					for i, job := range jobs {
+						if i == 0 || jobs[i-1].ProjectID != job.ProjectID {
+							project, ok := projects[job.ProjectID]
+							if !ok {
+								project = tr("No project")
 							}
-						}
-						if lastGroup != project {
 							ui.Text(project).Style(style.TextColor(style.Palette.TextMuted), style.Margin(0, 0, 4, 0))
-							lastGroup = project
 						}
-						controlTileButton(selected != nil && selected.ID == job.ID).Style(style.Width(style.Fill)).Label(job.Name).OnClick(func() { s.SelectedID = job.ID; s.detailScroll.ScrollTo(0, 0); s.refreshPage() }).Children(func() {
-							ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
-								ui.Text(job.Name).Style(style.FontWeight(style.Bold), style.SingleLine(true))
-								ui.Row().Style(style.Gap(8)).Children(func() { automationSummaryTexts(a.automationSummary(job)...) })
-							})
-						})
+						a.automationListItem(job, selected != nil && selected.ID == job.ID)
 					}
 				})
 			})
@@ -252,7 +245,13 @@ func (a *App) automationWorkspace() {
 				}
 				return style.Of(style.Width(1), style.Height(style.Fill))
 			}))
-			designsystem.ScrollViewport(s.detailScroll).Key("automation-detail").Style(style.Grow(1), style.MinWidth(0), style.Padding(24), style.Gap(20), style.Justify(style.Start)).Children(func() {
+			detail := designsystem.ScrollViewport(s.detailScroll).Key("automation-detail")
+			detail.Style(style.Grow(1), style.MinWidth(0), style.Justify(style.Start), style.Dynamic(func() style.Attr {
+				if narrow() {
+					return style.Of(style.Padding(16), style.Gap(10))
+				}
+				return style.Of(style.Padding(24), style.Gap(20))
+			})).Children(func() {
 				if selected == nil {
 					ui.Box().Key("automation-detail-empty").Style(style.Width(style.Fill), style.Height(220), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 						ui.Text(tr(automationEmptyLabel(s.Filter))).Style(style.TextColor(style.Palette.TextMuted))
@@ -263,7 +262,8 @@ func (a *App) automationWorkspace() {
 				ui.Column().Key("automation-"+job.ID).Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
 					ui.Text(job.Name).Style(style.FontWeight(style.Bold))
 					ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8)).Children(func() {
-						automationSummaryTexts(a.automationSummary(job)...)
+						summary, _ := automationSummary(job)
+						automationSummaryTexts(summary)
 					})
 					ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8)).Children(func() {
 						textButton(tr("Edit")).Key("automation-edit-" + job.ID).Disabled(s.busy).OnClick(func() { a.editAutomation(&job) })
@@ -329,18 +329,41 @@ func automationEmptyLabel(filter string) string {
 	return "No automations"
 }
 
-func (a *App) automationSummary(job contracts.Automation) []string {
+func (a *App) automationListItem(job contracts.Automation, selected bool) {
+	status, next := automationSummary(job)
+	button := controlTileButton(selected).Key("automation-task-" + job.ID).Label(job.Name).Value(status)
+	button.Style(style.Width(style.Fill)).Tooltip(job.Name + "\n" + status).OnClick(func() {
+		a.automationUI.SelectedID = job.ID
+		a.automationUI.detailScroll.ScrollTo(0, 0)
+		a.automationUI.refreshPage()
+	}).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+			if job.Enabled {
+				icon("action-play", 14)
+			} else {
+				icon("action-pause", 14)
+			}
+			ui.Text(job.Name).Style(style.FontWeight(style.Bold), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+			if next != "" {
+				ui.Text(next).Style(style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.NoShrink(true))
+			}
+		})
+	})
+}
+
+func automationSummary(job contracts.Automation) (status, next string) {
 	if !job.Enabled {
-		return []string{tr("Paused")}
+		return tr("Paused"), ""
 	}
-	if !job.NextAt.IsZero() {
-		loc, err := time.LoadLocation(job.Timezone)
-		if err != nil {
-			loc = time.Local
-		}
-		return []string{tr("Next run"), job.NextAt.In(loc).Format("01-02 15:04")}
+	if job.NextAt.IsZero() {
+		return job.Cron + " " + job.Timezone, ""
 	}
-	return []string{job.Cron, job.Timezone}
+	loc, err := time.LoadLocation(job.Timezone)
+	if err != nil {
+		loc = time.Local
+	}
+	next = job.NextAt.In(loc).Format("01-02 15:04")
+	return tr("Next run") + " " + next, next
 }
 
 func automationSummaryTexts(parts ...string) {
@@ -409,8 +432,6 @@ func (a *App) automationSelect(key, label string, value *string, options []setti
 	})
 	return selected
 }
-
-func (a *App) automationsView() { a.automationPage() }
 
 func (a *App) automationFormActions() {
 	s := &a.automationUI

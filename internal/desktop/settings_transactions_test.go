@@ -71,7 +71,7 @@ func TestSettingsTransactionDialogRetainsFocusedDraft(t *testing.T) {
 				read = func() string { return state.draft.Peek() }
 			case "automation":
 				state := &app.automationUI
-				draw, field = app.automationPage, "Automation name"
+				draw, field = func() { app.automationPage(func() float32 { return 900 }) }, "Automation name"
 				open = func() { app.editAutomation(nil); visible = state.visible }
 				pending = func(b bool, message string) {
 					state.Busy, state.Error = b, message

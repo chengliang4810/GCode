@@ -1160,13 +1160,6 @@ func (a *App) activeSessionSignal() *ui.Signal[string] {
 	return a.selectedSession
 }
 
-// touchPointer reports a pointing device that cannot hover, where a hover-only
-// affordance would never appear. The shell captures the preferences when it is
-// made, so a grip's hidden binding never needs a window context to read them.
-func (a *App) touchPointer() bool {
-	return a.touchInput
-}
-
 // shiftMark moves one mark from the region's own coordinates into window
 // coordinates, where the painter draws, by the box's window origin.
 func shiftMark(mark ui.Rect, at ui.Point) ui.Rect {

@@ -34,7 +34,7 @@ func dateLooks() *dateLook {
 			calendarDayStyle: style.Of(style.Width(32), style.Height(28), themedRadius(6), style.Align(style.Center), style.Justify(style.Center),
 				style.Hover(style.Background(style.Palette.SurfaceHover)),
 				style.Checked(style.Background(style.Palette.Accent), style.TextColor(style.Palette.AccentText))),
-			dateInputStyle: style.Of(buttonStyle.get(), style.Justify(style.SpaceBetween), style.AlignSelf(style.Start), style.MinWidth(130), style.Padding(5, 8, 5, 10)),
+			dateInputStyle: style.Of(buttonStyle.get(), style.Justify(style.SpaceBetween), style.AlignSelf(style.Start), style.MinWidth(130), style.Padding(6, 8, 6, 10)),
 		}
 	})
 }
@@ -444,7 +444,9 @@ func DateInput(date *Signal[time.Time]) Element {
 	Effect(func() {
 		v := text.Get()
 		if e.n(id).flags&flagRemoved == 0 {
-			e.x(id).value = v
+			if x := e.x(id); v != "" || x.acc != &emptyAcc {
+				x.accOf().value = v
+			}
 			e.mark(id, dirtyAccess)
 		}
 	})

@@ -72,6 +72,55 @@ func TestViewStreamedBranches(t *testing.T) {
 	t.Fatal("missing navigation entry")
 }
 
+func TestViewDeltaUsesSelectedRevisionAfterEarlierMessageChanged(t *testing.T) {
+	header := Header{ID: "session", RootID: "root"}
+	var file bytes.Buffer
+	save := func(previous Revision, selection string, nodes ...Node) Revision {
+		t.Helper()
+		batch := Begin(header, previous, selection)
+		batch.Set(History, encodeHistory(t, nodes...))
+		batch.Set(Message, encodeRows(t, nodes...))
+		next := batch.Finish()
+		if err := batch.Write(&file); err != nil {
+			t.Fatal(err)
+		}
+		return next
+	}
+	reply := Node{ID: "a", Role: "assistant", Text: strings.Repeat("字", 2048)}
+	question := Node{ID: "b", Role: "user", Text: "next"}
+	first := save(Revision{}, "", reply)
+	second := save(first, "", reply, question)
+	changed := reply
+	changed.Text = "short"
+	other := save(second, "", changed, question)
+	reply.Text += "!"
+	branch := save(first, "a", reply)
+	doc, err := Parse(file.Bytes(), header.ID, header.RootID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := doc.entries[len(doc.entries)-2]; last.Type != Message || last.Prefix == 0 {
+		t.Fatal("branch did not write a message delta")
+	}
+	view, targets, err := doc.View(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.LeafID != "a" || len(view.Nodes) != 2 || view.Nodes[0].Text != strings.Repeat("字", 120)+"…" ||
+		targets["a"].Head != branch.Head || targets["b"].Head != other.Head {
+		t.Fatalf("view = %+v, targets = %+v", view, targets)
+	}
+	for _, check := range []struct {
+		head string
+		want Node
+	}{{branch.Head, reply}, {other.Head, changed}} {
+		rows, _, err := doc.Project(check.head)
+		if err != nil || !bytes.Equal(rows[Message][0], encodeRows(t, check.want)[0]) {
+			t.Fatalf("branch %q changed during preview: %v", check.head, err)
+		}
+	}
+}
+
 func TestViewValidatesEveryDelta(t *testing.T) {
 	msg := Node{ID: "a", Role: "assistant", Text: strings.Repeat("x", 5000)}
 	base := encodeRows(t, msg)[0]

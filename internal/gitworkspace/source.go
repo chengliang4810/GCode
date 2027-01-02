@@ -54,7 +54,7 @@ func inspect(ctx context.Context, directory string, withRefs bool) (*Repository,
 			return repo, nil
 		}
 	}
-	return nil, errors.New("Git HEAD changed during inspection")
+	return nil, errors.New("the Git HEAD reference changed during inspection")
 }
 
 func (repo *Repository) readHead(ctx context.Context, directory string) error {

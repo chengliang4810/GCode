@@ -380,10 +380,11 @@ func (s *State) ShowsTerminal(id string) bool {
 // surfaces: a workspace leaf owns its surfaces per leaf, while the right-column
 // workspace keeps switching both together through SwitchSession.
 func (s *State) SetConversation(id string) {
-	if s.closed.Load() || s.scopeID == id {
+	if s.closed.Load() || s.scopeID == id && s.fileIndexProject == s.ProjectID {
 		return
 	}
 	s.scopeID = id
+	s.syncExplorerProject()
 }
 
 // TabsRevision wakes a reader of the tab list whenever tabs are added, removed

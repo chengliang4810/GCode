@@ -30,6 +30,12 @@ func TestHookConditionMatchesToolArguments(t *testing.T) {
 		{"page URL", "web_fetch(https://example.org/*)", "web_fetch", `{"url":"https://example.org/page"}`, true},
 		{"prefix", "shell(git:*)", "shell", `{"command":"git status"}`, true},
 		{"prefix boundary", "shell(git:*)", "shell", `{"command":"github status"}`, false},
+		{"strict command key", "shell(git:*)", "shell", `{"Command":"git push"}`, false},
+		{"strict path key", "write(*.go)", "write", `{"Path":"main.go"}`, false},
+		{"structured query with URL", "web_fetch(https://example.org/*)", "web_fetch", `{"query":{"value":1},"url":"https://example.org/page"}`, true},
+		{"last command null", "shell(git:*)", "shell", `{"command":"git push","command":null}`, false},
+		{"truncated after match", "shell(git:*)", "shell", `{"command":"git push","other":`, false},
+		{"nested substitution", "shell(git:*)", "shell", `{"command":"echo $(echo $(git status))"}`, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			input := HookInput{Event: contracts.HookPreToolUse, ToolName: test.tool, ToolInput: json.RawMessage(test.args)}

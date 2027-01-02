@@ -1,6 +1,6 @@
 # 浏览器中的原生 UI
 
-原生 UI 应用也能在浏览器中运行：它编译为 WebAssembly，窗口显示在页面的画布上，由与 Linux 上相同的渲染器、相同的着色器以 WebGL 2 绘制。应用本身无需任何改动：
+原生 UI 应用也能在浏览器中运行：它编译为 WebAssembly，窗口显示在页面的画布上，由与 Android 上相同的渲染器、相同的着色器以 WebGL 2 绘制。应用本身无需任何改动：
 
 ```go
 func main() {
@@ -34,7 +34,7 @@ cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" .
 <html>
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
     <style>html, body { margin: 0; height: 100%; }</style>
     <script src="wasm_exec.js"></script>
     <script>
@@ -46,12 +46,13 @@ cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" .
 </html>
 ```
 
-通过 HTTP 托管该目录，并让 WebAssembly 以 `application/wasm` 返回，多数服务器都会这样做。窗口填满 ID 为 `mygo` 的元素，没有该元素时则填满整个页面；后打开的窗口覆盖先打开的。窗口的大小由页面决定：尺寸、位置和标题栏选项都不起作用，最后打开的窗口的标题就是页面的标题。
+通过 HTTP 托管该目录，并让 WebAssembly 以 `application/wasm` 返回，多数服务器都会这样做。窗口填满 ID 为 `mygo` 的元素，没有该元素时则填满整个页面；后打开的窗口覆盖先打开的。窗口的大小由页面决定：尺寸、位置和标题栏选项都不起作用，最后打开的窗口的标题就是页面的标题。`SetFullScreen` 向浏览器请求全屏，浏览器只在用户操作时允许（例如在按钮的 `OnClick` 中），用户按 Escape 即可离开；iPhone 上的 Safari 没有全屏。`OnEnterFullScreen`、`OnLeaveFullScreen` 和 `IsFullScreen` 反映浏览器实际的状态。
 
 ## 可用的功能
 
 - **绘制。** 帧按设备像素比用 WebGL 2 绘制，浏览器的每一帧中只要有内容变化就绘制一次；效果（如 [Liquid Glass](../plugins/glass.md)）的绘制与桌面上相同。浏览器没有 WebGL 2 时，帧先在内存中绘制，再通过 2D 画布显示。WebGL 上下文丢失后，浏览器恢复它时会再次绘制。
 - **文本** 来自浏览器：浏览器负责查找字体、为字体缺少的字形回退并完成字形排布，就像处理它自己的页面一样：`system-ui` 是系统字体，与页面中的一样。换行与文字段的顺序（bidi）处处与 `text` 包一致。文本绘制不使用次像素抗锯齿。
+- **手机键盘**弹出时，窗口只占页面在键盘上方的部分：在 Chrome 中需要像上面的页面那样设置 `interactive-widget=resizes-content`；Safari 不认识这个设置，填满页面的窗口在其中也会这样调整。
 - **输入**：指针及点击次数；滚轮、触摸板和触摸屏（`OnTouch`、`OnPinch`、触摸滚动）；按键；输入法，在插入点处一个看不见的文本区域中组合文本；以及通过浏览器复制、剪切和粘贴的剪贴板文本。在 Mac 上，浏览器中的 `ui.Cmd` 是 Control，因为浏览器按非 macOS 平台报告快捷键。
 - **拖到窗口上的文件**：`Element.OnFileDrop`、`Element.OnFileDragOver` 和 `Element.OnFileDragHover` 与桌面上一样工作。浏览器不提供路径，因此后端在文件放下时读取它们，并存放在自己的路径下，如 `/mygo-drop/3/photo.png`，`os.Open`、`os.ReadFile`、`os.Stat` 和 `os.ReadDir` 会读取这些路径；最近 16 次拖放的文件会保留下来。
 - **上下文菜单**显示为页面上的 HTML 菜单（或用 `c.SetMenuPresentation(ui.PopoverMenus)` 在窗口中绘制）。

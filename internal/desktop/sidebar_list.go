@@ -67,11 +67,11 @@ func (a *App) openSidebarSelection(rows []sidebarRow) {
 	}
 }
 
-func (a *App) sidebarHeader(row sidebarRow, index int) {
+func (a *App) sidebarHeader(row sidebarRow, first bool) {
 	closed := a.expanded[row.Key]
 	timeline := strings.HasPrefix(row.Key, "timeline:")
 	above, below := float32(0), float32(0)
-	if index > 0 {
+	if !first {
 		above = 10
 	}
 	if !closed && !timeline {

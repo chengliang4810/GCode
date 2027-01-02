@@ -197,7 +197,7 @@ func runDesktop(options desktopLaunch) error {
 		log.Printf("selected device unavailable, opening this device: %v", err)
 		_ = backend.Close()
 		connectionManager.Activate("")
-		app, err = desktop.NewWithOptions(localCore, selection.viewOptions(nil, false))
+		app, err = desktop.NewWithOptions(localCore, selection.viewOptions(selection.ctx, false))
 	}
 	if err != nil {
 		return fmt.Errorf("create desktop app: %w", err)

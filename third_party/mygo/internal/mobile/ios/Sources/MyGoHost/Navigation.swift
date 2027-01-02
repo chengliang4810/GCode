@@ -263,6 +263,8 @@ final class Navigation: NSObject, UINavigationControllerDelegate, UITabBarContro
     /// moves counts each window's moves from screen to screen, which a
     /// reveal that comes late must not follow.
     private var moves: [Int: Int] = [:]
+    /// The buttons at the end of a window's bar, as last set.
+    private var barItems: [Int: SetBarItemsCall] = [:]
     private var root: RootViewController { Host.shared.root }
 
     func controller(_ w: HostWindow) -> WindowController {
@@ -276,6 +278,7 @@ final class Navigation: NSObject, UINavigationControllerDelegate, UITabBarContro
         controllers[w.id] = nil
         routes[w.id] = nil
         moves[w.id] = nil
+        barItems[w.id] = nil
     }
 
     private func stack(_ root: UIViewController) -> UINavigationController {
@@ -486,6 +489,38 @@ final class Navigation: NSObject, UINavigationControllerDelegate, UITabBarContro
         CATransaction.flush()
     }
 
+    /// setBarItems puts the buttons at the end of the bar of the screen that
+    /// shows w: a router's page pushed has a bar of its own (RouteController),
+    /// not the window's. Moving w to another screen applies them there too.
+    func setBarItems(_ w: HostWindow, _ c: SetBarItemsCall) {
+        barItems[w.id] = c
+        let vc: ScreenController = routes[w.id]?.last ?? controller(w)
+        vc.navigationItem.rightBarButtonItems = makeBarItems(c)
+    }
+
+    private func applyBarItems(_ w: HostWindow, to vc: ScreenController) {
+        if let c = barItems[w.id] {
+            vc.navigationItem.rightBarButtonItems = makeBarItems(c)
+        }
+    }
+
+    private func makeBarItems(_ c: SetBarItemsCall) -> [UIBarButtonItem] {
+        var items: [UIBarButtonItem] = []
+        for (i, title) in c.titles.enumerated() {
+            let id = c.id
+            let action = UIAction(title: title) { _ in Go.send(Event.barItemClicked(id: id, index: i)) }
+            var image = c.symbols[i].isEmpty ? nil : UIImage(systemName: c.symbols[i])
+            if image == nil, let d = Data(base64Encoded: c.icons[i]), !d.isEmpty {
+                image = UIImage(data: d, scale: 3)?.withRenderingMode(.alwaysTemplate)
+            }
+            let item = UIBarButtonItem(primaryAction: action)
+            item.image = image
+            item.accessibilityLabel = title
+            items.append(item)
+        }
+        return items.reversed()
+    }
+
     /// stackShown shows the window over the snapshot of its screen, once Go
     /// presented its page there: a frame later, as the frame presents.
     func stackShown(_ w: HostWindow) {
@@ -531,6 +566,7 @@ final class Navigation: NSObject, UINavigationControllerDelegate, UITabBarContro
         w.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         page.insertSubview(w, at: 0)
         w.isHidden = back && vc.snapshot == nil
+        applyBarItems(w, to: vc)
     }
 
     // Tabs.
@@ -675,7 +711,7 @@ final class Navigation: NSObject, UINavigationControllerDelegate, UITabBarContro
         let s = Sheet(window: w, nav: nav, detents: list, ids: ids)
         sheets[w.id] = s
         sheetByNav[ObjectIdentifier(nav)] = s
-        presentSheetVC(s, over: parent, animated: animated, tries: 20)
+        presentSheetVC(s, over: parent, animated: animated, tries: 200)
     }
 
     private func presentSheetVC(_ s: Sheet, over parent: HostWindow, animated: Bool, tries: Int) {
@@ -683,7 +719,7 @@ final class Navigation: NSObject, UINavigationControllerDelegate, UITabBarContro
         let p = controller(parent)
         var top: UIViewController = p.viewIfLoaded?.window != nil ? p : Host.shared.presenter
         while let next = top.presentedViewController { top = next }
-        if (top.isBeingDismissed || top.isBeingPresented) && tries > 0 {
+        if (Host.shared.presenting || top.isBeingDismissed || top.isBeingPresented) && tries > 0 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                 self.presentSheetVC(s, over: parent, animated: animated, tries: tries - 1)
             }

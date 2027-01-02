@@ -309,6 +309,62 @@ func TestWheelPointer(t *testing.T) {
 	}
 }
 
+// A mouse's wheel steps a wheel an item a notch, and a touchpad spins it by
+// how far it scrolls; at its ends, and for what is not its scroll, the page
+// around it scrolls.
+func TestWheelScroll(t *testing.T) {
+	v := ui.NewSignal(1)
+	var wheel ui.Element
+	tt := ui.NewTester(func() {
+		ui.ScrollView().Style(style.Height(300)).Children(func() {
+			ui.Box().Style(style.Height(100), style.NoShrink(true))
+			wheel = Wheel(v, []string{"a", "b", "c", "d"}).Style(style.NoShrink(true))
+			ui.Box().Style(style.Height(900), style.NoShrink(true))
+		})
+	}, 200, 300)
+	at := ui.Point{X: 100, Y: 200}
+	step := func(what string, item int, scrolls bool, f func()) {
+		t.Helper()
+		y := wheel.Bounds().Y
+		f()
+		advance(tt, time.Second)
+		if v.Peek() != item {
+			t.Errorf("%s: item %d, want %d", what, v.Peek(), item)
+		}
+		if moved := wheel.Bounds().Y != y; moved != scrolls {
+			t.Errorf("%s: the page scrolled: %v, want %v", what, moved, scrolls)
+		}
+	}
+	notch := func(dy float32) func() { return func() { tt.Wheel(at, 0, dy, false, 0) } }
+	pad := func(evs ...ui.ScrollEvent) func() {
+		return func() {
+			for _, ev := range evs {
+				ev.Precise = true
+				tt.SendScroll(at, ev)
+			}
+		}
+	}
+	// Notches are as far as the platform makes them: an item each.
+	step("a notch down", 2, false, notch(100))
+	step("a notch up", 1, false, notch(-40))
+	step("a scroll more sideways than down", 1, true, pad(ui.ScrollEvent{DX: 40, DY: 20}))
+	step("less than an item", 1, false, pad(ui.ScrollEvent{DY: 20, Phase: ui.ScrollBegan}, ui.ScrollEvent{Phase: ui.ScrollEnded}))
+	step("two halves of an item", 2, false, pad(ui.ScrollEvent{DY: 18, Phase: ui.ScrollBegan}, ui.ScrollEvent{DY: 18, Phase: ui.ScrollMoved}))
+	step("the momentum after it", 3, false, pad(ui.ScrollEvent{Phase: ui.ScrollEnded}, ui.ScrollEvent{DY: 36, Momentum: true}))
+	step("a notch past the last item", 3, true, notch(10))
+	step("a notch back", 2, false, notch(-40))
+	step("the page's momentum", 2, true, pad(ui.ScrollEvent{Phase: ui.ScrollBegan}, ui.ScrollEvent{DY: 10, Momentum: true}))
+	// After hovering off the wheel, momentum from a scroll started on the
+	// page never spins the wheel even without ScrollBegan over it.
+	tt.MoveTo(at)
+	step("spin on wheel before leaving", 1, false, pad(ui.ScrollEvent{DY: -36, Phase: ui.ScrollBegan}, ui.ScrollEvent{Phase: ui.ScrollEnded}))
+	tt.MoveTo(ui.Point{X: 100, Y: 10}) // leave the wheel onto the page
+	step("momentum from the page after leaving", 1, true, pad(ui.ScrollEvent{DY: 36, Momentum: true}))
+	// Reaching an end clears leftover past-end travel so reversing moves at once.
+	step("past the last item by 2.5 rows", 3, false, pad(ui.ScrollEvent{DY: 90, Phase: ui.ScrollBegan}))
+	step("one row back from the last item", 2, false, pad(ui.ScrollEvent{DY: -36, Phase: ui.ScrollMoved}))
+}
+
 // Swiped, a row shows its actions, whose tap runs and closes it; a finger
 // going down the list scrolls the list.
 func TestSwipeRow(t *testing.T) {
@@ -345,6 +401,38 @@ func TestSwipeRow(t *testing.T) {
 		t.Errorf("down the list: open %v", ui.Untrack(s.Open))
 	}
 	tt.FingerUp(ui.Point{X: 151, Y: 100})
+}
+
+// A row that also drags what it stands for swipes under a finger, however
+// slowly it goes: only one that holds it drags it (#4515).
+func TestSwipeRowOfDragSource(t *testing.T) {
+	for _, step := range []float32{4, 12, 30} {
+		var row ui.Element
+		drags := 0
+		tt := ui.NewTester(func() {
+			ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+				SwipeRow(nil, SwipeOptions{Trailing: []SwipeAction{{Label: "Delete"}}}, func() {
+					row = ui.Box().Style(style.Height(60), style.Width(style.Fill)).OnClick(func() {}).Drag("row").
+						OnDragging(func(on bool) {
+							if on {
+								drags++
+							}
+						})
+				})
+				ui.Box().Style(style.Height(1000), style.NoShrink(true))
+			})
+		}, 300, 200)
+		tt.FingerDown(ui.Point{X: 200, Y: 30})
+		for d := step; d <= 60; d += step {
+			tt.FingerMove(ui.Point{X: 200 - d, Y: 30})
+		}
+		tt.FingerUp(ui.Point{X: 140, Y: 30})
+		advance(tt, 2*time.Second)
+		if x := row.Bounds().X; x >= 0 || drags != 0 {
+			t.Errorf("%v DIPs a move: the row rests at %v, dragged %d times", step, x, drags)
+		}
+		tt.Close()
+	}
 }
 
 // A row at rest builds no actions: nothing of the actions' color then sits
@@ -553,6 +641,45 @@ func TestTimePickerHourCycle(t *testing.T) {
 	tt.Frame()
 	if tt.HasText("AM") || !tt.HasText("00") {
 		t.Errorf("24 hours: %q", tt.Texts())
+	}
+}
+
+// DatePicker and TimePicker return their own *Element types embedding
+// ui.Element, with chainable Style, Label and Disabled.
+func TestPickerElements(t *testing.T) {
+	initial := time.Date(2024, time.March, 15, 9, 30, 0, 0, time.UTC)
+	date := ui.NewSignal(initial)
+	clock := ui.NewSignal(initial)
+	locked := ui.NewSignal(true)
+	var dp *DatePickerElement
+	var tp *TimePickerElement
+	tt := ui.NewTester(func() {
+		ui.Column().Children(func() {
+			dp = DatePicker(date).Style(style.Width(style.Fill)).Label("Birthday").Disabled(locked)
+			tp = TimePicker(clock).Style(style.Width(style.Fill)).Label("Alarm").Disabled(locked)
+		})
+	}, 400, 400)
+	if dp == nil || tp == nil {
+		t.Fatalf("nil picker element: dp=%v tp=%v", dp, tp)
+	}
+	if _, ok := tt.AccessNamed("Birthday"); !ok {
+		t.Errorf("DatePicker Label not exposed in accessibility tree")
+	}
+	if _, ok := tt.AccessNamed("Alarm"); !ok {
+		t.Errorf("TimePicker Label not exposed in accessibility tree")
+	}
+	// Disabled propagates to the wheels inside the picker.
+	tt.Focus("Day")
+	tt.Key(0, ui.KeyDown)
+	if !date.Peek().Equal(initial) {
+		t.Errorf("disabled DatePicker changed to %v", date.Peek())
+	}
+	locked.Set(false)
+	tt.Frame()
+	tt.Focus("Day")
+	tt.Key(0, ui.KeyDown)
+	if date.Peek().Day() != 16 {
+		t.Errorf("re-enabled DatePicker: day = %d, want 16", date.Peek().Day())
 	}
 }
 

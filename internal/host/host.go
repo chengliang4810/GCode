@@ -120,27 +120,20 @@ func Open(options Options) (*Host, error) {
 	if err := storage.PrepareRuntime(options.Storage); err != nil {
 		return nil, err
 	}
-	runtimeRoot, err := os.OpenRoot(options.Storage.Directory())
-	if err != nil {
-		return nil, err
-	}
-	for _, name := range []string{"workspaces", "uploads", "logs", "sessions"} {
-		if err := storage.MkdirRoot(runtimeRoot, name, 0700); err != nil && !errors.Is(err, os.ErrExist) {
-			_ = runtimeRoot.Close()
-			return nil, err
-		}
-	}
-	if err := runtimeRoot.Close(); err != nil {
-		return nil, err
-	}
-	e.state = contracts.Snapshot{Revision: 1, Settings: contracts.DefaultSettings(), Messages: map[string][]contracts.Message{}, ContextUsage: map[string]contracts.ContextUsage{}, ModelCatalog: contracts.ModelCatalogState{State: contracts.CatalogEmpty}}
-	hostname, _ := os.Hostname()
-	e.state.Devices = []contracts.Device{{ID: "local", Name: hostname, Platform: runtime.GOOS, Current: true, Status: "connected"}}
 	config, err := profile.Load(e.storage)
 	if err != nil {
 		return nil, err
 	}
-	e.state.Settings, e.providers = config.Settings, config.Providers
+	hostname, _ := os.Hostname()
+	e.state = contracts.Snapshot{
+		Revision:     1,
+		Settings:     config.Settings,
+		Messages:     map[string][]contracts.Message{},
+		ContextUsage: map[string]contracts.ContextUsage{},
+		ModelCatalog: contracts.ModelCatalogState{State: contracts.CatalogEmpty},
+		Devices:      []contracts.Device{{ID: "local", Name: hostname, Platform: runtime.GOOS, Current: true, Status: "connected"}},
+	}
+	e.providers = config.Providers
 	if err := e.journal.Load(); err != nil {
 		return nil, err
 	}

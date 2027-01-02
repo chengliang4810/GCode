@@ -246,6 +246,9 @@ type ExitBackend interface {
 // AppOptions configures Backend.Init.
 type AppOptions struct {
 	Name string
+	// Slug names the app's files, among them its desktop entry, "" for an
+	// app the CLI did not build. Only meaningful on Linux.
+	Slug string
 	// ActivationPolicy is "regular" (default), "accessory" or "prohibited".
 	// Only meaningful on macOS.
 	ActivationPolicy string
@@ -390,9 +393,10 @@ type AppController interface {
 	IsURLSchemeRegistered(scheme, id, name string) bool
 	// SetOpenAtLogin makes the app start at login, passing arg where the
 	// start command takes arguments; OpenedAtLogin reports whether the
-	// system started it so without one (macOS login items).
-	SetOpenAtLogin(open bool, id, name, arg string) error
-	OpenAtLogin(id, name, arg string) bool
+	// system started it so without one (macOS login items). slug is the
+	// Linux desktop entry name linked into packaged builds ("" elsewhere).
+	SetOpenAtLogin(open bool, id, slug, name, arg string) error
+	OpenAtLogin(id, slug, name, arg string) bool
 	OpenedAtLogin() bool
 	// Package describes the application bundle the process runs from; ok
 	// is false for a plain executable (e.g. `go run`). Safe to call from
@@ -1139,6 +1143,8 @@ type WindowHandler interface {
 	// PermissionRequested asks whether the page at origin may use kinds:
 	// "camera", "microphone", "geolocation" or "notifications".
 	PermissionRequested(kinds []string, origin string) bool
+	// Trusts reports whether the page at origin is the app's own.
+	Trusts(origin string) bool
 	// AuthRequested answers an HTTP authentication challenge of the page,
 	// or of what it loads.
 	AuthRequested(req AuthRequest) AuthResponse

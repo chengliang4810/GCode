@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "noticeSha256": "55dd8b8511e6e0845b058a5968afb8704a3e3e322c56be4d1a41fea845344819",
+  "noticeSha256": "ea29b14f19e453e188b40d535732e0714e746f0ac5bcea6353709c381a18ddd1",
   "files": [
     {
       "path": "OPEN-ITEMS.md",
@@ -10,8 +10,8 @@
     },
     {
       "path": "README.md",
-      "bytes": 7001,
-      "sha256": "7a3cbc20ed364d70cc805a495e7c9b5dda84780f18cf7dc34cb5c5b4050e6955",
+      "bytes": 7361,
+      "sha256": "2f5f0266a07be32c6937673c03d6968a184206b796ec258ca85680f723ed8293",
       "source": "project-maintained component/source index; no substituted license terms"
     },
     {
@@ -468,7 +468,13 @@
       "path": "mygo/LICENSE.txt",
       "bytes": 1074,
       "sha256": "f0b56f4ab53beb6e18c5e155219c2e2b6000b5475c0ae3ddb3af3894fd9349b4",
-      "source": "github.com/egoist/mygo@v1.0.0-beta.16/LICENSE (fixed local source copy)"
+      "source": "github.com/egoist/mygo@v1.0.0-beta.20/LICENSE (fixed local source copy)"
+    },
+    {
+      "path": "mygo/loading-NOTICE.md",
+      "bytes": 1322,
+      "sha256": "181b45ef8039bdc3a938c013a0896f02cdd6cf703caaf26bf192d8ea36ac5986",
+      "source": "github.com/egoist/mygo@v1.0.0-beta.20/plugins/loading/NOTICE.md (verbatim local source)"
     },
     {
       "path": "native/Ghostty-MIT.txt",
@@ -484,8 +490,8 @@
     },
     {
       "path": "native/PROVENANCE.md",
-      "bytes": 2632,
-      "sha256": "33318464b9fcd35a4dc77b7e9658d1aad6b93ae21e12eb36b63d3b3f32b4cbf9",
+      "bytes": 2977,
+      "sha256": "d03ca48118951f1aa8b46b81ceb5ab50c1e7dfca2f4e621d5f0325876218c07d",
       "source": "project-maintained source inspection record; pinned Ghostty build source paths recorded inside"
     },
     {
@@ -502,9 +508,9 @@
     },
     {
       "path": "native/ghostty-vt-manifest.json",
-      "bytes": 1934,
-      "sha256": "2d7c464140e016bf4790671bcd4e61af8995c75a86e491f347297b1a637a29a4",
-      "source": "github.com/egoist/mygo@v1.0.0-beta.16/plugins/terminal/mygo-plugin.json (verbatim local source)"
+      "bytes": 3200,
+      "sha256": "357a942196699f0e57bfb459624f937224d6922f259df10a39311da86c0c2fdc",
+      "source": "github.com/egoist/mygo@v1.0.0-beta.20/plugins/terminal/mygo-plugin.json (verbatim local source)"
     },
     {
       "path": "native/ripgrep-MIT.txt",
@@ -612,7 +618,7 @@
       "path": "themes/iTerm2-Color-Schemes-MIT.txt",
       "bytes": 1244,
       "sha256": "bddc663c9774e998502e82633e5b7a436e1bbebcbc3ec1314d80e0360b08d805",
-      "source": "github.com/egoist/mygo@v1.0.0-beta.16/plugins/terminal/ghostty_themes.go, original complete license comment with comment markers removed"
+      "source": "github.com/egoist/mygo@v1.0.0-beta.20/plugins/terminal/ghostty_themes.go, original complete license comment with comment markers removed"
     },
     {
       "path": "voice/ort-LICENSE.txt",

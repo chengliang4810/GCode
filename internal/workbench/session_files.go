@@ -2,7 +2,6 @@ package workbench
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	"gcode/internal/contracts"
@@ -23,6 +22,14 @@ type sessionFileTree struct {
 func (s *State) RefreshFiles() {
 	s.sessionFiles.key = ""
 	s.refreshSessionFiles()
+	s.syncFileSearch()
+}
+
+func (s *State) syncExplorerProject() {
+	s.invalidateFileIndex()
+	s.refreshSessionFiles()
+	s.syncFileSearch()
+	s.refreshExplorer()
 }
 
 func (s *State) explorerFiles() []contracts.File {
@@ -68,7 +75,7 @@ func (s *State) refreshSessionFiles() {
 		files = s.sessionFiles.files
 	}
 	s.sessionFiles = sessionFileTree{active: active, key: key, generation: generation, files: files, updatedAt: session.UpdatedAt}
-	s.fileChildrenIndex = nil
+	s.invalidateFileIndex()
 	if !active {
 		return
 	}
@@ -87,13 +94,11 @@ func (s *State) refreshSessionFiles() {
 		defer s.refreshExplorer()
 		s.sessionFiles.cancel, s.sessionFiles.loading = nil, false
 		s.sessionFiles.files = result.Files
-		s.fileChildrenIndex = nil
+		s.invalidateFileIndex()
 		if err != nil {
 			s.sessionFiles.error = err.Error()
 		}
-		if strings.TrimSpace(s.fileSearch) != "" {
-			s.refreshFileSearch()
-		}
+		s.syncFileSearch()
 	}
 	request := contracts.SessionFilesRequest{SessionID: session.ID}
 	if s.win == nil {

@@ -93,7 +93,7 @@ type settingsControlInspector struct {
 
 var designSystemControls = map[string]bool{
 	"Button": true, "TextButton": true, "Counter": true, "ContextMeter": true, "MessageBubble": true, "InlineIconButton": true, "TextInput": true, "TextArea": true, "ComposerTextArea": true, "Checkbox": true,
-	"CheckboxOption": true, "Switch": true, "SearchHeader": true, "SearchInput": true,
+	"CheckboxOption": true, "Switch": true, "SearchHeader": true, "SearchInput": true, "SearchField": true,
 	"ResourceListRow": true, "RowButton": true, "PromptChoice": true, "WorkspaceCard": true, "WidthGrip": true,
 	"ComposerTrigger": true, "ScrollViewport": true, "PageScrollViewport": true,
 	"ResultRow": true,
@@ -318,11 +318,11 @@ func (inspector *settingsControlInspector) origin(expression ast.Expr) settingsC
 		}
 		if namespace, ok := expression.X.(*ast.Ident); ok &&
 			inspector.vars[namespace] == nil && inspector.uiPackages[namespace.Name] {
-			if inspector.sharedButtonsOnly && expression.Sel.Name != "Button" && expression.Sel.Name != "PrimaryButton" && expression.Sel.Name != "TextInput" && expression.Sel.Name != "TextArea" && expression.Sel.Name != "Checkbox" && expression.Sel.Name != "Switch" && expression.Sel.Name != "Radio" && expression.Sel.Name != "MenuButton" && expression.Sel.Name != "SelectBase" && expression.Sel.Name != "Slider" && expression.Sel.Name != "StepSlider" && expression.Sel.Name != "Toggle" {
+			if inspector.sharedButtonsOnly && expression.Sel.Name != "Button" && expression.Sel.Name != "PrimaryButton" && expression.Sel.Name != "SearchField" && expression.Sel.Name != "TextInput" && expression.Sel.Name != "TextArea" && expression.Sel.Name != "Checkbox" && expression.Sel.Name != "Switch" && expression.Sel.Name != "Radio" && expression.Sel.Name != "MenuButton" && expression.Sel.Name != "SelectBase" && expression.Sel.Name != "Slider" && expression.Sel.Name != "StepSlider" && expression.Sel.Name != "Toggle" {
 				return settingsControlOrigin{}
 			}
 			switch expression.Sel.Name {
-			case "ButtonBase", "Button", "PrimaryButton", "TextInput", "TextInputBase",
+			case "ButtonBase", "Button", "PrimaryButton", "TextInput", "TextInputBase", "SearchField",
 				"TextArea", "TextAreaBase", "Checkbox", "CheckboxBase",
 				"Switch", "SwitchBase", "Radio", "RadioBase", "MenuButton", "SelectBase",
 				"Slider", "StepSlider", "SliderBase", "Toggle", "ToggleBase":
@@ -765,7 +765,7 @@ func TestSettingsControlsDesignSystemConstructorsAreRegistered(t *testing.T) {
 func TestInspectSettingsControlsRejectsEveryRawConstructor(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{
-		"ButtonBase", "Button", "PrimaryButton", "TextInput", "TextInputBase",
+		"ButtonBase", "Button", "PrimaryButton", "TextInput", "TextInputBase", "SearchField",
 		"TextArea", "TextAreaBase", "Checkbox", "CheckboxBase",
 		"Switch", "SwitchBase", "Radio", "RadioBase", "MenuButton", "SelectBase",
 	} {

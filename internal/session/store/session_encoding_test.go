@@ -140,6 +140,87 @@ func TestSessionRecordWritePropagatesErrors(t *testing.T) {
 	}
 }
 
+func TestSessionEncodingRetriesAgainstCommittedRevision(t *testing.T) {
+	repo := &Repository{}
+	record := Record{
+		SessionID: "s", Session: contracts.Session{ID: "s"},
+		Messages: []contracts.Message{{ID: "a", Role: "assistant", Blocks: []contracts.Block{{Kind: "text", Text: strings.Repeat("x", 8192)}}}},
+		History:  []model.Message{{Role: "assistant", ReplyID: "a", Text: "initial"}},
+	}
+	var journal bytes.Buffer
+	first, committed, err := repo.encodeSessionJournal(record, tree.Revision{}, journalFork{}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Write(&journal); err != nil {
+		t.Fatal(err)
+	}
+	record.Messages[0].Blocks[0].Text += "updated"
+	record.History[0].Text = "updated"
+	failed, _, err := repo.encodeSessionJournal(record, committed, journalFork{}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, w := io.Pipe()
+	r.Close()
+	defer w.Close()
+	if err := failed.Write(w); !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("failed write returned %v", err)
+	}
+	retry, saved, err := repo.encodeSessionJournal(record, committed, journalFork{}, "")
+	if err != nil || !retry.Changed() {
+		t.Fatalf("lost a pending update on retry: %v", err)
+	}
+	if err := retry.Write(&journal); err != nil {
+		t.Fatal(err)
+	}
+	var restored Record
+	if err := decodeSessionRecord(journal.Bytes(), &restored); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(restored, record) {
+		t.Fatal("retry did not restore the current display and execution history")
+	}
+	unchanged, _, err := repo.encodeSessionJournal(record, saved, journalFork{}, "")
+	if err != nil || unchanged.Changed() {
+		t.Fatalf("duplicate entries after successful retry: %v", err)
+	}
+}
+
+func TestSessionEncodingPersistsClippedAnnotation(t *testing.T) {
+	var repo Repository
+	annotation := contracts.Annotation{Text: strings.Repeat("x", 244), Path: []string{"main", "article"}}
+	record := Record{
+		SessionID: "s", Session: contracts.Session{ID: "s"},
+		Messages: []contracts.Message{{ID: "m", Role: "user", Blocks: []contracts.Block{{Kind: "annotation", Annotation: &annotation}}}},
+	}
+	var journal bytes.Buffer
+	var prior tree.Revision
+	save := func() {
+		t.Helper()
+		batch, next, err := repo.encodeSessionJournal(record, prior, journalFork{}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := batch.Write(&journal); err != nil {
+			t.Fatal(err)
+		}
+		prior = next
+		var got Record
+		if err := decodeSessionRecord(journal.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got.Messages, record.Messages) {
+			t.Fatalf("restored annotation differs from the submitted value, changed=%v", batch.Changed())
+		}
+	}
+	save()
+	annotation = annotation.Bounded()
+	save()
+	annotation.Path[1] = "aside"
+	save()
+}
+
 func TestSessionEncodingMatchesCurrentRecordAcrossMutations(t *testing.T) {
 	core := &Repository{}
 	now := time.Now()

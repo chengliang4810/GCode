@@ -106,17 +106,17 @@ func TestPatchEventKeepsStreamOffsetsUnlessMessagesArePatched(t *testing.T) {
 	firstID := a.state.Sessions[0].ID
 	a.selectSession(firstID)
 	revision := a.state.Revision
-	a.streamText = map[string]*transcriptStreamText{firstID: {messageID: "m-1"}}
+	a.transcriptStreams = map[string]*transcriptStream{firstID: {messageID: "m-1"}}
 	sessions := slices.Clone(a.state.Sessions)
 	sessions[sessionIndex(t, sessions, firstID)].Unread = true
 	a.applyEvent(contracts.Event{Kind: "session.changed", Revision: revision + 1,
 		Update: ptr(patchFrame(t, revision+1, 1, contracts.DomainSessions, sessions))})
-	if a.streamText == nil {
+	if a.transcriptStreams == nil {
 		t.Fatal("a session patch dropped the pending delta offsets")
 	}
 	a.applyEvent(contracts.Event{Kind: "message.finished", Revision: revision + 2,
 		Update: ptr(patchFrame(t, revision+2, 2, contracts.DomainMessages, a.state.Messages))})
-	if a.streamText != nil {
+	if a.transcriptStreams != nil {
 		t.Fatal("a messages patch kept offsets for text it just replaced")
 	}
 }

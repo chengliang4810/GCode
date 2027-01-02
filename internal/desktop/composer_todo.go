@@ -43,6 +43,23 @@ func latestTodoWrite(messages []contracts.Message) todoWrite {
 	return todoWrite{ID: id, Items: progress.Plan}
 }
 
+func (a *App) sessionTodo(sessionID string) todoWrite {
+	messages := a.state.Messages[sessionID]
+	stream := a.transcriptStreams[sessionID]
+	last := len(messages) - 1
+	if stream == nil || last < 0 || stream.ownedTail != &messages[last] {
+		return latestTodoWrite(messages)
+	}
+	if write := latestTodoWrite(messages[last:]); write.ID != "" {
+		return write
+	}
+	if stream.prefixTodo == nil {
+		write := latestTodoWrite(messages[:last])
+		stream.prefixTodo = &write
+	}
+	return *stream.prefixTodo
+}
+
 type todoPanelState struct {
 	write                    todoWrite
 	summary                  todoSummary
@@ -100,13 +117,13 @@ func (a *App) todoPanel(scope, sessionID string) *todoPanelState {
 		state = &todoPanelState{}
 		a.todoPanels[key] = state
 	}
-	messages, loaded := a.state.Messages[sessionID]
+	_, loaded := a.state.Messages[sessionID]
 	if !loaded && !a.loadingSince[sessionID].IsZero() {
 		state.observed = false
 		return state
 	}
 	if !state.observed || state.revision != a.state.Revision {
-		state.observe(latestTodoWrite(messages))
+		state.observe(a.sessionTodo(sessionID))
 		state.observed, state.revision = true, a.state.Revision
 	}
 	return state
@@ -153,7 +170,7 @@ func (a *App) todoTray(session contracts.Session, scope string) {
 				break
 			}
 		}
-		write := latestTodoWrite(a.state.Messages[session.ID])
+		write := a.sessionTodo(session.ID)
 		return todoView{live: current.Status == contracts.Working || current.Status == contracts.AwaitingInput, nested: current.Goal != nil, write: write}
 	}, func(a, b todoView) bool {
 		return a.live == b.live && a.nested == b.nested && a.write.ID == b.write.ID && slices.Equal(a.write.Items, b.write.Items)

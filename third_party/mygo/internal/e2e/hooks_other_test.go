@@ -190,6 +190,8 @@ func pinchPage(*mygo.Window, int, float64, float64, ...float64) bool { return fa
 // Right-clicking a page and reading the menu it opens are not hooked here.
 const pageMenusHooked = false
 
+const pageMenusDownload = false
+
 func rightClickPage(*mygo.Window, float64, float64) bool { return false }
 func pageMenu() ([]string, bool)                         { return nil, false }
 func choosePageMenuItem(string) bool                     { return false }
@@ -223,3 +225,7 @@ func pointerOnContent(*mygo.Window, float64, float64) {}
 
 // accessCan reports whether assistive technology can do an action.
 func accessCan(string) bool { return false }
+
+// newScreenSampler: only Windows reads the screen over native UI without
+// the main thread.
+func newScreenSampler(*mygo.Window) pixelReader { return nil }

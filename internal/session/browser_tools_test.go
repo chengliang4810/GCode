@@ -65,9 +65,10 @@ func TestBrowserActivitySummaries(t *testing.T) {
 		tool := NewToolCall(call, time.Now())
 		ShowTool(&m, tool, false)
 		ended := agent.ToolEnded{Call: call, Output: "private page output"}
-		if name == "browser_screenshot" {
+		switch name {
+		case "browser_screenshot":
 			ended.Data = contracts.Attachment{Name: "screenshot.png", Width: 200}
-		} else if name == "browser_interact" {
+		case "browser_interact":
 			ended.Err = errors.New("private input")
 		}
 		if !FinishTool(&m, ended, time.Now(), nil) {

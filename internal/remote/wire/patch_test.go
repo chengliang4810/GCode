@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"gcode/internal/contracts"
@@ -420,6 +421,148 @@ func TestApplyPatchOpsAreIdempotent(t *testing.T) {
 	}
 	if len(snapshot.Sessions) != 1 {
 		t.Fatal("a stale frame changed state")
+	}
+}
+
+func TestPatchTypedEntriesKeepPriorSnapshotIntact(t *testing.T) {
+	before := contracts.Snapshot{
+		Projects: []contracts.Project{
+			{ID: "old", Name: "old", Branches: []string{"dev"}},
+			{ID: "keep", Branches: []string{"main"}},
+		},
+		RepoRefs: map[string]contracts.RepoRefs{
+			"old":  {Generation: 2},
+			"keep": {Rows: []contracts.RepoRef{{Name: "main"}}},
+		},
+	}
+	patch := opsFixture(1,
+		PatchOp{Domain: contracts.DomainProjects, Op: PatchOpUpsert, ID: "old", Value: json.RawMessage(`{"id":"old"}`)},
+		PatchOp{Domain: contracts.DomainRepoRefs, Op: PatchOpRemove, ID: "old"},
+		PatchOp{Domain: contracts.DomainCommits, Op: PatchOpUpsert, ID: "a", Value: json.RawMessage(`{"sha":"a","parents":["p"]}`)},
+	)
+	target := before
+	for _, bad := range []PatchOp{
+		{Domain: contracts.DomainCommits, Op: PatchOpUpsert, ID: "a", Value: json.RawMessage(`{"sha":"a","parents":5}`)},
+		{Domain: contracts.DomainRepoRefs, Op: PatchOpUpsert, ID: "keep", Value: json.RawMessage(`{"rows":false}`)},
+	} {
+		broken := opsFixture(1, append(slices.Clone(patch.Ops), bad)...)
+		applied, report, err := ApplyPatchReport(&target, broken)
+		if err == nil || applied || report != (PatchReport{}) || target.Revision != 0 ||
+			target.Projects[0].Name != "old" || target.RepoRefs["old"].Generation != 2 || target.Commits != nil {
+			t.Fatalf("failed patch leaked changes on %s: %v, %+v", bad.Domain, err, report)
+		}
+	}
+	applied, report, err := ApplyPatchReport(&target, patch)
+	if err != nil || !applied || report != (PatchReport{Upserts: 2, Removes: 1}) ||
+		target.Projects[0].Name != "" || target.Projects[0].Branches != nil || target.Commits[0].SHA != "a" {
+		t.Fatalf("patch failed or merged stale fields: %v, %+v", err, report)
+	}
+	target.Projects[1].Branches[0] = "changed"
+	target.RepoRefs["keep"].Rows[0].Name = "changed"
+	if before.Projects[1].Branches[0] != "main" || before.RepoRefs["keep"].Rows[0].Name != "main" ||
+		before.Projects[0].Name != "old" || before.RepoRefs["old"].Generation != 2 {
+		t.Fatal("nested data in the new snapshot aliases the old one")
+	}
+}
+
+func TestPatchEntryTypesMatchDomainFields(t *testing.T) {
+	for _, domain := range contracts.AllDomains {
+		if !ItemDomain(domain) && mapOpDomains[domain] == nil {
+			continue
+		}
+		t.Run(string(domain), func(t *testing.T) {
+			var target contracts.Snapshot
+			value := json.RawMessage(`{"id":"key","sha":"key"}`)
+			patch := opsFixture(1,
+				PatchOp{Domain: domain, Op: PatchOpUpsert, ID: "key", Value: value},
+				PatchOp{Domain: domain, Op: PatchOpRemove, ID: "key"},
+			)
+			applied, report, err := ApplyPatchReport(&target, patch)
+			if err != nil || !applied || report != (PatchReport{Upserts: 1, Removes: 1}) {
+				t.Fatalf("typed patch round trip: %v, %+v", err, report)
+			}
+		})
+	}
+}
+
+func TestPatchQueuePreservesUnchangedAnnotations(t *testing.T) {
+	note := contracts.Annotation{
+		Text:   strings.Repeat("内容", 100),
+		Path:   []string{"root", "1", "2", "3", "4", "5", "6", "7", "8"},
+		Styles: [][2]string{{"color", "red"}},
+	}
+	before := contracts.Snapshot{Queue: []contracts.QueuedMessage{{
+		ID: "keep", Annotations: []contracts.Annotation{note}, Attachments: []contracts.Attachment{{Name: "file"}},
+	}}}
+	next := before
+	patch := opsFixture(1, PatchOp{Domain: contracts.DomainQueue, Op: PatchOpRemove, ID: "absent"})
+	applied, report, err := ApplyPatchReport(&next, patch)
+	if err != nil || !applied || report.NoopRemovals != 1 || len(next.Queue) != 1 {
+		t.Fatalf("no-op removal: %v, %+v", err, report)
+	}
+	got := next.Queue[0].Annotations[0]
+	if got.Text != note.Text || !slices.Equal(got.Path, note.Path) {
+		t.Fatal("no-op removal truncated an existing annotation")
+	}
+	got.Path[0], got.Styles[0][0], next.Queue[0].Attachments[0].Name = "other", "other", "other"
+	if note.Path[0] != "root" || note.Styles[0][0] != "color" || before.Queue[0].Attachments[0].Name != "file" {
+		t.Fatal("queue entries borrowed mutable data from the old snapshot")
+	}
+}
+
+func TestPatchRejectsConflictingEntryIDs(t *testing.T) {
+	for _, op := range []PatchOp{
+		{Domain: contracts.DomainFiles, Op: PatchOpUpsert, ID: "a", Value: json.RawMessage(`{"id":"a","ID":"b"}`)},
+		{Domain: contracts.DomainCommits, Op: PatchOpUpsert, ID: "a", Value: json.RawMessage(`{"sha":"a","SHA":"b"}`)},
+	} {
+		var target contracts.Snapshot
+		if applied, err := ApplyPatch(&target, opsFixture(1, op)); applied || err == nil || target.Revision != 0 {
+			t.Errorf("accepted mismatched %s key: %v, %v", op.Domain, applied, err)
+		}
+	}
+}
+
+func TestMessagePatchAndPageUseFirstMatch(t *testing.T) {
+	rows := []contracts.Message{{ID: "same", Role: "user"}, {ID: "next"}, {ID: "same", Role: "assistant"}}
+	page, err := MessagePageOf(rows, "same", 1, "s", 1, 1)
+	if err != nil || len(page.Messages) != 1 || page.Messages[0].ID != "next" {
+		t.Errorf("page did not use the first matching anchor: %+v, %v", page, err)
+	}
+	held := contracts.Snapshot{Messages: map[string][]contracts.Message{"s": rows}}
+	patch := opsFixture(1, PatchOp{Domain: contracts.DomainMessages, Op: PatchOpRemoveMessage, SessionID: "s", ID: "same"})
+	if _, err := ApplyPatch(&held, patch); err != nil || held.Messages["s"][0].ID != "next" {
+		t.Errorf("patch did not use the first matching ID: %v", err)
+	}
+}
+
+func TestMessageBatchUsesFirstMatchAndRespectsInsertions(t *testing.T) {
+	var rows []contracts.Message
+	var ops []PatchOp
+	for _, id := range []string{"a", "b", "c", "d", "e", "f", "g", "h"} {
+		rows = append(rows, contracts.Message{ID: id})
+		value, err := json.Marshal(contracts.Message{ID: id, SessionID: "s", Role: "assistant"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ops = append(ops, PatchOp{Domain: contracts.DomainMessages, Op: PatchOpUpsertMessage, ID: id, SessionID: "s", Value: value})
+	}
+	rows = append(rows, contracts.Message{ID: "a", Role: "user"})
+	before := contracts.Snapshot{Messages: map[string][]contracts.Message{"s": rows}}
+	next := before
+	if _, err := ApplyPatch(&next, opsFixture(1, ops...)); err != nil {
+		t.Fatal(err)
+	}
+	if got := next.Messages["s"]; got[0].Role != "assistant" || got[8].Role != "user" || rows[0].Role != "" {
+		t.Fatal("replacement moved or overwrote a duplicate message")
+	}
+	ops[0].ID, ops[0].Position = "new", PatchPositionHead
+	ops[0].Value = json.RawMessage(`{"id":"new","sessionId":"s"}`)
+	next = before
+	if _, err := ApplyPatch(&next, opsFixture(1, ops...)); err != nil {
+		t.Fatal(err)
+	}
+	if got := next.Messages["s"]; len(got) != 10 || got[0].ID != "new" || got[1].ID != "a" || got[2].Role != "assistant" {
+		t.Fatal("insertion left stale message indices")
 	}
 }
 

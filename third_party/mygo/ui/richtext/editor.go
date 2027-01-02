@@ -124,6 +124,8 @@ type editor struct {
 	look    look
 	lookGen uint32
 	theme   *ui.Theme
+	// textGen is the text system's generation the text is laid out in.
+	textGen uint64
 
 	// text is the text shown, of the document's version; ids are its
 	// paragraphs' ids in order, and where finds a paragraph by its id.
@@ -150,6 +152,10 @@ type editor struct {
 	// revealHeld keeps the caret where the list holds it rather than
 	// revealing it, after an edit that set the selection.
 	revealHeld bool
+	// dragSelects is set while a drag extends the selection. The caret is
+	// at the pointer then, and dragScroll alone scrolls: to reveal the
+	// caret in a block taller than the editor would undo it.
+	dragSelects bool
 	// An input method's composition at the caret, its caret composeCaret
 	// runes in, and composeSelected what it selects in it, in UTF-16
 	// units; composeShown is it as the line shows it, its newlines spaces.
@@ -388,14 +394,17 @@ func (ed *editor) heldLine() (int, float32, bool) {
 	return i, pv.above + y, true
 }
 
-// setLook sets how the text looks, from the editor's options and the
-// window's theme, and reports whether it changed.
+// setLook sets how the text looks, from the editor's options, the
+// window's theme and the text system's fonts, and reports whether it
+// changed.
 func (ed *editor) setLook() bool {
 	t := ed.c.Theme()
-	if t == ed.theme && ed.lookGen != 0 {
+	textGen := ed.ts.Generation()
+	if t == ed.theme && textGen == ed.textGen && ed.lookGen != 0 {
 		return false
 	}
-	ed.theme = t
+	fonts := textGen != ed.textGen
+	ed.theme, ed.textGen = t, textGen
 	family, size := ed.opts.Font, ed.opts.FontSize
 	if family == "" {
 		family = t.Font
@@ -409,7 +418,7 @@ func (ed *editor) setLook() bool {
 	def := defaultTheme()
 	th := resolve(ed.opts.Theme, &def)
 	lk := look{Theme: th, family: family, size: size, lineH: ed.opts.LineHeight, indent: size * th.Indent, tags: ed.opts.TagStyle}
-	if ed.lookGen != 0 && lk.family == ed.look.family && lk.size == ed.look.size {
+	if !fonts && ed.lookGen != 0 && lk.family == ed.look.family && lk.size == ed.look.size {
 		return false
 	}
 	ed.look = lk
@@ -662,10 +671,10 @@ func (ed *editor) refresh() {
 		pv := ed.view(i, ed.width)
 		held := ed.revealHeld && ed.caretHeld(i)
 		ed.revealHeld = false
-		if held {
+		if held || ed.dragSelects {
 			// The list keeps the caret's line where it is (HoldRow), as
 			// an undo putting it back where it was: revealing it would
-			// let go of it.
+			// let go of it. A drag scrolls by itself.
 		} else if pv.block {
 			ed.list.Reveal(i, 0, max(pv.h, 1))
 		} else {

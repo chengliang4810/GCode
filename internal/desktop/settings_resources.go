@@ -56,7 +56,7 @@ func (a *App) capabilityToolbar(page, add string, action func(), importAction ..
 	query := a.capabilityQuery(page)
 	search := ui.NewSignal(*query)
 	ui.Row().Key("resource-toolbar-content-"+page).Style(style.Width(style.Fill), style.Wrap(true), style.Align(style.Center), style.Gap(8)).Children(func() {
-		input := designsystem.TextInputSignal(search).Placeholder(tr("Search"))
+		input := designsystem.SearchField(search).Placeholder(tr("Search"))
 		input.OnChange(func() { *query = search.Peek() })
 		input.Element.Key("resource-search-"+page).Style(style.Grow(1), style.MinWidth(120)).Label(tr("Search " + page))
 		iconButton("refresh", tr("Refresh")).Key("resource-refresh").OnClick(a.refreshResources)

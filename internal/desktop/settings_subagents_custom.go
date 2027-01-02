@@ -36,7 +36,7 @@ func (a *App) customSubagentToolbar() func() string {
 				a.globalResourceLoadSwitch(contracts.GlobalResourceState{Disabled: disabled}, globalAgentLabels)
 			})
 		})
-		input := designsystem.TextInputSignal(search).Placeholder(tr("Search"))
+		input := designsystem.SearchField(search).Placeholder(tr("Search"))
 		input.OnChange(func() { *query = search.Peek() })
 		input.Element.Key("resource-search-Subagents").Style(s.Width(220), s.MinWidth(120)).Label(tr("Search Subagents"))
 		iconButton("refresh", tr("Refresh")).Key("refresh-subagents").Disabled(busy).OnClick(a.requestFileSubagents)

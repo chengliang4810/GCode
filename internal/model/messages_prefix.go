@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io"
 	"slices"
 )
 
@@ -16,10 +15,15 @@ import (
 func bindMessagesPrefix(input Request, scope string) (Request, string, error) {
 	h := sha256.New()
 	var size [8]byte
+	var chunk [4096]byte
 	field := func(value string) {
 		binary.LittleEndian.PutUint64(size[:], uint64(len(value)))
 		h.Write(size[:])
-		io.WriteString(h, value)
+		for len(value) > 0 {
+			n := copy(chunk[:], value)
+			h.Write(chunk[:n])
+			value = value[n:]
+		}
 	}
 	field(input.System)
 	if len(input.Tools) > 0 {
@@ -77,7 +81,7 @@ func bindMessagesPrefix(input Request, scope string) (Request, string, error) {
 func withoutStaleThinking(raw json.RawMessage) (json.RawMessage, error) {
 	var blocks []json.RawMessage
 	if err := json.Unmarshal(raw, &blocks); err != nil {
-		return nil, errors.New("invalid model continuation")
+		return nil, errInvalidContinuation
 	}
 	keep := blocks[:0]
 	for _, block := range blocks {

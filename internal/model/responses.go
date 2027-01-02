@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"net/http"
 	"strings"
@@ -23,7 +24,8 @@ func (responsesAdapter) encode(r Request, target adapterTarget) (map[string]any,
 	if err != nil {
 		return nil, err
 	}
-	items := []any{}
+	items := make([]any, 0, len(r.History)+1)
+	var replay jsontext.Decoder
 	// Keep reusable instructions at the start of the cacheable input prefix.
 	if system := r.System; system != "" {
 		items = append(items, map[string]any{"role": "developer", "content": system})
@@ -49,14 +51,12 @@ func (responsesAdapter) encode(r Request, target adapterTarget) (map[string]any,
 			continue
 		}
 		if raw := replayData(m, target.scope); len(raw) > 0 && m.Role == "assistant" {
-			var output []json.RawMessage
-			if err := json.Unmarshal(raw, &output); err != nil {
-				return nil, errors.New("invalid model continuation")
+			before := len(items)
+			items, err = appendReplay(items, raw, &replay)
+			if err != nil {
+				return nil, err
 			}
-			if len(output) > 0 {
-				for _, item := range output {
-					items = append(items, item)
-				}
+			if len(items) > before {
 				continue
 			}
 		}
@@ -128,6 +128,7 @@ type responseCall struct {
 
 type responsesDecoder struct {
 	streamState
+	event  responsesEvent
 	output map[int]json.RawMessage
 	// streamed accumulates function_call items that arrive as deltas, so a host
 	// that never repeats them in the final output still executes the calls.
@@ -163,8 +164,9 @@ type responsesEvent struct {
 }
 
 func (d *responsesDecoder) consume(payload string) (Delta, error) {
-	var event responsesEvent
-	if err := json.Unmarshal([]byte(payload), &event); err != nil {
+	d.event = responsesEvent{}
+	event := &d.event
+	if err := json.Unmarshal([]byte(payload), event); err != nil {
 		return Delta{}, errors.New("invalid model streaming event")
 	}
 	index := 0

@@ -45,3 +45,38 @@ func TestFileChildrenIndexRefreshesWithSnapshotAndVisibility(t *testing.T) {
 		t.Fatalf("missing directory has children: %+v", got)
 	}
 }
+
+func TestFileIndexKeepsCaseTiesStableAndReleasesLookup(t *testing.T) {
+	s := New(nil, nil)
+	t.Cleanup(func() { _ = s.Close() })
+	s.ProjectID = "project"
+	var snapshot contracts.Snapshot
+	for _, name := range []string{"Z.go", "Ä.go", "ä.go", "a.go", "A.go", "src", ".hidden", "dir/.dot/file", "dir\\.dot\\file", "./ok"} {
+		kind := "file"
+		if name == "src" {
+			kind = "directory"
+		}
+		snapshot.Files = append(snapshot.Files, contracts.File{ID: name, Name: name, Path: name, ProjectID: s.ProjectID, Kind: kind})
+	}
+	s.Update(snapshot)
+	want := []string{"src", "./ok", "a.go", "A.go", "Z.go", "Ä.go", "ä.go"}
+	roots := s.filesIn("")
+	if len(roots) != len(want) || s.fileByID != nil {
+		t.Fatalf("unexpected roots or eager lookup: %+v", roots)
+	}
+	for i, node := range roots {
+		if node.ID != want[i] || snapshot.Files[node.index].ID != want[i] {
+			t.Fatalf("root %d is %+v, want %q", i, node, want[i])
+		}
+	}
+	s.search.result.Files = []contracts.FileSearchMatch{{FileID: "a.go"}}
+	s.rebuildSearchRows("")
+	if len(s.fileByID) != len(want) {
+		t.Fatal("search did not build a lookup for the visible files")
+	}
+	s.clearFileSearch()
+	s.Update(contracts.Snapshot{})
+	if s.fileByID != nil || s.fileChildrenIndex != nil {
+		t.Fatal("previous paths remained indexed after clearing the project")
+	}
+}

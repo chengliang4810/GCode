@@ -328,7 +328,8 @@ func (a *App) composerFooterGit() {
 		git, worktreeMissing                                                           bool
 		epoch                                                                          uint64
 	}
-	ui.DynamicOn(func() footerTarget {
+	target := ui.NewSignal(footerTarget{})
+	ui.Watch(func() footerTarget {
 		a.transcriptUpdates().Get()
 		f.refRevision.Get()
 		project, found := a.footerGitProject()
@@ -339,7 +340,24 @@ func (a *App) composerFooterGit() {
 			checkout: session.CWD, branch: session.Branch, git: found && project.GitDetected,
 			worktreeMissing: session.WorktreeMissing, epoch: a.draftEpoch,
 		}
-	}, func(footerTarget) { a.composerFooterGitView() })
+	}, func(next, _ footerTarget) {
+		if next.git && next.session == "" {
+			a.ensureComposerFooterRefs(false)
+		} else {
+			a.syncComposerFooterGit()
+		}
+		target.Set(next)
+	})
+	ui.DynamicOn(target.Get, func(current footerTarget) {
+		if !current.git {
+			return
+		}
+		if current.session != "" {
+			a.sessionCheckoutFooter(a.currentSession(), current.path)
+			return
+		}
+		a.composerFooterGitView()
+	})
 }
 
 func (a *App) sessionCheckoutFooter(session contracts.Session, projectPath string) {
@@ -361,16 +379,7 @@ func (a *App) sessionCheckoutFooter(session contracts.Session, projectPath strin
 }
 
 func (a *App) composerFooterGitView() {
-	project, _, git := a.syncComposerFooterGit()
-	if !git {
-		return
-	}
 	f := &a.footerGit
-	if session := a.currentSession(); session.ID != "" {
-		a.sessionCheckoutFooter(session, project.Path)
-		return
-	}
-	a.ensureComposerFooterRefs(false)
 	ui.Watch(f.refVisible.Get, func(open, _ bool) { f.RefOpen = open })
 	refLabel := func() string {
 		f.refRevision.Get()

@@ -335,6 +335,19 @@ func screenColor(w *mygo.Window, x, y float64) (r, g, b uint8, ok bool) {
 	return r, g, b, ok
 }
 
+// newScreenSampler makes a pixelReader of a window showing native UI that
+// reads from any thread: what the display composes between the window's
+// frames must be sampled without waiting for them, which changes what
+// composes.
+func newScreenSampler(w *mygo.Window) pixelReader {
+	var s *win.TestScreenSampler
+	mygo.RunOnMain(func() { s = win.TestNewScreenSampler(w.NativeHandle()) })
+	if s == nil {
+		return nil
+	}
+	return s.Read
+}
+
 // Only macOS has key-value observing.
 func observe(*mygo.Window) (func(), bool) { return nil, false }
 
@@ -463,6 +476,10 @@ func pinchPage(*mygo.Window, int, float64, float64, ...float64) bool { return fa
 // and dismissPageMenu. A menu WebView2 draws itself can't be read: the
 // tests change theirs, which MyGo draws.
 const pageMenusHooked = true
+
+// pageMenusDownload: WebView2's items ask where to save in a dialog of the
+// system's.
+const pageMenusDownload = false
 
 // rightClickPage right-clicks (x, y) in a window's page, with the
 // DevTools protocol's mouse events.

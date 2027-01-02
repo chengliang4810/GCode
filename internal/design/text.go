@@ -31,8 +31,8 @@ const MinTextSize float32 = 11
 // below MinTextSize, so a small interface font makes the lower levels share
 // the floor instead of shrinking past it.
 func TextSize(size float32) float32 {
-	c := ui.Current()
-	return textSize(c.Theme().FontSize, size)
+	// The desktop remounts the shell when the font or system scale changes.
+	return textSize(ui.Untrack(ui.Current().Theme).FontSize, size)
 }
 
 // textSize is the pure form of TextSize, so the floor is checkable without a

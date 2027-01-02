@@ -123,7 +123,8 @@ func pageOrigin(address string) string {
 		if err != nil || n == 0 {
 			return ""
 		}
-		if !(u.Scheme == "http" && n == 80 || u.Scheme == "https" && n == 443) {
+		defaultPort := u.Scheme == "http" && n == 80 || u.Scheme == "https" && n == 443
+		if !defaultPort {
 			host += ":" + strconv.FormatUint(n, 10)
 		}
 	}

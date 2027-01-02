@@ -21,7 +21,7 @@ func (chatAdapter) encode(r Request, target adapterTarget) (map[string]any, erro
 	if err != nil {
 		return nil, err
 	}
-	messages := []any{}
+	messages := make([]any, 0, len(r.History)+1)
 	if system := r.System; system != "" {
 		messages = append(messages, map[string]any{"role": "system", "content": system})
 	}
@@ -54,7 +54,7 @@ func (chatAdapter) encode(r Request, target adapterTarget) (map[string]any, erro
 		if raw := replayData(m, target.scope); len(raw) > 0 && m.Role == "assistant" {
 			var continuation chatContinuation
 			if err := json.Unmarshal(raw, &continuation); err != nil {
-				return nil, errors.New("invalid model continuation")
+				return nil, errInvalidContinuation
 			}
 			item["reasoning_content"] = continuation.Reasoning
 		}
@@ -118,6 +118,7 @@ func (chatAdapter) decoder() streamDecoder {
 
 type chatDecoder struct {
 	streamState
+	event             chatEvent
 	reasoningReported bool
 }
 
@@ -137,40 +138,50 @@ func (d *chatDecoder) finish() (Result, error) {
 	return result, err
 }
 
+type chatEvent struct {
+	Type    string          `json:"type"`
+	Error   json.RawMessage `json:"error"`
+	Choices []struct {
+		Delta struct {
+			Content   string  `json:"content"`
+			Refusal   string  `json:"refusal"`
+			Reasoning *string `json:"reasoning_content"`
+			Calls     []struct {
+				Index    int    `json:"index"`
+				ID       string `json:"id"`
+				Function struct {
+					Name      string `json:"name"`
+					Arguments string `json:"arguments"`
+				} `json:"function"`
+			} `json:"tool_calls"`
+		} `json:"delta"`
+		Finish string `json:"finish_reason"`
+	} `json:"choices"`
+	Usage struct {
+		Prompt     *int `json:"prompt_tokens"`
+		Completion *int `json:"completion_tokens"`
+		CacheHit   *int `json:"prompt_cache_hit_tokens"`
+		Details    struct {
+			Cached *int `json:"cached_tokens"`
+		} `json:"prompt_tokens_details"`
+	} `json:"usage"`
+}
+
 func (d *chatDecoder) consume(payload string) (Delta, error) {
 	if payload == "[DONE]" {
 		d.complete = true
 		return Delta{}, nil
 	}
-	var event struct {
-		Type    string          `json:"type"`
-		Error   json.RawMessage `json:"error"`
-		Choices []struct {
-			Delta struct {
-				Content   string  `json:"content"`
-				Refusal   string  `json:"refusal"`
-				Reasoning *string `json:"reasoning_content"`
-				Calls     []struct {
-					Index    int    `json:"index"`
-					ID       string `json:"id"`
-					Function struct {
-						Name      string `json:"name"`
-						Arguments string `json:"arguments"`
-					} `json:"function"`
-				} `json:"tool_calls"`
-			} `json:"delta"`
-			Finish string `json:"finish_reason"`
-		} `json:"choices"`
-		Usage struct {
-			Prompt     *int `json:"prompt_tokens"`
-			Completion *int `json:"completion_tokens"`
-			CacheHit   *int `json:"prompt_cache_hit_tokens"`
-			Details    struct {
-				Cached *int `json:"cached_tokens"`
-			} `json:"prompt_tokens_details"`
-		} `json:"usage"`
+	// A repeated choices key can shrink the slice and leave hidden calls in
+	// its unused capacity. Reuse only the ordinary single-choice allocation.
+	choices := d.event.Choices
+	if cap(choices) != 1 {
+		choices = nil
 	}
-	if err := json.Unmarshal([]byte(payload), &event); err != nil {
+	clear(choices[:cap(choices)])
+	d.event = chatEvent{Choices: choices[:0]}
+	event := &d.event
+	if err := json.Unmarshal([]byte(payload), event); err != nil {
 		return Delta{}, errors.New("invalid model streaming event")
 	}
 	cached := event.Usage.Details.Cached

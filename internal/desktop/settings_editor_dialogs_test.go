@@ -25,7 +25,7 @@ func TestEditorModalsDismissScrollAndKeepActionsVisible(t *testing.T) {
 					draw        func(*App)
 					isOpen      func(*App) bool
 				}{
-					{"automation", "New automation", func(a *App) { a.editAutomation(nil) }, (*App).automationPage, func(a *App) bool { return a.automationUI.Open }},
+					{"automation", "New automation", func(a *App) { a.editAutomation(nil) }, func(a *App) { a.automationPage(func() float32 { return float32(size.w) }) }, func(a *App) bool { return a.automationUI.Open }},
 					{"mcp", "Add MCP server", func(a *App) { a.editMCP(nil) }, (*App).mcpSettings, func(a *App) bool { return resourceEditorVisibility(&a.capabilityUI.mcpOpen).Peek() }},
 
 					{"hook", "Add hook", func(a *App) { a.editHook(nil) }, (*App).hookSettings, func(a *App) bool { return resourceEditorVisibility(&a.capabilityUI.hookOpen).Peek() }},

@@ -8,7 +8,13 @@ offline in `licenses/`. The original texts take precedence over this index.
 - [Open Claude UI](https://github.com/Caho1/open-claude-ui) layout and motion references, MIT, copyright 2026 Caho1. See `licenses/open-claude-ui/LICENSE.txt`.
 - Pi coding assistant prompt text: MIT, copyright 2026 Earendil Inc. See `licenses/pi/LICENSE.txt`.
 - Zeron source material, artwork and rendering adapters: MIT, copyright 2026 Wing.
-- MyGo v1.0.0-beta.16 with the `rcode-native-ui.64` patches: MIT, MyGo contributors.
+- MyGo v1.0.0-beta.20 with the `rcode-native-ui.65` patches is licensed under MIT,
+  copyright 2026 MyGo contributors. See `licenses/mygo/LICENSE.txt`.
+- MyGo's loading indicators follow loading-dev by Jakub Krehel. The original
+  MIT notice is in `licenses/mygo/loading-NOTICE.md`.
+- MyGo adapts Ebitengine's Kage shader compiler under Apache License 2.0.
+  Copyright 2020 and 2022 The Ebiten Authors, copyright 2023 The Ebitengine
+  Authors. See `licenses/go/purego-Apache-2.0.txt` for the full license.
 - Geist and Geist Mono v1.7.2: SIL Open Font License 1.1, The Geist Project Authors.
 - **Solar Icons by 480 Design**: Creative Commons Attribution 4.0 International.
   Imported SVGs retain their source bytes; native controls may resize or tint them.

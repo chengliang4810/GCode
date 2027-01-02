@@ -58,6 +58,38 @@ func TestMessagesFragmentedCallsAndSignaturesReplayExactly(t *testing.T) {
 	}
 }
 
+func TestMessagesInterleavedBlocksKeepIndependentReplay(t *testing.T) {
+	decoder := messagesAdapter{}.decoder()
+	for _, event := range []string{
+		`{"type":"content_block_start","index":0,"content_block":{"type":"thinking","signature":"s0","thinking":"a"}}`,
+		`{"type":"content_block_start","index":1,"content_block":{"type":"thinking","signature":"s1","thinking":"b"}}`,
+		`{"type":"content_block_delta","index":1,"delta":{"thinking":"c"}}`,
+		`{"type":"content_block_delta","index":0,"delta":{"thinking":"d"}}`,
+		`{"type":"content_block_delta","index":2,"delta":{"text":"first"}}`,
+		`{"type":"content_block_delta","index":2,"delta":{"text":" part"}}`,
+		`{"type":"content_block_start","index":3,"content_block":{"type":"text","text":"second"}}`,
+		`{"type":"content_block_delta","index":2,"delta":{"text":" ends"}}`,
+		`{"type":"content_block_delta","index":3,"delta":{"text":"!"}}`,
+		`{"type":"message_delta","delta":{"stop_reason":"end_turn"}}`,
+		`{"type":"message_stop"}`,
+	} {
+		if _, err := decoder.consume(event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := decoder.finish()
+	if err != nil || result.Message.Continuation == nil || result.Message.Text != "first partsecond ends!" || result.Message.Reasoning != "abcd" {
+		t.Fatalf("streamed order changed: %+v %v", result.Message, err)
+	}
+	var blocks []messageBlock
+	if err := json.Unmarshal(result.Message.Continuation.data, &blocks); err != nil {
+		t.Fatal(err)
+	}
+	if len(blocks) != 4 || blocks[0].Thinking != "ad" || blocks[1].Thinking != "bc" || blocks[2].Text != "first part ends" || blocks[3].Text != "second!" {
+		t.Fatalf("block replay changed: %s", result.Message.Continuation.data)
+	}
+}
+
 func TestMessagesReplayPreservesSeparateSignaturesAndBlockOrder(t *testing.T) {
 	fixture := `data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"first"}}` + "\n\n" +
 		`data: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig-1"}}` + "\n\n" +

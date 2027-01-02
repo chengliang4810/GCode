@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"testing"
+	"time"
 
 	"gcode/internal/design"
 	s "github.com/egoist/mygo/style"
@@ -121,5 +122,65 @@ func TestSettingsNavigationUsesGlobalInstructions(t *testing.T) {
 		if tt.HasText("Auto memory") || !tt.HasText("Global instructions") {
 			t.Fatal("Personalization should show global instructions without the memory setting")
 		}
+	}
+}
+
+func TestSettingsNavigationSearch(t *testing.T) {
+	for _, mode := range []string{"light", "dark"} {
+		t.Run(mode, func(t *testing.T) {
+			app, _ := settingsTestApp(t)
+			app.state.Settings.Appearance.Mode = mode
+			app.state.Settings.Appearance.ThemeID = "gcode-" + mode
+			app.state.Settings.Appearance.FontSize = 20
+			app.OpenRoute("settings/about")
+			tt := ui.NewTester(app.View, 900, 600)
+			t.Cleanup(tt.Close)
+			tt.Advance(300 * time.Millisecond)
+			checkVisible := func(label string) {
+				t.Helper()
+				node, ok := tt.AccessByRole(ui.RoleButton, label)
+				if !ok || node.Offscreen || node.Bounds.H < node.UnclippedBounds.H-1 || node.Current != ui.CurrentPage {
+					t.Fatalf("current section %q is not fully visible: %+v", label, node)
+				}
+			}
+			checkVisible("About")
+			const field = "Search settings"
+			if err := tt.Click(field); err != nil {
+				t.Fatal(err)
+			}
+			before, ok := tt.AccessNamed(field)
+			if !ok || !before.Search {
+				t.Fatalf("expected native search, got %+v", before)
+			}
+			tt.Type("missing-section")
+			tt.Frame()
+			if _, ok := tt.AccessByRole(ui.RoleStatus, "No results"); !ok {
+				t.Fatalf("no search status: %v", tt.Texts())
+			}
+			tt.Key(0, ui.KeyEnter)
+			tt.Frame()
+			if app.section != "About" {
+				t.Fatal("empty search navigated")
+			}
+			tt.Key(0, ui.KeyEscape)
+			tt.Frame()
+			if tt.HasText("No results") || !tt.Focused(field) {
+				t.Fatal("Escape did not clear the filter and keep focus")
+			}
+			tt.Type("  fiLES ")
+			tt.Frame()
+			tt.Key(0, ui.KeyEnter)
+			tt.Frame()
+			if app.section != "Files" {
+				t.Fatalf("first match did not open: %q", app.section)
+			}
+			tt.Key(0, ui.KeyEscape)
+			tt.Advance(300 * time.Millisecond)
+			checkVisible("Files")
+			after, _ := tt.AccessNamed(field)
+			if after.Value != "" || before.Bounds != after.Bounds {
+				t.Fatalf("search moved or retained input: %+v -> %+v", before, after)
+			}
+		})
 	}
 }

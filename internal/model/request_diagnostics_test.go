@@ -60,6 +60,38 @@ func TestRequestDiagnosticsFingerprintActualWireAndPreserveRetries(t *testing.T)
 	}
 }
 
+func TestGatewayEncodePreservesWireBytes(t *testing.T) {
+	request := Request{
+		System: "system <&>\u2028",
+		History: []Message{
+			{Role: "user", Text: strings.Repeat("中文\n<file>", 2048), Images: []Image{{MIME: "image/png", Data: "YWJj"}}},
+			{Role: "assistant", Calls: []Call{{ID: "c", Name: "read", Arguments: `{"z":9007199254740993, "a":"<file>"}`}}},
+			{Role: "tool", CallID: "c", Text: "line\n\u2029"},
+		},
+	}
+	for _, protocol := range []Protocol{Chat, Responses, Messages} {
+		t.Run(string(protocol), func(t *testing.T) {
+			wire, err := adapterFor(protocol)
+			if err != nil {
+				t.Fatal(err)
+			}
+			target := adapterTarget{model: Model{ID: "m"}}
+			payload, err := wire.encode(request, target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := json.Marshal(payload)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := (&Gateway{adapter: wire}).encode(request, target)
+			if err != nil || !bytes.Equal(got, want) {
+				t.Fatalf("request bytes changed: got %d bytes, want %d, err=%v", len(got), len(want), err)
+			}
+		})
+	}
+}
+
 func TestPhysicalRetryPreservesEncodedRequest(t *testing.T) {
 	attempts := 0
 	var bodies []string

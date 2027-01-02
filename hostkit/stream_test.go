@@ -11,8 +11,10 @@ import (
 	"time"
 
 	"gcode/internal/contracts"
+	"gcode/internal/hostauth"
 	"gcode/internal/model"
 	"gcode/internal/projection"
+	"gcode/internal/remote/wire"
 )
 
 func TestWatchShowsReplyBeforeCompletionAndAfterResubscribe(t *testing.T) {
@@ -235,5 +237,118 @@ func TestWatchTracksMessageDomainAcrossSessions(t *testing.T) {
 	apply(part, "首段续尾")
 	if contracts.MessageText(update.State.Messages[id][0]) != "首段续" || contracts.MessageText(base.Messages[id][0]) != "首段" {
 		t.Fatal("rendering modified a borrowed snapshot")
+	}
+}
+
+func TestWatchMessageEntryPatchInvalidatesOnlyTheUpdatedReply(t *testing.T) {
+	const id = "chat"
+	assistant := contracts.Message{ID: "tail", SessionID: id, Role: "assistant", TurnID: "run", Streaming: true,
+		Blocks: []contracts.Block{{ID: "reply", Kind: "text", Text: "A"}}}
+	base := contracts.Snapshot{
+		Revision: 1,
+		Runs:     []contracts.Run{{ID: "run", SessionID: id, Status: contracts.RunStatusRunning}},
+		Messages: map[string][]contracts.Message{id: {
+			{ID: "input", Role: "user", Blocks: []contracts.Block{{ID: "prompt", Kind: "text", Text: "继续"}}},
+			assistant,
+		}},
+	}
+	state := watchProjection{base: base}
+	check := func(e contracts.Event, want string) {
+		t.Helper()
+		if changed, err := state.apply(id, e); err != nil || !changed {
+			t.Fatalf("revision %d: changed=%v, err=%v", e.Revision, changed, err)
+		}
+		frame, _ := state.frame(id, hostauth.Control, false)
+		var got view
+		if err := json.Unmarshal([]byte(frame), &got); err != nil {
+			t.Fatal(err)
+		}
+		if want == "" {
+			if len(got.Messages) != 1 || got.Messages[0].Role != "user" {
+				t.Fatalf("deleted reply was restored: %+v", got.Messages)
+			}
+		} else if len(got.Messages) != 2 || got.Messages[1].Text != want {
+			t.Fatalf("revision %d: messages=%+v, want reply %q", e.Revision, got.Messages, want)
+		}
+	}
+	patch := func(revision uint64, ops ...wire.PatchOp) contracts.Event {
+		return contracts.Event{Revision: revision, Update: &wire.PatchSet{Revision: revision, Ops: ops}}
+	}
+	delta := contracts.Event{Kind: contracts.EventMessageDelta, Revision: 2, SessionID: id, RunID: "run",
+		MessageID: "tail", BlockKind: "text", Text: "B"}
+	check(delta, "AB")
+	check(patch(3,
+		wire.PatchOp{Domain: contracts.DomainMessages, Op: wire.PatchOpUpsertMessage, SessionID: id, ID: "input",
+			Value: json.RawMessage(`{"id":"input","role":"user","blocks":[{"kind":"text","text":"修订"}]}`)},
+		wire.PatchOp{Domain: contracts.DomainMessages, Op: wire.PatchOpRemoveMessage, SessionID: "other", ID: "tail"},
+	), "AB")
+	replacement := assistant.Clone()
+	replacement.Blocks[0].Text = "新"
+	value, err := json.Marshal(replacement)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(patch(4, wire.PatchOp{Domain: contracts.DomainMessages, Op: wire.PatchOpUpsertMessage,
+		SessionID: id, ID: "tail", Value: value}), "新")
+	if changed, err := state.apply(id, delta); err != nil || changed {
+		t.Fatalf("replayed delta changed replacement: %v", err)
+	}
+	delta.Revision, delta.Text = 5, "尾"
+	check(delta, "新尾")
+	check(patch(6, wire.PatchOp{Domain: contracts.DomainMessages, Op: wire.PatchOpRemoveMessage,
+		SessionID: id, ID: "tail"}), "")
+	if base.Messages[id][1].Blocks[0].Text != "A" {
+		t.Fatal("changed a borrowed snapshot")
+	}
+}
+
+func TestWatchStreamMatchesFullProjection(t *testing.T) {
+	const id = "chat"
+	base := contracts.Snapshot{
+		Revision: 1,
+		Sessions: []contracts.Session{{ID: id, Status: contracts.Working}},
+		Runs:     []contracts.Run{{ID: "run", SessionID: id, Status: contracts.RunStatusRunning}},
+		Queue:    []contracts.QueuedMessage{{SessionID: id, ID: "queued", Text: "下一条"}},
+		Messages: map[string][]contracts.Message{id: {
+			{ID: "old", Role: "assistant", Blocks: []contracts.Block{{ID: "a", Kind: "text", Text: "旧回复"}}},
+			{ID: "input", Role: "user", Blocks: []contracts.Block{{ID: "b", Kind: "text", Text: "继续"}}},
+			{ID: "first", SessionID: id, Role: "assistant", TurnID: "run", Blocks: []contracts.Block{{ID: "c", Kind: "text", Text: "前段"}}},
+			{ID: "live", SessionID: id, Role: "assistant", TurnID: "run", Streaming: true, Blocks: []contracts.Block{{ID: "d", Kind: "text", Text: "尾段"}}},
+		}},
+	}
+	state := watchProjection{base: base}
+	check := func(event contracts.Event) {
+		t.Helper()
+		if changed, err := state.apply(id, event); err != nil || !changed {
+			t.Fatalf("event %v: changed=%v err=%v", event.Kind, changed, err)
+		}
+		for _, scope := range []hostauth.Scope{hostauth.Control, hostauth.Read} {
+			want, tick := project(state.snapshot(), id, scope, state.offline, false)
+			got, live := state.frame(id, scope, false)
+			if got != want || live != tick {
+				t.Fatalf("projection mismatch at revision %d for %s\n%s\n%s", event.Revision, scope, got, want)
+			}
+		}
+	}
+	part := contracts.Event{
+		Kind: contracts.EventMessageDelta, SessionID: id, RunID: "run",
+		MessageID: "live", BlockKind: "text", Text: "<继续>",
+	}
+	for part.Revision = 2; part.Revision < 200; part.Revision++ {
+		check(part)
+	}
+	if len(state.history) != 2 || base.Messages[id][3].Blocks[0].Text != "尾段" {
+		t.Fatal("cached a live continuation or modified the original history")
+	}
+	next := contracts.CloneSnapshot(base)
+	next.Revision = 200
+	next.Settings.General.CompactMode = true
+	next.Messages[id][0].Blocks[0].Text = "已修订"
+	check(contracts.Event{Revision: next.Revision, Snapshot: &next})
+	part.Revision++
+	check(part)
+	check(contracts.Event{Kind: contracts.EventConnectionDisconnected})
+	if state.history != nil {
+		t.Fatal("retained stream rows after disconnect")
 	}
 }

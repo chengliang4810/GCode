@@ -60,7 +60,7 @@ func TestAutomationRemoteCreationSurvivesSnapshotFailure(t *testing.T) {
 			state := &app.automationUI
 			state.Draft.Name, state.Draft.Enabled = "Review", false
 			id := state.Draft.ID
-			tt := ui.NewTester(func() { ui.Current().SetTheme(app.palette.UI()); app.automationPage() }, 900, 900)
+			tt := ui.NewTester(func() { ui.Current().SetTheme(app.palette.UI()); app.automationPage(func() float32 { return 900 }) }, 900, 900)
 			save := func() {
 				t.Helper()
 				if err := tt.Click("Save"); err != nil {
@@ -127,7 +127,7 @@ func TestAutomationSettingsRealCoreCRUD(t *testing.T) {
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(app.palette.UI())
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8)).Children(func() { app.automationPage() })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8)).Children(func() { app.automationPage(func() float32 { return 900 }) })
 	}, 900, 1400)
 	click := func(label string) {
 		t.Helper()
@@ -180,7 +180,11 @@ func TestAutomationSettingsInvalidDraftAndRender(t *testing.T) {
 				}
 				app.palette = design.Palette(theme, dark)
 				app.editAutomation(nil)
-				tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.automationPage() }, float32(width), 1000)
+				tt := ui.NewTester(func() {
+					c := ui.Current()
+					c.SetTheme(app.palette.UI())
+					app.automationPage(func() float32 { return float32(width) })
+				}, float32(width), 1000)
 				if err := tt.Click("Save"); err != nil {
 					t.Fatal(err)
 				}
@@ -290,7 +294,11 @@ func TestAutomationMasterDetailLayout(t *testing.T) {
 					{ID: "daily", Name: "Daily review", Prompt: "Review the project changes and identify follow-up work.", Cron: "0 9 * * 1-5", Timezone: "Asia/Shanghai", Enabled: true, NextAt: now.Add(time.Hour)},
 					{ID: "weekly", Name: "Weekly summary", Prompt: "Summarize the week's work.", Cron: "0 10 * * 1", Timezone: "UTC", Enabled: false},
 				}
-				tt := ui.NewTester(func() { c := ui.Current(); c.SetTheme(app.palette.UI()); app.automationPage() }, float32(width), 780)
+				tt := ui.NewTester(func() {
+					c := ui.Current()
+					c.SetTheme(app.palette.UI())
+					app.automationPage(func() float32 { return float32(width) })
+				}, float32(width), 780)
 				if !tt.HasText("Working directory") || !tt.HasText("0 9 * * 1-5") {
 					t.Fatalf("missing detail: %v", tt.Texts())
 				}
@@ -381,5 +389,53 @@ func TestAutomationDeleteConfirmationEscapeRestoresSafeState(t *testing.T) {
 			}
 			captureFrostEvidence(t, tt, fmt.Sprintf("automation-delete-after-escape-%s", map[bool]string{false: "light", true: "dark"}[dark]))
 		})
+	}
+}
+
+func TestAutomationUsesAvailableWidth(t *testing.T) {
+	app, _ := settingsTestApp(t)
+	app.state.Automations = []contracts.Automation{
+		{ID: "one", Name: "Review", Prompt: "Check pending work", Cron: "0 9 * * 1-5", Timezone: "UTC"},
+		{ID: "two", Name: "Weekly check", Prompt: "Review weekly changes", Cron: "0 9 * * 1", Timezone: "UTC", Enabled: true, NextAt: time.Now().Add(time.Hour)},
+	}
+	width := ui.NewSignal(float32(799))
+	tt := ui.NewTester(func() {
+		ui.Current().SetTheme(app.palette.UI())
+		ui.Column().Style(s.Width(width.Get), s.Height(s.Fill)).Children(func() { app.automationPage(width.Get) })
+	}, 1320, 880)
+	t.Cleanup(tt.Close)
+	for _, w := range []float32{799, 800, 620, 1100} {
+		width.Set(w)
+		tt.Frame()
+		list, ok := tt.Find("All")
+		edit, present := tt.Find("Edit")
+		if !ok || !present || edit.W <= 0 || edit.H <= 0 || edit.X+edit.W > w || (edit.X > list.X+200) != (w >= 800) {
+			t.Fatalf("workspace width %g: filter=%+v action=%+v", w, list, edit)
+		}
+		t.Logf("width %g: filter=%+v action=%+v", w, list, edit)
+	}
+	app.OpenRoute("automations")
+	page := ui.NewTester(app.View, 900, 600)
+	t.Cleanup(page.Close)
+	list, _ := page.Find("All")
+	edit, ok := page.Find("Edit")
+	if !ok || edit.X > list.X+200 || edit.Y <= list.Y || edit.Y+edit.H > 600 {
+		t.Fatalf("narrow shell: filter=%+v edit=%+v", list, edit)
+	}
+	second, found := page.Find("Weekly check")
+	if !found || second.H < 30 || second.Y+second.H > edit.Y {
+		t.Fatalf("second task not visible in narrow list: %+v", second)
+	}
+	if err := page.Click("Weekly check"); err != nil {
+		t.Fatal(err)
+	}
+	if app.automationUI.SelectedID != "two" {
+		t.Fatal("second task did not receive the click")
+	}
+	if err := page.Click("Edit"); err != nil {
+		t.Fatal(err)
+	}
+	if !app.automationUI.Open || app.automationUI.Draft.ID != "two" {
+		t.Fatal("wrong selected automation")
 	}
 }

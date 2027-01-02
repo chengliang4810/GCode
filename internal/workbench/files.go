@@ -21,47 +21,68 @@ func (s *State) codeFont() editor.Font {
 	return editor.Font{Family: design.MonoFont(a.CodeFont), Size: size}
 }
 
-func (s *State) visibleFile(file contracts.File) bool {
-	return visibleFileFor(file, s.ProjectID, s.snapshot.Settings.Files.ShowHidden)
-}
-
-func visibleFileFor(file contracts.File, projectID string, showHidden bool) bool {
+func visibleFileFor(file *contracts.File, projectID string, showHidden bool) bool {
 	if file.ProjectID != projectID {
 		return false
 	}
-	if !showHidden {
-		for _, part := range strings.Split(strings.ReplaceAll(file.Path, "\\", "/"), "/") {
-			if strings.HasPrefix(part, ".") && part != "." && part != ".." {
-				return false
-			}
+	if showHidden {
+		return true
+	}
+	for part := range strings.FieldsFuncSeq(file.Path, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if strings.HasPrefix(part, ".") && part != "." && part != ".." {
+			return false
 		}
 	}
 	return true
 }
 
-func (s *State) filesIn(parent string) []contracts.File {
-	if s.fileChildrenIndex == nil || s.fileIndexProject != s.ProjectID || s.fileIndexHidden != s.snapshot.Settings.Files.ShowHidden {
-		s.fileChildrenIndex = make(map[string][]contracts.File)
-		s.fileByID = make(map[string]int)
-		s.fileIndexProject = s.ProjectID
-		s.fileIndexHidden = s.snapshot.Settings.Files.ShowHidden
-		for i, file := range s.explorerFiles() {
-			if s.visibleFile(file) {
-				s.fileByID[file.ID] = i
-				s.fileChildrenIndex[file.ParentID] = append(s.fileChildrenIndex[file.ParentID], file)
-			}
+type fileNode struct {
+	ID    string
+	index int
+}
+
+func sameFileList(a, b []contracts.File) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	return len(a) == 0 || &a[0] == &b[0] || slices.Equal(a, b)
+}
+
+func (s *State) invalidateFileIndex() {
+	s.fileChildrenIndex, s.fileByID = nil, nil
+	s.fileIndexProject = s.ProjectID
+	s.fileIndexHidden = s.snapshot.Settings.Files.ShowHidden
+}
+
+func (s *State) filesIn(parent string) []fileNode {
+	hidden := s.snapshot.Settings.Files.ShowHidden
+	if s.fileChildrenIndex != nil && s.fileIndexProject == s.ProjectID && s.fileIndexHidden == hidden {
+		return s.fileChildrenIndex[parent]
+	}
+	s.invalidateFileIndex()
+	s.fileChildrenIndex = make(map[string][]fileNode)
+	files := s.explorerFiles()
+	names := make([]string, len(files))
+	for i := range files {
+		file := &files[i]
+		if !visibleFileFor(file, s.ProjectID, hidden) {
+			continue
 		}
-		for _, files := range s.fileChildrenIndex {
-			slices.SortStableFunc(files, func(a, b contracts.File) int {
-				if a.Kind == "directory" && b.Kind != "directory" {
-					return -1
-				}
-				if a.Kind != "directory" && b.Kind == "directory" {
-					return 1
-				}
-				return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
-			})
+		names[i] = strings.ToLower(file.Name)
+		s.fileChildrenIndex[file.ParentID] = append(s.fileChildrenIndex[file.ParentID], fileNode{ID: file.ID, index: i})
+	}
+	compare := func(a, b fileNode) int {
+		left, right := files[a.index].Kind == "directory", files[b.index].Kind == "directory"
+		if left && !right {
+			return -1
 		}
+		if right && !left {
+			return 1
+		}
+		return cmp.Compare(names[a.index], names[b.index])
+	}
+	for _, nodes := range s.fileChildrenIndex {
+		slices.SortStableFunc(nodes, compare)
 	}
 	return s.fileChildrenIndex[parent]
 }

@@ -92,19 +92,18 @@ func controlConversationMark(reserve func() float32) {
 		if mark, err := assets.AppMark(); err == nil {
 			ui.Icon(mark).Style(mygostyle.Width(size+5), mygostyle.Height(size+5), mygostyle.TextColor(mygostyle.Palette.Accent))
 		}
-		const word = "GCode"
-		frames := [...]string{"doeGC", "oGdeC", "GdeoC", "GeCdo", "GCdeo", "GCedo", "GCoed", word}
-		face := mygostyle.Of(mygostyle.FontSize(size), mygostyle.FontWeight(600), mygostyle.SingleLine(true), mygostyle.TextColor(mygostyle.Palette.Text))
-		progress := ui.NewAnimated(1, ui.Animation{Duration: 480 * time.Millisecond, Ease: ui.Linear})
-		ui.Text(func() string {
-			return frames[min(len(frames)-1, int(progress.Get()*float32(len(frames))))]
-		}).Label(word).Style(face, mygostyle.Width(ui.Current().ShapeText(word, face, 0).Width+2)).
-			OnHover(func(in bool) {
-				if in && progress.Settled() && !ui.Current().Preferences().ReduceMotion {
-					progress.Jump(0)
-					progress.Set(1)
-				}
-			})
+		ui.Text("GCode").Style(mygostyle.FontSize(size), mygostyle.FontWeight(600), mygostyle.SingleLine(true), mygostyle.TextColor(mygostyle.Palette.Text))
+	})
+}
+
+func controlEmptyWorkspace(key, glyph, label string, actions func()) {
+	ui.Column().Key(key).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Grow(1), mygostyle.Align(mygostyle.Center),
+		mygostyle.Justify(mygostyle.Center), mygostyle.Padding(16), mygostyle.Gap(12)).Children(func() {
+		icon(glyph, design.Controls().IconButtonSize)
+		ui.Text(label).Role(ui.RoleStatus).Label(label).Style(mygostyle.TextColor(mygostyle.Palette.TextMuted))
+		if actions != nil {
+			actions()
+		}
 	})
 }
 
@@ -602,7 +601,7 @@ func controlNavButton[Selected mygostyle.BoolValue](label string, selected Selec
 // behavior while allowing a scaled label to wrap and grow the row naturally.
 // The regular controlNavButton remains fixed to its existing single-line
 // geometry for callers whose labels are known to fit.
-func controlNavButtonNatural(label string, selected bool) ui.Element {
+func controlNavButtonNatural(label string, selected func() bool) ui.Element {
 	return controlNavButtonVariant(label, selected, true)
 }
 

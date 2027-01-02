@@ -82,16 +82,14 @@ func (a *App) currentBoard() contracts.Board {
 func (a *App) emptyBoardWorkspace() {
 	state := &a.boardUI
 	state.pageRevision.Get()
-	ui.Column().Key("board-empty").Style(s.Width(s.Fill), s.Grow(1), s.Align(s.Center),
-		s.Justify(s.Center), s.Padding(16), s.Gap(12)).Children(func() {
-		icon("widget", 28)
-		ui.Text(tr("No boards")).Style(s.TextColor(s.Palette.TextMuted))
-		if len(a.state.Projects) == 0 {
-			ui.Text(tr("Add a project to create a board."))
+	if len(a.state.Projects) == 0 {
+		controlEmptyWorkspace("board-empty", "checklist", tr("Add a project to create a board."), func() {
 			buttonWithIcon(tr("Add project"), "plus", designsystem.ButtonPrimary).
 				Key("board-add-project").OnClick(a.openNewProject)
-			return
-		}
+		})
+		return
+	}
+	controlEmptyWorkspace("board-empty", "checklist", tr("No boards"), func() {
 		buttonWithIcon(tr("New board"), "plus", designsystem.ButtonPrimary).
 			Key("board-new").Disabled(state.busy.Get).OnClick(a.newBoard)
 	})

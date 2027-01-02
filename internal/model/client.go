@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -221,7 +222,22 @@ func (g *Gateway) encode(input Request, target adapterTarget) ([]byte, error) {
 	if input.Temperature != nil && len(target.model.ReasoningLevels) == 0 {
 		payload["temperature"] = *input.Temperature
 	}
-	return json.Marshal(payload)
+	// MarshalWrite appends directly to a bytes.Buffer and keeps 25% spare
+	// capacity. Reserve it here to avoid copying large histories on final flush.
+	size := len(input.System) + 128*len(input.History)
+	for i := range input.History {
+		m := &input.History[i]
+		size += max(len(m.Text), len(replayData(*m, target.scope)))
+		for j := range m.Images {
+			size += len(m.Images[j].Data)
+		}
+	}
+	var body bytes.Buffer
+	body.Grow(size + size/4)
+	if err := jsonv2.MarshalWrite(&body, payload, json.DefaultOptionsV1()); err != nil {
+		return nil, err
+	}
+	return body.Bytes(), nil
 }
 
 // StreamWithAttempts observes each physical request for accounting. The retry

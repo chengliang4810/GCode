@@ -2,6 +2,7 @@ package model
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -73,16 +74,20 @@ func newStreamState() streamState {
 func (s *streamState) completed() bool  { return s.complete }
 func (s *streamState) snapshot() Result { return s.result }
 
+// Grow geometrically for streams with thousands of small fragments. Builders
+// only append, so previously published strings remain immutable.
+func appendFragment(b *strings.Builder, piece string) string {
+	b.Grow(len(piece))
+	b.WriteString(piece)
+	return b.String()
+}
+
 func (s *streamState) add(delta Delta) {
-	// Builders only append: strings already returned by snapshot remain
-	// immutable, while each delta still reaches emit immediately.
 	if delta.Text != "" {
-		s.text.WriteString(delta.Text)
-		s.result.Message.Text = s.text.String()
+		s.result.Message.Text = appendFragment(&s.text, delta.Text)
 	}
 	if delta.Reasoning != "" {
-		s.reasoning.WriteString(delta.Reasoning)
-		s.result.Message.Reasoning = s.reasoning.String()
+		s.result.Message.Reasoning = appendFragment(&s.reasoning, delta.Reasoning)
 	}
 }
 
@@ -101,15 +106,13 @@ func (c *streamCall) append(name, arguments string) {
 		if c.name.Len() == 0 {
 			c.name.WriteString(c.Name)
 		}
-		c.name.WriteString(name)
-		c.Name = c.name.String()
+		c.Name = appendFragment(&c.name, name)
 	}
 	if arguments != "" {
 		if c.arguments.Len() == 0 {
 			c.arguments.WriteString(c.Arguments)
 		}
-		c.arguments.WriteString(arguments)
-		c.Arguments = c.arguments.String()
+		c.Arguments = appendFragment(&c.arguments, arguments)
 	}
 }
 
@@ -172,12 +175,12 @@ func (s *streamState) finish() (Result, error) {
 		if strings.TrimSpace(call.Name) == "" {
 			return invalid("name", "is missing")
 		}
-		var args map[string]json.RawMessage
-		if err := json.Unmarshal([]byte(call.Arguments), &args); err != nil {
-			return invalid("arguments", "must be a valid JSON object")
-		}
-		if args == nil {
+		args := strings.Trim(call.Arguments, " \t\r\n")
+		if args == "null" {
 			return invalid("arguments", "must be a JSON object")
+		}
+		if !strings.HasPrefix(args, "{") || !json.Valid([]byte(args)) {
+			return invalid("arguments", "must be a valid JSON object")
 		}
 		if seen[call.ID] {
 			return s.result, errors.New("model returned duplicate tool call IDs")
@@ -208,16 +211,14 @@ func decodeStream(reader io.Reader, decoder streamDecoder, emit func(Delta) erro
 	}
 	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 4096), maxStreamEventBytes)
-	var data []string
-	eventBytes := 0
+	var data strings.Builder
 	received := false
 	process := func(atEOF bool) error {
-		if len(data) == 0 {
+		if data.Len() == 0 {
 			return nil
 		}
-		payload := strings.Join(data, "\n")
-		data = nil
-		eventBytes = 0
+		payload := strings.TrimSuffix(data.String(), "\n")
+		data.Reset()
 		if payload == "" {
 			return nil
 		}
@@ -252,21 +253,22 @@ func decodeStream(reader io.Reader, decoder streamDecoder, emit func(Delta) erro
 		return result, err
 	}
 	for scanner.Scan() {
-		line := scanner.Text()
-		if line == "" {
+		line := scanner.Bytes()
+		if len(line) == 0 {
 			if err := process(false); err != nil {
 				return decoder.snapshot(), err
 			}
 			if decoder.completed() {
 				return finish()
 			}
-		} else if strings.HasPrefix(line, "data:") {
-			part := strings.TrimPrefix(strings.TrimPrefix(line, "data:"), " ")
-			eventBytes += len(part) + 1
-			if eventBytes > maxStreamEventBytes {
+		} else if part, ok := bytes.CutPrefix(line, []byte("data:")); ok {
+			part = bytes.TrimPrefix(part, []byte(" "))
+			if data.Len()+len(part)+1 > maxStreamEventBytes {
 				return decoder.snapshot(), ErrStreamLimit
 			}
-			data = append(data, part)
+			data.Grow(len(part) + 1)
+			data.Write(part)
+			data.WriteByte('\n')
 		}
 	}
 	if err := scanner.Err(); err != nil {

@@ -27,13 +27,19 @@ import (
 // changed, the cursor's and those of the selection, the search and the
 // link under the pointer. Each row of the grid is an element of its own.
 //
+// Screen readers read the view as a read-only text field: the rows in view
+// as its text, the cursor where it shows or what is selected over them,
+// each row where it is, and what a program writes read out as it arrives,
+// at most half a second apart and never on a full-screen program's screen.
+//
 // A key goes, in order, to Options.OnKey, to the terminal's keybinds
 // (Options.Keybinds, over DefaultKeybinds: Command+C and Command+V copy
 // and paste on macOS, as do Control+Shift+C and Control+Shift+V
 // elsewhere), and to the program; the keys it leaves go on to the
 // window's shortcuts. Other Command keys on macOS never reach the program,
 // and go to the app's shortcuts, but for one a performable keybind leaves.
-// The Edit menu's roles copy, paste and select all too; its Copy is
+// The Edit menu's roles copy, paste and select all too, and the View menu's
+// zoom roles zoom as their keys do; Edit's Copy is
 // enabled only with a selection, or for Command+C bound as a performable
 // copy, which the menu takes on macOS. The wheel scrolls the scrollback unless the program
 // takes the mouse, and zooms with Control held (Command on macOS;
@@ -67,9 +73,17 @@ func View(t *Terminal) ui.Element {
 			c.Post(refresh)
 		}
 	}
+	t.mu.Lock()
+	t.stopCompression()
 	t.draw.Store(&draw)
+	t.mu.Unlock()
 	root.Draw(v.paintRoot)
 	root.TextClient(v)
+	// Screen readers read the view as a read-only text field of the screen:
+	// its text, the cursor or a selection, and where its rows are; what a
+	// program writes is read out as it arrives (access.go). Read-only is
+	// what they are told: input methods still type through TextClient.
+	root.Role(ui.RoleTextField).Multiline(true).ReadOnly(true).AccessText(v.accessText)
 	root.OnKey(v.keyDown)
 	root.OnFocus(v.focus)
 	// A finger selects across, and scrolls up and down.
@@ -121,6 +135,7 @@ func View(t *Terminal) ui.Element {
 	ui.OnCleanup(func() {
 		if v.root == root {
 			v.resetPointer()
+			v.focused, v.preedit, v.pending, v.textTakenKey = false, "", nil, 0
 			v.reportHover(hoveredLink{})
 			v.reportSelection(SelectionState{})
 		}
@@ -130,6 +145,10 @@ func View(t *Terminal) ui.Element {
 			// left to free the encoders and the selection gesture.
 			t.mu.Lock()
 			v.release()
+			if !t.closed && t.opts.Scrollback >= 0 {
+				t.compression = &compression{}
+				t.scheduleCompression()
+			}
 			t.mu.Unlock()
 		}
 	})
@@ -234,10 +253,13 @@ func (t *Terminal) viewOf(c *ui.Context) *view {
 	if v == nil {
 		v = &view{t: t, painterGen: -1}
 		v.shaped.init(4096)
-		t.v = v
+		t.mu.Lock()
+		t.v = v // which swap reads from any goroutine
+		t.mu.Unlock()
 	}
 	v.stopTimers()
 	v.resetPointer()
+	v.focused, v.preedit, v.pending, v.textTakenKey = false, "", nil, 0
 	v.c = c
 	v.rows0 = ui.NewSignal(0)
 	v.rowEls = v.rowEls[:0]
@@ -245,6 +267,8 @@ func (t *Terminal) viewOf(c *ui.Context) *view {
 	v.blinkStart = c.Now()
 	v.box, v.pscale = ui.Rect{}, 0
 	v.lines = v.lines[:0]
+	v.announced = nil
+	v.accessSeq++
 	return v
 }
 
@@ -354,8 +378,10 @@ type view struct {
 	gesture *vt.Gesture
 
 	// pending is a key that types text, until the text comes; preedit
-	// is an input method's composition and its caret.
+	// is an input method's composition and its caret. textTakenKey is
+	// the key of text OnText took, whose release is not sent.
 	pending      *pendingKey
+	textTakenKey vt.Key
 	preedit      string
 	preeditCaret int
 
@@ -412,20 +438,19 @@ type view struct {
 	// smooth moves the scrollback on the frame clock (frames), and pull
 	// is how far it pulls the content down past the viewport's top row,
 	// in DIPs, under a row (smooth.go); painted is the pull the rows last
-	// painted at. above is the row above the viewport, from rsAbove, a
-	// render state of the viewport a row up, while aboveOK.
+	// painted at. above is the row above the viewport, while aboveOK.
 	smooth     smoothScroll
 	frames     *ui.FrameLoop
 	pull       float32
 	paintedAt  float32
 	pullBottom bool
-	rsAbove    *vt.RenderState
 	above      rowCache
 	aboveOK    bool
-	scrolledX  float32 // horizontal, while a program takes the mouse
-	zoomed     float32 // wheel with the zoom modifier not yet a notch
-	scrollZoom bool    // a touchpad scroll gesture zooms, from how it began
-	ticking    bool    // an autoscroll tick is due
+	scrolledX  float32   // horizontal, while a program takes the mouse
+	zoomed     float32   // wheel with the zoom modifier not yet a notch
+	scrollZoom bool      // a touchpad scroll gesture zooms, from how it began
+	ticking    bool      // an autoscroll tick is due
+	tickAt     time.Time // when the next autoscroll tick runs
 	// middlePaste asks input to paste once pointerEvent releases t.mu.
 	middlePaste bool
 	// touched is a finger's press while it may yet scroll (finger).
@@ -439,14 +464,25 @@ type view struct {
 
 	// searched is the search's status OnSearch was last told; matches are
 	// the cells of the matches the viewport shows, as of the last refresh,
-	// found in matchBuf.
+	// found in matchBuf, and aboveMatches those of the row above it.
 	searched SearchStatus
 	matches  []matchSpan
 	matchBuf []vt.Selection
 
+	aboveMatches []matchSpan
+
 	// toldTop says OnNearTop was called for the view's top row toldAt.
 	toldTop bool
 	toldAt  uint64
+
+	// What assistive technology reads (access.go): the screen as it last
+	// read it, made at accessSeq, the lines of it that were told of new
+	// output (announce), and the timer waiting to tell.
+	access        accessScreen
+	accessBuilt   uint64
+	accessSeq     uint64
+	announced     []string
+	announceTimer func()
 	// built and painted count the rows made from the screen's cells and
 	// the rows painted, for the tests' budgets.
 	built, painted int
@@ -470,6 +506,7 @@ func (v *view) invalidate() { v.t.redraw() }
 // reports what is hovered then.
 func (v *view) resetPointer() {
 	v.selecting, v.extending, v.ticking, v.barHeld, v.linkPress = false, false, false, false, false
+	v.tickAt = time.Time{}
 	v.reporting, v.touched = false, nil
 	v.inView, v.overBar, v.barHover = false, false, false
 	v.shownHover = nil
@@ -482,7 +519,7 @@ func (v *view) resetPointer() {
 
 // stopTimers stops what the view waits on.
 func (v *view) stopTimers() {
-	for _, stop := range []*func(){&v.blinkTimer, &v.holdTimer, &v.tickTimer, &v.searchTimer} {
+	for _, stop := range []*func(){&v.blinkTimer, &v.holdTimer, &v.tickTimer, &v.searchTimer, &v.announceTimer} {
 		if *stop != nil {
 			(*stop)()
 			*stop = nil
@@ -514,10 +551,12 @@ func (v *view) cancel(slot *func()) {
 func (v *view) focus(in bool) {
 	v.focused = in
 	v.blinkStart = v.now()
+	v.pending = nil
+	v.textTakenKey = 0
 	if !in {
 		// Input methods drop their composition with the focus; the
 		// primary button stops selecting.
-		v.preedit, v.pending = "", nil
+		v.preedit = ""
 	}
 	t := v.t
 	t.mu.Lock()
@@ -554,12 +593,33 @@ func (v *view) paintRoot(p *ui.Painter, r ui.Rect) {
 	if !t.opts.Transparent || v.colors.Background != rgb(v.theme.Background) {
 		p.Fill(r, color(v.colors.Background), 0)
 	}
-	v.drawAbove(p, r)
-	if t.opts.PaddingColor != PaddingBackground {
+	if v.pull > 0 {
+		// The grid reaches past the view while it is pulled down, and the
+		// view's Overflow clips its children only, not what it paints.
+		p.Clip(r, 0, func() { v.paintUnder(p, r) })
+		return
+	}
+	v.paintUnder(p, r)
+}
+
+// paintUnder paints what shows under the rows: the row above them, the
+// padding and the cursor's painter.
+func (v *view) paintUnder(p *ui.Painter, r ui.Rect) {
+	if v.t.opts.PaddingColor != PaddingBackground {
 		ox, oy, cw, ch, _ := v.grid(r)
 		v.extendPadding(p, r, ox, oy, cw, ch)
 	}
+	v.drawRow(p, aboveRow, r)
 	v.paintCursor(p, CursorUnder, r)
+}
+
+// pullPx returns how far the content is pulled down past the top row, in
+// whole device pixels, matching grid.
+func (v *view) pullPx() float32 {
+	if v.pull == 0 || v.scale == 0 {
+		return 0
+	}
+	return float32(math.Round(float64(v.pull * v.scale)))
 }
 
 // grid returns where the grid starts in the window, the size of a cell
@@ -571,7 +631,7 @@ func (v *view) grid(r ui.Rect) (ox, oy, cw, ch, base float32) {
 	ox = (float32(math.Round(float64(r.X*s))) + float32(v.ox)) / s
 	oy = (float32(math.Round(float64(r.Y*s))) + float32(v.oy)) / s
 	// Pulled down past the top row, in whole device pixels.
-	oy += float32(math.Round(float64(v.pull*s))) / s
+	oy += v.pullPx() / s
 	return ox, oy, cw, ch, float32(v.baseline) / s
 }
 
@@ -655,8 +715,13 @@ func (v *view) refresh() {
 		v.painterChanged = false
 	}
 	if v.ticking {
-		v.after(&v.tickTimer, 40*time.Millisecond)
+		wait := autoscrollPeriod
+		if !v.tickAt.IsZero() {
+			wait = max(v.tickAt.Sub(now), time.Millisecond)
+		}
+		v.after(&v.tickTimer, wait)
 	} else {
+		v.tickAt = time.Time{}
 		v.cancel(&v.tickTimer)
 	}
 }
@@ -703,11 +768,13 @@ func (v *view) update(now time.Time, all bool) {
 		v.lines = v.lines[:0]
 		v.root.Repaint()
 		v.rows0.Set(0)
+		v.accessSeq++ // what assistive technology reads went with the screen
+		v.announced = nil
+		v.cancel(&v.announceTimer)
 		return
 	}
 	size := gridSize{v.cols, v.rows, v.cellW, v.cellH}
 	onResize := t.viewResize(size)
-	t.selectionGrid = v.selectionLayout()
 	v.cancelSelectionDrag()
 	if t.rebuilt {
 		// PrependHistory swapped in another emulator: no row of the last
@@ -715,8 +782,19 @@ func (v *view) update(now time.Time, all bool) {
 		t.rebuilt = false
 		all = true
 	}
-	if v.ticking && v.gesture != nil {
-		v.autoscroll()
+	if v.ticking && (v.extending || v.gesture != nil) {
+		if v.tickAt.IsZero() {
+			v.tickAt = now.Add(autoscrollPeriod)
+		} else if !now.Before(v.tickAt) {
+			v.autoscroll()
+			if v.ticking {
+				v.tickAt = now.Add(autoscrollPeriod)
+			} else {
+				v.tickAt = time.Time{}
+			}
+		}
+	} else {
+		v.tickAt = time.Time{}
 	}
 	// Output can change the target without moving its cells. Use the
 	// new grid for both the hit test and the preview's rectangle.
@@ -752,6 +830,7 @@ func (v *view) update(now time.Time, all bool) {
 		// viewport went to the bottom from above it (stepScroll).
 		v.stepScroll(t.term, now)
 	}
+	t.selectionGrid = v.selectionLayout()
 	held := t.held
 	if !held {
 		t.stateForUpdate().BeginUpdate(t.term)
@@ -761,11 +840,16 @@ func (v *view) update(now time.Time, all bool) {
 	tc, tr := t.term.Size()
 	oldMatches := append(v.shownMatches[:0], v.matches...)
 	v.matches, v.matchBuf = t.viewportMatches(v.matches, v.matchBuf, tc, tr)
+	// While a synchronized update holds the frame, the row above stays too:
+	// reading it would take the changes the view's render state has yet to.
+	var above *vt.RenderState
 	if !held {
 		v.readImages(t.term)
+		above = v.beginAbove(t.term)
 	}
+	v.matches = append(v.matches, v.aboveMatches...)
 	reportSelection := !held && t.opts.OnSelectionChange != nil
-	above := v.pull > 0 && v.beginAbove(t.term)
+	live := t.term.AtBottom() && !t.term.AltScreen()
 	t.mu.Unlock()
 	rs := t.rs
 	if !held {
@@ -779,16 +863,32 @@ func (v *view) update(now time.Time, all bool) {
 	if colors != v.colors || contrast != v.contrast || len(prev) != rows || all {
 		prev = nil
 	}
-	every := prev == nil || rs.Dirty() == vt.Full
+	dirty := rs.Dirty()
+	every := prev == nil || dirty == vt.Full
 	v.colors, v.contrast, v.cursor = colors, contrast, rs.Cursor()
 	v.updateRows(rs, prev, every, cols, rows)
 	rs.Clean()
 	t.rmu.Unlock()
+	if dirty != vt.Clean || all || v.pull != v.paintedAt {
+		// What the terminal shows or where its rows lie changed: what
+		// assistive technology reads of it is stale (access.go).
+		v.accessSeq++
+	}
+	if v.announced == nil {
+		if live {
+			// The screen as the view came to it is no news; what comes
+			// after it is.
+			v.announced = append([]string{}, v.screen().lines...)
+		}
+	} else if dirty != vt.Clean {
+		v.scheduleAnnounce()
+	}
+	if prev == nil {
+		v.above.ok = false
+	}
 	aboveChanged := false
-	if above {
-		v.aboveOK, aboveChanged = v.endAbove(cols)
-	} else {
-		v.aboveOK = false
+	if !held {
+		v.aboveOK, aboveChanged = v.endAbove(above, cols)
 	}
 	// Close takes both locks. If the callback closed the terminal, its
 	// redraw will clear the view. Don't report a link from the old grid.
@@ -806,7 +906,9 @@ func (v *view) update(now time.Time, all bool) {
 	// they changed.
 	v.rows0.Set(len(v.lines))
 	repaint := func(y int) {
-		if y >= 0 && y < len(v.rowEls) {
+		if y == aboveRow && v.aboveOK {
+			v.root.Repaint()
+		} else if y >= 0 && y < len(v.rowEls) {
 			v.rowEls[y].Repaint()
 		}
 	}
@@ -900,6 +1002,7 @@ func (v *view) update(now time.Time, all bool) {
 			for y := range v.lines {
 				repaint(y)
 			}
+			repaint(aboveRow)
 		}
 		v.shownImages = append(v.shownImages[:0], v.images...)
 		v.shownVirtual = nv
@@ -971,7 +1074,10 @@ type pendingKey struct {
 	command bool
 }
 
-const blinkPeriod = 600 * time.Millisecond
+const (
+	blinkPeriod      = 600 * time.Millisecond
+	autoscrollPeriod = 40 * time.Millisecond
+)
 
 // answerReads answers the program's reads of the clipboard as the frame
 // builds, in order, since an OSC 52 reply doesn't tell which read it
@@ -1165,10 +1271,6 @@ func (v *view) release() {
 		v.gesture.Free(v.t.term)
 		v.gesture = nil
 	}
-	if v.rsAbove != nil {
-		v.rsAbove.Free()
-		v.rsAbove = nil
-	}
 	v.aboveOK = false
 	v.settleScroll()
 }
@@ -1180,7 +1282,7 @@ func (v *view) caret() ui.Rect {
 	}
 	cw, ch := float32(v.cellW)/v.scale, float32(v.cellH)/v.scale
 	x := float32(v.ox)/v.scale + float32(v.caretCell[0])*cw
-	y := float32(v.oy)/v.scale + float32(v.caretCell[1])*ch
+	y := (float32(v.oy)+v.pullPx())/v.scale + float32(v.caretCell[1])*ch
 	return ui.Rect{X: x, Y: y, W: cw, H: ch}
 }
 
@@ -1361,13 +1463,19 @@ func (v *view) PointerCursor(x, y float32) style.CursorShape {
 	return v.pointerAt
 }
 
-// Command does what the Edit menu's copy, paste and select all ask
-// (ui.TextClient).
+// Command does what the Edit menu's copy, paste and select all, and the
+// View menu's zoom, ask (ui.TextClient).
 func (v *view) Command(name string, run bool) bool {
 	switch name {
 	case "copy":
 		return v.copyCommand(run)
 	case "paste", "selectAll":
+	case "zoomIn":
+		return v.zoomCommand(ui.KeyEqual, run)
+	case "zoomOut":
+		return v.zoomCommand(ui.KeyMinus, run)
+	case "resetZoom":
+		return v.zoomCommand(ui.Key0, run)
 	default:
 		return false
 	}
@@ -1379,6 +1487,32 @@ func (v *view) Command(name string, run bool) bool {
 		}
 	}
 	return true
+}
+
+// zoomCommand does, or tells whether it would act, what the keybinds give
+// the View menu's zoom key. On macOS the menu takes the key (and Command+Plus,
+// Command+Shift+=, for Zoom In) before the view sees it. A key not bound to a
+// zoom is left to the app's shortcuts.
+func (v *view) zoomCommand(key ui.Key, run bool) bool {
+	mods := ui.Cmd
+	if key == ui.KeyEqual && v.c.Modifiers() == ui.Cmd|ui.Shift {
+		mods = ui.Cmd | ui.Shift
+	}
+	b, ok := v.t.binding(mods, key)
+	if (!ok || !isZoomAction(b.Action)) && key == ui.KeyEqual && v.c.Modifiers()&ui.Cmd == 0 {
+		b, ok = v.t.binding(ui.Cmd|ui.Shift, key)
+	}
+	if !ok || !isZoomAction(b.Action) {
+		return false
+	}
+	if run {
+		v.perform(b.Action, b.Performable)
+	}
+	return true
+}
+
+func isZoomAction(a Action) bool {
+	return a == ActionIncreaseFontSize || a == ActionDecreaseFontSize || a == ActionResetFontSize
 }
 
 // copyCommand does, or tells whether it would act, the Edit menu's copy.
@@ -1470,8 +1604,12 @@ func (v *view) keyDown(ev ui.KeyEvent) bool {
 	}
 	t := v.t
 	if on := t.opts.OnKey; on != nil && on(ev.Mods, ev.Key) {
-		k, _ := vtKey(ev.Key)
-		v.pending = &pendingKey{key: k, taken: true}
+		// Where OnKey moved the focus, the text and the release go there: a
+		// key kept here would drop the first text typed once it is back.
+		if v.focused {
+			k, _ := vtKey(ev.Key)
+			v.pending = &pendingKey{key: k, taken: true}
+		}
 		return true
 	}
 	mac := goos == "darwin"
@@ -1480,8 +1618,10 @@ func (v *view) keyDown(ev ui.KeyEvent) bool {
 	if b, ok := t.binding(mods, key); ok {
 		if v.perform(b.Action, b.Performable) || !b.Performable {
 			// Its text and release are the binding's too.
-			k, _ := vtKey(key)
-			v.pending = &pendingKey{key: k, taken: true}
+			if v.focused {
+				k, _ := vtKey(key)
+				v.pending = &pendingKey{key: k, taken: true}
+			}
 			return true
 		}
 		// A performable binding that did nothing: the key goes to the
@@ -1631,6 +1771,10 @@ func (v *view) KeyReleased(ev ui.KeyEvent) bool {
 		return false
 	}
 	k, unshifted := vtKey(ev.Key)
+	if v.textTakenKey != 0 && v.textTakenKey == k {
+		v.textTakenKey = 0
+		return true
+	}
 	if p := v.pending; p != nil && p.taken && p.key == k {
 		// The release of a key OnKey or a keybind took, Command held or
 		// not.
@@ -1668,12 +1812,27 @@ func (v *view) KeyReleased(ev ui.KeyEvent) bool {
 // typed sends text typed or committed by an input method.
 func (v *view) typed(text string) {
 	v.preedit = ""
+	v.textTakenKey = 0
 	p := v.pending
 	v.pending = nil
 	if p != nil && (p.taken || p.sent) {
 		return // the text of a key OnKey took, or sent as Alt
 	}
 	if p == nil {
+		if on := v.t.opts.OnText; on != nil && on(text) {
+			// Keep the release of a key that only typed this text from
+			// reaching the program, without keeping the next text from
+			// coming. Where OnText moved the focus, the release goes there.
+			if v.focused {
+				if r, size := utf8.DecodeRuneInString(text); size == len(text) && r != utf8.RuneError {
+					if k, _, _ := keyOfRune(r); k != vt.KeyUnidentified {
+						v.textTakenKey = k
+					}
+				}
+			}
+			v.invalidate()
+			return
+		}
 		// Text without a key: of an input method, or every key typing
 		// text on Linux.
 		r, size := utf8.DecodeRuneInString(text)
@@ -1908,7 +2067,7 @@ func (v *view) cellAt(x, y float32) (col, row int) {
 		return 0, 0
 	}
 	col = int(math.Floor(float64((x*v.scale - float32(v.ox)) / float32(v.cellW))))
-	row = int(math.Floor(float64((y*v.scale - float32(v.oy) - v.pull*v.scale) / float32(v.cellH))))
+	row = int(math.Floor(float64((y*v.scale - float32(v.oy) - v.pullPx()) / float32(v.cellH))))
 	return max(0, min(col, v.cols-1)), max(0, min(row, v.rows-1))
 }
 
@@ -1928,11 +2087,11 @@ func (v *view) pointerEvent(ev ptrEvent) bool {
 	v.pointer = [2]float32{ev.x, ev.y}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if ev.kind == ui.PointerPress && (v.pull != 0 || v.smooth.moving()) {
-		// A press stops the scrollback on the rows it shows, once the press
-		// is mapped to the cell drawn under it (cellAt counts the pull):
-		// what it selects, or drags, goes on at whole rows.
-		defer v.settleScroll()
+	if ev.kind == ui.PointerPress && v.smooth.moving() {
+		// A press stops an in-flight scroll right where the rows are drawn,
+		// keeping any sub-row pull so clicking or starting a drag does not
+		// jump the content under the pointer.
+		v.smooth.stop()
 	}
 	if t.term == nil || v.cellW == 0 {
 		return false
@@ -1944,6 +2103,7 @@ func (v *view) pointerEvent(ev ptrEvent) bool {
 			v.gesture.Reset(t.term)
 		}
 		v.selecting, v.extending, v.ticking, v.barHeld, v.linkPress = false, false, false, false, false
+		v.tickAt = time.Time{}
 		v.reporting, v.middleHeld = false, false
 		if t.selectionDrag {
 			t.selectionPointer, t.selectionDrag = false, false
@@ -2053,6 +2213,7 @@ func (v *view) pointerEvent(ev ptrEvent) bool {
 			return false
 		}
 		v.selecting, v.ticking = false, false
+		v.tickAt = time.Time{}
 		t.selectionDrag = false
 		ref, ok := t.term.CellAt(col, row)
 		if v.extending {
@@ -2175,7 +2336,7 @@ func (v *view) linkRect(h linkSpans) ui.Rect {
 	cw, ch := float32(v.cellW)/v.scale, float32(v.cellH)/v.scale
 	return ui.Rect{
 		X: float32(v.ox)/v.scale + float32(minCol)*cw,
-		Y: float32(v.oy)/v.scale + float32(minRow)*ch,
+		Y: (float32(v.oy)+v.pullPx())/v.scale + float32(minRow)*ch,
 		W: float32(maxCol-minCol) * cw,
 		H: float32(maxRow-minRow+1) * ch,
 	}
@@ -2350,9 +2511,18 @@ func (v *view) hyperlinkAt(col, row int) string {
 	return ""
 }
 
-// geometry is the grid in pixels, for selection gestures.
+// viewHeightPx is the view's height in device pixels, falling back to the
+// grid's bottom edge before the first layout.
+func (v *view) viewHeightPx() int {
+	if h := int(math.Round(float64(v.size[1] * v.scale))); h > 0 {
+		return h
+	}
+	return v.oy + v.rows*v.cellH
+}
+
+// geometry is the grid and view height in pixels, for selection gestures.
 func (v *view) geometry() vt.Geometry {
-	return vt.Geometry{Columns: v.cols, CellWidth: v.cellW, PadLeft: v.ox, Height: v.oy + v.rows*v.cellH}
+	return vt.Geometry{Columns: v.cols, CellWidth: v.cellW, PadLeft: v.ox, Height: v.viewHeightPx()}
 }
 
 // autoscroll scrolls a selection dragged past the top or the bottom; t.mu
@@ -2369,16 +2539,26 @@ func (v *view) autoscroll() {
 		v.ticking = false
 		return
 	}
-	t.term.ScrollBy(dir)
-	col, row := v.cellAt(v.pointer[0], v.pointer[1])
+	if dir > 0 {
+		v.pullBottom = false
+	}
 	if v.extending {
+		t.term.ScrollBy(dir)
+		if v.pull != 0 && (t.term.AltScreen() || t.term.AtBottom() && !v.pullBottom || t.term.Scrollbar().Offset == 0) {
+			v.pull = 0
+		}
+		col, row := v.cellAt(v.pointer[0], v.pointer[1])
 		if ref, ok := t.term.CellAt(col, row); ok {
 			t.term.ExtendSelection(ref)
 		}
 		return
 	}
+	col, row := v.cellAt(v.pointer[0], v.pointer[1])
 	if s, ok := v.gesture.Tick(t.term, col, row, float64(v.pointer[0]*v.scale), float64(v.pointer[1]*v.scale), v.geometry(), false); ok {
 		t.term.SetSelection(&s)
+	}
+	if v.pull != 0 && (t.term.AltScreen() || t.term.AtBottom() && !v.pullBottom || t.term.Scrollbar().Offset == 0) {
+		v.pull = 0
 	}
 }
 
@@ -2386,19 +2566,26 @@ func (t *Terminal) selectionTextLocked() (string, bool) {
 	if t.term == nil {
 		return "", false
 	}
+	var text string
+	var ok bool
 	if t.opts.CopyVisibleOnly {
-		return t.term.VisibleSelectionText()
+		text, ok = t.term.VisibleSelectionText()
+	} else {
+		text, ok = t.term.SelectionText()
 	}
-	return t.term.SelectionText()
+	if ok {
+		t.afterScrollbackRead()
+	}
+	return text, ok
 }
 
 // selectionScrollDirection follows a Shift-click drag past either edge.
 func (v *view) selectionScrollDirection() int {
 	y := v.pointer[1] * v.scale
-	if y < float32(v.oy) {
+	if y < 0 {
 		return -1
 	}
-	if y >= float32(v.oy+v.rows*v.cellH) {
+	if y >= float32(v.viewHeightPx()) {
 		return 1
 	}
 	return 0
@@ -2432,7 +2619,7 @@ func (v *view) report(ev ptrEvent) bool {
 	}
 	pressed := v.reporting
 	v.mouse.Sync(t.term, v.ox*2+v.cols*v.cellW, v.oy*2+v.rows*v.cellH, v.cellW, v.cellH, v.ox, v.oy, pressed)
-	out := v.mouse.Encode(action, b, vtMods(ev.mods), ev.x*v.scale, ev.y*v.scale)
+	out := v.mouse.Encode(action, b, vtMods(ev.mods), ev.x*v.scale, ev.y*v.scale-v.pullPx())
 	if len(out) > 0 {
 		t.in.push(append([]byte(nil), out...))
 	}

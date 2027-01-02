@@ -34,7 +34,7 @@ func (tail *previewTail) preview(e entry, previousID string, previous json.RawMe
 			}
 		}
 		var err error
-		value, err = e.expand(previous)
+		value, err = e.expand(previous, false)
 		if err != nil {
 			return Node{}, nil, err
 		}

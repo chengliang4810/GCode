@@ -31,6 +31,9 @@ func (s *State) SwitchSession(id string) {
 		return
 	}
 	if s.scopeID == id {
+		if s.fileIndexProject != s.ProjectID {
+			s.syncExplorerProject()
+		}
 		s.RestoreBrowsers()
 		return
 	}

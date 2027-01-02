@@ -10,7 +10,7 @@ import (
 
 func (a *App) colorSchemesSettings() {
 	query := ui.NewSignal("")
-	search := designsystem.TextInputSignal(query).Placeholder(tr("Search themes"))
+	search := designsystem.SearchField(query).Placeholder(tr("Search themes"))
 	search.Element.Key("scheme-search").Label(tr("Search themes")).Style(style.Width(style.Fill))
 	size := ui.Current().Size()
 	catalog := design.Schemes()

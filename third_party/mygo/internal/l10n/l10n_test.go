@@ -14,6 +14,7 @@ import (
 
 	// The translations, which apps import for the languages they ship.
 	_ "github.com/egoist/mygo/locales/ja"
+	_ "github.com/egoist/mygo/locales/pt-PT"
 	_ "github.com/egoist/mygo/locales/zh-Hans"
 	_ "github.com/egoist/mygo/locales/zh-Hant"
 )
@@ -86,6 +87,10 @@ func TestMessages(t *testing.T) {
 		{In("zh-TW").Undo(), "復原"},
 		{In("zh-HK").MenuOpenRecent(), "打開最近使用過的檔案"},
 		{In("de").Undo(), "Undo"},
+		{In("pt-PT").Save(), "Guardar"},
+		{In("pt-AO").Save(), "Guardar"},
+		{In("pt-PT").UnmodifiedLines(0), "0 linhas não modificadas"},
+		{In("pt-PT").UnmodifiedLines(1), "1 linha não modificada"},
 		{In("en").MenuQuitApp("Notes"), "Quit Notes"},
 		{In("zh-Hans").MenuQuitApp("Notes"), "退出Notes"},
 		{In("zh-Hant").MenuAbout("Notes"), "關於Notes"},
@@ -104,6 +109,16 @@ func TestMessages(t *testing.T) {
 		{In("en").RemoveToken("Ada"), "Remove Ada"},
 		{In("en").HunkAction(In("en").Revert()), "Revert change"},
 		{In("en-XA").Close(), "[Çļöšé one]"},
+		{In("en").ToggleSwitch(), "toggle switch"},
+		{In("ja").ToggleSwitch(), "トグルスイッチ"},
+		{In("ja").Heading(), "見出し"},
+		{In("ja").RowHeader(), "行ヘッダー"},
+		{In("zh-Hans").SearchBox(), "搜索框"},
+		{In("zh-Hans").AlertDialog(), "警告对话框"},
+		{In("zh-TW").AlertDialog(), "警告對話方塊"},
+		{In("zh-Hant").TabPanel(), "索引標籤面板"},
+		{In("pt-PT").ContentInfo(), "informação de conteúdo"},
+		{In("de").Heading(), "heading"}, // the source language where nothing is translated
 	} {
 		if c.got != c.want {
 			t.Errorf("got %q, want %q", c.got, c.want)

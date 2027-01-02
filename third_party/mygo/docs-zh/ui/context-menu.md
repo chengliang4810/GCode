@@ -130,6 +130,14 @@ m.ItemStyle(s.Padding(2, 8), s.Radius(6))
 m.SeparatorStyle(s.Margin(4, 8))
 ```
 
+高亮颜色来自主题的 `MenuHighlight` 和其上的文字颜色 `MenuHighlightText`；留空（零值）时分别是主题的 `Accent` 和 `AccentText`，如同系统菜单使用强调色高亮。如果希望菜单高亮像行悬停那样显示，只需设置这两个字段，窗口中绘制的每个菜单（包括文本框菜单，以及选择器和组合框的选项）都会使用它们，而按钮和勾选控件仍保留强调色：
+
+```go
+theme := ui.LightTheme()
+theme.MenuHighlight, theme.MenuHighlightText = s.Palette.SurfaceHover, s.Palette.Text
+c.SetTheme(theme)
+```
+
 ### 窗口的每个菜单
 
 `Context.SetMenuPresentation(ui.PopoverMenus)` 按主题外观在窗口中绘制每个 `ContextMenu` 和 `Element.Menu`（包括[代码编辑器](code-editor.md)和[富文本编辑器](rich-text-editor.md)等控件的菜单），无需改动任何菜单函数。传入 `ui.SystemMenus` 恢复默认值：
@@ -149,7 +157,7 @@ ui.Effect(func() {
 
 ## 测试
 
-在测试中，`tt.RightClick` 打开上下文菜单。对于系统菜单，`tt.Menu` 返回菜单项的标签，`tt.SystemMenu` 检查菜单项，`tt.ChooseMenuItem` 按路径选择，`tt.CloseMenu` 关闭菜单。对于绘制的菜单（`PopoverMenu`、`PopoverMenus` 或 `tt.SetSystemMenus(false)`），菜单项是普通元素，用 `tt.HasText` 找到，用 `tt.Click` 选择。
+在测试中，`tt.RightClick` 打开上下文菜单。无论是系统菜单还是绘制的菜单（`PopoverMenu`、`PopoverMenus` 或 `tt.SetSystemMenus(false)`），`tt.Menu` 返回菜单项的标签，`tt.ChooseMenuItem` 按路径选择，`tt.CloseMenu` 关闭菜单；`tt.SystemMenu` 仅检查系统菜单。在绘制的菜单中，菜单项也是普通元素，可以用 `tt.HasText` 找到、用 `tt.Click` 选择。
 
 ## 辅助功能
 
